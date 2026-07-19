@@ -63,6 +63,8 @@ public class createaddonorganizer {
     private static final int SKIP_EXAMPLES_PER_REASON = 10;
     private static int candidatesSeen = 0;
 
+    private static ResourceLocation lastReconciledTab = null;
+
     public createaddonorganizer(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
         if (SimulatedSupport.isLoaded()) {
@@ -235,6 +237,19 @@ public class createaddonorganizer {
         }
         LOGGER.info("[CAO] another mod pruned items from final tab contents; realigning section rows for {}", changed);
         rebuildTabs(changed, params);
+    }
+
+    public static boolean reconcileOnTabView(ResourceLocation selectedTabId) {
+        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab) || !MANAGED_PARENTS.contains(selectedTabId)) {
+            return false;
+        }
+        lastReconciledTab = selectedTabId;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return false;
+        }
+        reconcilePrunedItems(createaddonorganizerClient.currentDisplayParams(mc));
+        return true;
     }
 
     private static void resetCreativeScrollIfOpen() {

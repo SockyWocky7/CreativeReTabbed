@@ -84,7 +84,8 @@ public class SectionColorsScreen extends Screen {
     private final Screen parent;
     private final ModContainer container;
 
-    private final long openedMillis = System.currentTimeMillis();
+    private long openedMillis = System.currentTimeMillis();
+    private boolean animationArmed;
     private final String emptyStateText = EMPTY_STATE_LINES[new Random().nextInt(EMPTY_STATE_LINES.length)];
 
     private ColorList list;
@@ -233,6 +234,11 @@ public class SectionColorsScreen extends Screen {
             fadingButtons.add(saveButton);
             fadingButtons.add(addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                     .bounds(this.width / 2 + 71, footerY, 90, 20).build()));
+        }
+
+        if (!animationArmed) {
+            animationArmed = true;
+            openedMillis = System.currentTimeMillis();
         }
     }
 

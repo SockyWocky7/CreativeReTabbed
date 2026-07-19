@@ -284,11 +284,13 @@ public class ColorPickerScreen extends Screen {
                 refs = BannerTextures.gallery();
             }
             for (String ref : refs) {
-                galleryList.add(ref);
+                if (BannerTextures.resolve(ref) != null) {
+                    galleryList.add(ref);
+                }
             }
             addRenderableWidget(galleryList);
             galleryList.setScrollAmount(restoreScroll);
-            bannerGalleryEmpty = refs.isEmpty();
+            bannerGalleryEmpty = galleryList.children().isEmpty();
         }
     }
 
