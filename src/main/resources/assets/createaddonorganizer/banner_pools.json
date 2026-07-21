@@ -89,5 +89,24 @@
   ],
   "pipeorgans:pipe_organs": [
     "remote:soundofsteam1.png"
+  ],
+  "create_aquatic_ambitions:tab": [
+    "remote:aquaticambitions1.png"
+  ],
+  "create_sa:create_stuff_additions_tab": [
+    "remote:stuffnadditions1.png"
+  ],
+  "create_connected:main": [
+    "remote:CreateConnected.png"
+  ],
+  "createframed:create_framed": [
+    "remote:framed1.png"
+  ],
+  "interiors:main": [
+    "remote:createinteriors1.png",
+    "remote:createinteriors2.png"
+  ],
+  "dndesires:base_tab": [
+    "remote:dreamsndesires1.png"
   ]
 }
