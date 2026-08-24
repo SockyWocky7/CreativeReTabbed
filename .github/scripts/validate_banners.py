@@ -71,9 +71,21 @@ def main():
             v = banner.get("v")
             if not isinstance(v, int):
                 err(f"{bwhere}: missing or non-integer \"v\" (bump it when you update the image)")
-            unknown = set(banner) - {"file", "v"}
+            mod = banner.get("mod")
+            if mod is not None and (not isinstance(mod, str) or not mod.strip()):
+                err(f"{bwhere}: \"mod\" must be a mod id string, got {mod!r}")
+            tabs = banner.get("tabs")
+            if tabs is not None and (not isinstance(tabs, list)
+                                     or not all(isinstance(t, str) and ":" in t for t in tabs)):
+                err(f"{bwhere}: \"tabs\" must be a list of tab ids like \"create:base\", got {tabs!r}")
+            unknown = set(banner) - {"file", "v", "mod", "tabs"}
             if unknown:
                 err(f"{bwhere}: unknown keys {sorted(unknown)}")
+
+    for sidecar in sorted(BANNERS_DIR.glob("*.mcmeta")):
+        image_name = sidecar.stem
+        if not FILENAME_RE.fullmatch(image_name) or image_name not in seen_files:
+            err(f"{sidecar.name!r} must be named <indexed banner>.png.mcmeta")
 
     if errors:
         print(f"banners/index.json validation FAILED with {len(errors)} problem(s):")
