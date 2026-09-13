@@ -1,0 +1,37 @@
+package com.sockywocky.creativeretabbed.mixin;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import com.sockywocky.creativeretabbed.client.ItemGroupSlots;
+
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.world.inventory.Slot;
+
+@Mixin(AbstractContainerScreen.class)
+public class AbstractContainerScreenMixin {
+
+    @Inject(
+            method = "renderSlotHighlight(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/inventory/Slot;IIF)V",
+            at = @At("HEAD"),
+            cancellable = true)
+    private void creativeretabbed$noDividerHighlight(GuiGraphics guiGraphics, Slot slot, int mouseX, int mouseY,
+            float partialTick, CallbackInfo ci) {
+        if ((Object) this instanceof CreativeModeInventoryScreen
+                && slot.getClass().getName().endsWith("CustomCreativeSlot")
+                && !slot.hasItem()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "renderSlot", at = @At("TAIL"))
+    private void creativeretabbed$itemGroupBadge(GuiGraphics guiGraphics, Slot slot, CallbackInfo ci) {
+        if ((Object) this instanceof CreativeModeInventoryScreen screen) {
+            ItemGroupSlots.renderBadge(screen, guiGraphics, slot);
+        }
+    }
+}

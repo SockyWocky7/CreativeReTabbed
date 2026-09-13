@@ -1,0 +1,38 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "com.sockywocky.creativeretabbed.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "CreativeModeTabAccessor",
+    "CreativeModeTabBuildContentsGuardMixin"
+  ],
+  "client": [
+    "CreativeModeTabsMixin",
+    "CreativeModeTabsAccessor",
+    "CreativeModeTabDisplayMixin",
+    "CreativeModeTabDisplayNameAccessor",
+    "CreativeModeInventoryScreenMixin",
+    "CreativeModeInventoryScreenAccessor",
+    "ItemPickerMenuAccessor",
+    "AbstractContainerScreenMixin",
+    "AbstractContainerScreenAccessor",
+    "CreativeTabEventDispatchResilienceMixin",
+    "IndexPanelMixin",
+    "ModListSearchMixin",
+    "MenuFramerateMixin",
+    "AbstractWidgetAlphaAccessor",
+    "MenuSkinButtonMixin",
+    "MenuSkinEditBoxMixin",
+    "MenuSkinScreenMixin",
+    "MenuSkinListMixin",
+    "ScreenSwooshMixin",
+    "GuiGraphicsFadeMixin",
+    "GuiGraphicsTextProbeMixin",
+    "FontSplitProbeMixin",
+    "TooltipMessageAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

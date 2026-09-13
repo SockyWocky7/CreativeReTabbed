@@ -1,1 +1,1 @@
-startup CreateAddonOrganizer com.sockywocky.createaddonorganizer.kubejs.CaoBindings
+startup CreateAddonOrganizer com.sockywocky.creativeretabbed.kubejs.CaoBindings

@@ -1,0 +1,11 @@
+{
+  "ui.denied": {
+    "subtitle": "creativeretabbed.subtitle.denied",
+    "sounds": [
+      {
+        "name": "creativeretabbed:ui/denied",
+        "stream": false
+      }
+    ]
+  }
+}
