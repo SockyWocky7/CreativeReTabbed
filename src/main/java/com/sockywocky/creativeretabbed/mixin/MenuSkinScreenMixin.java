@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.sockywocky.creativeretabbed.client.CreateCompat;
 import com.sockywocky.creativeretabbed.client.MenuSkin;
 
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,12 +19,6 @@ public abstract class MenuSkinScreenMixin {
     private void creativeretabbed$advanceSkin(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
         MenuSkin.advanceBlend();
-    }
-
-    @Inject(method = "render", require = 0, at = @At("RETURN"))
-    private void creativeretabbed$endSkinFrame(GuiGraphics g, int mouseX, int mouseY, float partialTick,
-            CallbackInfo ci) {
-        CreateCompat.endFrame();
     }
 
     @WrapOperation(method = "renderBackground", require = 0, at = @At(value = "INVOKE",
@@ -51,10 +44,6 @@ public abstract class MenuSkinScreenMixin {
             CallbackInfo ci) {
         if (!MenuSkin.active()) {
             return;
-        }
-        if (MenuSkin.cogEnabled()) {
-            g.flush();
-            CreateCompat.beginFrame();
         }
         Screen self = (Screen) (Object) this;
         float blend = MenuSkin.blend();

@@ -318,10 +318,6 @@ public final class MenuSkin {
         return palette().cog();
     }
 
-    public static boolean nativeBoxes() {
-        return palette().nativeBoxes();
-    }
-
     public static float blend() {
         return blend < 0f ? 0f : blend;
     }
@@ -368,10 +364,6 @@ public final class MenuSkin {
         return Config.menuStyleTransparent();
     }
 
-    public static void endFrame() {
-        CreateCompat.endFrame();
-    }
-
     public static void overlay(GuiGraphics g, int width, int height, float alpha) {
         if (!transparent()) {
             g.fill(0, 0, width, height, fade(opaquebackground(), alpha));
@@ -407,9 +399,6 @@ public final class MenuSkin {
             return;
         }
         cogTickMs = Util.getMillis();
-        if (CreateCompat.tickCog()) {
-            return;
-        }
         cogPreviousValue = cogValue;
         float impulse = COG_STATIC_FORCE - COG_DRAG * cogSpeed;
         for (Iterator<float[]> it = cogBumps.iterator(); it.hasNext();) {
@@ -431,17 +420,11 @@ public final class MenuSkin {
         if (!active() || scrollDeltaY == 0) {
             return;
         }
-        if (CreateCompat.bumpCog(scrollDeltaY)) {
-            return;
-        }
         cogBumps.add(new float[] {COG_BUMP_TICKS, (float) (-scrollDeltaY * COG_BUMP_FORCE) / COG_BUMP_TICKS});
     }
 
     public static void cog(GuiGraphics g, int width, int height, float alpha) {
         if (!palette().cog()) {
-            return;
-        }
-        if (CreateCompat.renderCog(g, width, height, alpha)) {
             return;
         }
         float size = COG_SIZE;
@@ -464,9 +447,6 @@ public final class MenuSkin {
         int background = fade(boxbackground(hovered), alpha);
         int top = fade(anim.top, alpha);
         int bottom = fade(anim.bottom, alpha);
-        if (nativeBoxes() && CreateCompat.box(g, x, y, width, height, background, top, bottom)) {
-            return;
-        }
         g.fill(x, y, x + width, y + height, background);
         gradientOutline(g, x, y, width, height, top, bottom);
     }
@@ -575,9 +555,6 @@ public final class MenuSkin {
         int top = fade(focused ? hovertop() : idletop(), alpha);
         int bottom = fade(focused ? hoverbottom() : idlebottom(), alpha);
         int background = fade(boxbackground(false), alpha);
-        if (nativeBoxes() && CreateCompat.box(g, x, y, width, height, background, top, bottom)) {
-            return;
-        }
         g.fill(x, y, x + width, y + height, background);
         gradientOutline(g, x, y, width, height, top, bottom);
     }
@@ -658,18 +635,6 @@ public final class MenuSkin {
     public static <T extends AbstractButton> T markEdit(T button) {
         EDIT_BUTTONS.add(button);
         return button;
-    }
-
-    public static boolean isEditButton(AbstractButton button) {
-        return EDIT_BUTTONS.contains(button);
-    }
-
-    public static boolean editIcon(GuiGraphics g, int centerX, int centerY, int argb) {
-        return palette().editIcon() && CreateCompat.editIcon(g, centerX - 8, centerY - 8, argb);
-    }
-
-    public static boolean arrowIcon(GuiGraphics g, int centerX, int centerY, float rotation, int argb) {
-        return CreateCompat.arrowIcon(g, centerX, centerY, rotation, argb);
     }
 
     public static int accentSwatch() {

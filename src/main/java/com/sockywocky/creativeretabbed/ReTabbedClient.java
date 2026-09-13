@@ -1,7 +1,6 @@
 package com.sockywocky.creativeretabbed;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.sockywocky.creativeretabbed.client.CreateCompat;
 import com.sockywocky.creativeretabbed.client.ClearCacheCooldown;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
 import com.sockywocky.creativeretabbed.client.DevMode;
@@ -204,13 +203,11 @@ public class ReTabbedClient {
     }
 
     private static void onFrameStart(RenderFrameEvent.Pre event) {
-        CreateCompat.discardStaleFrame();
     }
 
     private static void onScreenRender(ScreenEvent.Render.Post event) {
         Minecraft mc = Minecraft.getInstance();
         refreshClearCacheButton();
-        MenuSkin.endFrame();
         LoadingSpinner.renderPreview(event.getGuiGraphics(), mc);
         Notice.render(event.getGuiGraphics(), mc);
         FpsMonitor.render(event.getGuiGraphics(), mc);

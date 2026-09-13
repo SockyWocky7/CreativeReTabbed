@@ -481,9 +481,7 @@ public class TabEditorScreen extends Screen {
         int argb = MenuSkin.buttonTextColor(button.active, button.isHoveredOrFocused());
         int cx = button.getX() + button.getWidth() / 2;
         int cy = button.getY() + button.getHeight() / 2;
-        if (!MenuSkin.arrowIcon(g, cx, cy, rotation, argb)) {
-            g.drawCenteredString(this.font, fallback, cx, cy - 4, argb);
-        }
+        g.drawCenteredString(this.font, fallback, cx, cy - 4, argb);
     }
 
     private void refreshHistoryButtons() {

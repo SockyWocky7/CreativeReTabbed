@@ -85,10 +85,6 @@ public abstract class MenuSkinButtonMixin {
         }
         int argb = (rgb & 0x00FFFFFF) | (Mth.ceil(alpha * 255f) << 24);
 
-        if (MenuSkin.isEditButton(self)
-                && MenuSkin.editIcon(g, self.getX() + self.getWidth() / 2, self.getY() + self.getHeight() / 2, argb)) {
-            return;
-        }
         self.renderString(g, Minecraft.getInstance().font, argb);
     }
 

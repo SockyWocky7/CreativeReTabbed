@@ -160,9 +160,7 @@ public class MenuStyleScreen extends Screen implements EmbeddedPane {
             int argb = MenuSkin.buttonTextColor(true, accentArrow.isHoveredOrFocused());
             int cx = accentArrow.getX() + accentArrow.getWidth() / 2;
             int cy = accentArrow.getY() + accentArrow.getHeight() / 2;
-            if (!MenuSkin.arrowIcon(g, cx, cy, accentExpanded ? 90f : 0f, argb)) {
-                g.drawCenteredString(this.font, accentExpanded ? "v" : ">", cx, cy - 4, argb);
-            }
+            g.drawCenteredString(this.font, accentExpanded ? "v" : ">", cx, cy - 4, argb);
             if (accentExpanded) {
                 int sliderY = sliderY();
                 g.fill(centerX() + buttonW / 2 + 8, sliderY, centerX() + buttonW / 2 + 22,

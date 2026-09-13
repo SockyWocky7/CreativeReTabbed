@@ -3,7 +3,6 @@ package com.sockywocky.creativeretabbed.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
-import com.wdiscute.utils.ScreenUtils;
 
 import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
@@ -18,8 +17,6 @@ public final class TwoToneText {
     private static final int VERTICAL_BANDS = 3;
 
     private static final float SHADOW_BRIGHTNESS = 0.20f;
-
-    private static boolean scrollingBroken = false;
 
     private TwoToneText() {}
 
@@ -121,23 +118,7 @@ public final class TwoToneText {
     private static void drawPass(GuiGraphics g, Font font, Component text, int x, int y, int maxX, ColorSpec spec,
             boolean shadow, boolean scroll) {
         if (scroll) {
-            if (spec.isGradient()) {
-                drawScrollingGradient(g, font, text, x, y, maxX, spec, shadow);
-                return;
-            }
-            int flat = spec.color1();
-            if (!scrollingBroken) {
-                try {
-                    ScreenUtils.renderScrollingString(g, font, text, x, maxX, y, flat, shadow, SCROLL_CYCLE_MS);
-                    return;
-                } catch (Throwable t) {
-                    scrollingBroken = true;
-                    ReTabbed.LOGGER.warn(
-                            "[CAO] FTS's scrolling-text helper (com.wdiscute.utils.ScreenUtils) is unavailable;"
-                                    + " falling back to static (non-scrolling) title text", t);
-                }
-            }
-            drawWithShadow(g, font, text, x, y, flat, shadow);
+            drawScrolling(g, font, text, x, y, maxX, spec, shadow);
             return;
         }
         if (!spec.isGradient()) {
@@ -162,7 +143,7 @@ public final class TwoToneText {
         return (a << 24) | (r << 16) | (gr << 8) | b;
     }
 
-    private static void drawScrollingGradient(GuiGraphics g, Font font, Component text, int x, int y, int maxX,
+    private static void drawScrolling(GuiGraphics g, Font font, Component text, int x, int y, int maxX,
             ColorSpec spec, boolean shadow) {
         int textWidth = font.width(text);
         int overflow = textWidth - (maxX - x);
@@ -174,7 +155,11 @@ public final class TwoToneText {
         g.pose().pushPose();
         g.pose().translate(0, 0, 1);
         beginScissor(g, x, y - 20, maxX, y + 20);
-        drawGradientString(g, font, text, drawX, y, spec, shadow);
+        if (spec.isGradient()) {
+            drawGradientString(g, font, text, drawX, y, spec, shadow);
+        } else {
+            drawWithShadow(g, font, text, drawX, y, spec.color1(), shadow);
+        }
         endScissor(g);
         g.pose().popPose();
     }
