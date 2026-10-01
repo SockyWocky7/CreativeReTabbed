@@ -1,5 +1,6 @@
 package com.sockywocky.creativeretabbed.mixin;
 
+import java.util.Collection;
 import java.util.Set;
 
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,6 +19,12 @@ public interface CreativeModeTabAccessor {
 
     @Accessor("displayItemsSearchTab")
     Set<ItemStack> getDisplayItemsSearchTab();
+
+    @Accessor("displayItems")
+    Collection<ItemStack> creativeretabbed$rawDisplayItems();
+
+    @Accessor("displayItems")
+    void creativeretabbed$setRawDisplayItems(Collection<ItemStack> items);
 
     @Accessor("displayItemsSearchTab")
     void setDisplayItemsSearchTab(Set<ItemStack> items);
