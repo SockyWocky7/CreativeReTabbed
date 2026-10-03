@@ -110,10 +110,6 @@ public abstract class CreativeModeInventoryScreenMixin {
         CollapseSync.tick();
         CondensedCreativeSupport.consumeResync(this);
 
-        ResourceLocation tabId = selectedTab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selectedTab);
-        if (ReTabbed.reconcileOnTabView(tabId)) {
-            this.refreshCurrentTabContents(selectedTab.getDisplayItems());
-        }
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)

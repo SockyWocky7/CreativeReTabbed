@@ -12,4 +12,9 @@ public interface CreativeModeTabsAccessor {
     static void setCachedParameters(CreativeModeTab.ItemDisplayParameters params) {
         throw new AssertionError();
     }
+
+    @Accessor("CACHED_PARAMETERS")
+    static CreativeModeTab.ItemDisplayParameters getCachedParameters() {
+        throw new AssertionError();
+    }
 }

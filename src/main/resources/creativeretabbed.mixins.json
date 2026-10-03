@@ -31,7 +31,8 @@
     "GuiGraphicsFadeMixin",
     "GuiGraphicsTextProbeMixin",
     "FontSplitProbeMixin",
-    "TooltipMessageAccessor"
+    "TooltipMessageAccessor",
+    "SectionTexturedAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

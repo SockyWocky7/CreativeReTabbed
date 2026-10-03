@@ -1,5 +1,9 @@
 package com.sockywocky.creativeretabbed;
 
+import java.util.function.Function;
+import java.util.IdentityHashMap;
+import com.sockywocky.creativeretabbed.client.GridInvariants;
+import com.sockywocky.creativeretabbed.reconcile.ReconcilePlan;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -121,7 +125,6 @@ public class ReTabbed {
 
     private static int candidatesSeen = 0;
 
-    private static ResourceLocation lastReconciledTab = null;
 
     public ReTabbed(IEventBus modEventBus, ModContainer modContainer) {
         ConfigMigration.run();
@@ -393,8 +396,11 @@ public class ReTabbed {
     }
 
     private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params) {
-        Map<ResourceLocation, Drift> changed = new LinkedHashMap<>();
+        boolean current = builtUnderCurrentParams(params);
+        Map<ResourceLocation, ReconcilePlan.Result<ItemStack>> changed = new LinkedHashMap<>();
         List<ResourceLocation> emptied = new ArrayList<>();
+
+        // Plan changes for each managed parent
         for (ResourceLocation parent : MANAGED_PARENTS) {
             if (SimulatedSupport.isMainTab(parent)) {
                 continue;
@@ -404,67 +410,103 @@ public class ReTabbed {
             if (tab == null || sections == null || sections.isEmpty()) {
                 continue;
             }
-            Drift drift = reconcileOne(parent, tab, sections, emptied);
-            if (drift != null) {
-                changed.put(parent, drift);
+            List<Section<?>> snapshot = new ArrayList<>(sections);
+            Function<ItemStack, StackKey> key = memoKeys();
+            ReconcilePlan.Result<ItemStack> result = planFor(parent, tab, snapshot, current, key);
+            if (result.changed() && result.overCap()) {
+                result = confirmLargeRemoval(parent, tab, snapshot, result, params, current, key);
             }
+            if (result == null) {
+                continue;
+            }
+            logUnplaced(parent, result);
+            if (!result.changed()) {
+                continue;
+            }
+            applyReconcile(parent, snapshot, result, emptied);
+            changed.put(parent, result);
         }
+
+        // Log and rebuild changed tabs
         if (changed.isEmpty()) {
             return;
         }
-        for (Map.Entry<ResourceLocation, Drift> e : changed.entrySet()) {
-            Drift drift = e.getValue();
-            LOGGER.info("[CAO] {} ended up with {} item(s) our sections did not hold and {} we held that it no "
-                    + "longer shows; realigning its section rows{}", e.getKey(), drift.added, drift.removed,
-                    drift.examples.isEmpty() ? "" : " -- " + drift.examples);
+        for (Map.Entry<ResourceLocation, ReconcilePlan.Result<ItemStack>> e : changed.entrySet()) {
+            ReconcilePlan.Result<ItemStack> result = e.getValue();
+            LOGGER.debug("[CRT] {} ended up with {} item(s) our sections did not hold and {} we held that it no "
+                    + "longer shows; realigning its section rows: {}", e.getKey(), result.gained().size(),
+                    result.removed().size(), examples(result));
         }
         if (!emptied.isEmpty()) {
-            LOGGER.info("[CAO] {} section(s) lost every item they had ({}) and were left out rather than given a "
-                    + "banner with no rows under it: {}", emptied.size(), ItemObliteratorSupport.emptyReason(),
-                    emptied);
+            LOGGER.debug("[CRT] {} section(s) lost every item they had ({}) and were left out rather than given a "
+                    + "banner with no rows under it: {}", emptied.size(),
+                    "another mod removed them after the contents event", emptied);
             EMPTY_SECTIONS.addAll(emptied);
         }
         rebuildTabs(changed.keySet(), params);
+        GridInvariants.check("reconcileAgainstLiveTab");
     }
 
-    private static Drift reconcileOne(ResourceLocation parent, CreativeModeTab tab, List<Section<?>> sections,
-            List<ResourceLocation> emptied) {
-        List<Set<ItemStack>> owned = new ArrayList<>(sections.size());
-        for (Section<?> section : sections) {
-            owned.add(stackSet(section.items().getStacks()));
-        }
+    // Reconcile helpers
+    private static boolean builtUnderCurrentParams(CreativeModeTab.ItemDisplayParameters params) {
+        CreativeModeTab.ItemDisplayParameters cached = CreativeModeTabsAccessor.getCachedParameters();
+        return params != null && cached != null
+                && !cached.needsUpdate(params.enabledFeatures(), params.hasPermissions(), params.holders());
+    }
 
-        Drift delta = new Drift();
+    private static Function<ItemStack, StackKey> memoKeys() {
+        Map<ItemStack, StackKey> memo = new IdentityHashMap<>();
+        return stack -> memo.computeIfAbsent(stack, StackKey::of);
+    }
+
+    private static ReconcilePlan.Result<ItemStack> planFor(ResourceLocation parent, CreativeModeTab tab,
+            List<Section<?>> sections, boolean current, Function<ItemStack, StackKey> key) {
         boolean layoutDriven = splitIntoGroups(parent);
-        List<List<ItemStack>> rebuilt = new ArrayList<>(sections.size());
-        boolean[] fromOwnTab = new boolean[sections.size()];
-        for (int i = 0; i < sections.size(); i++) {
-            Section<?> section = sections.get(i);
-            rebuilt.add(null);
-            if (!editable(section)) {
-                continue;
-            }
+        List<ReconcilePlan.SectionInput<ItemStack>> inputs = new ArrayList<>(sections.size());
+        for (Section<?> section : sections) {
             CreativeModeTab source = layoutDriven ? null : sourceTabOf(parent, section.id());
-            if (source == null) {
-                continue;
-            }
-            List<ItemStack> updated = reconcileAgainst(source, section.items().getStacks(), delta, section.id());
-            if (updated != null) {
-                rebuilt.set(i, updated);
-                fromOwnTab[i] = true;
-            }
+            inputs.add(new ReconcilePlan.SectionInput<>(String.valueOf(section.id()),
+                    nonEmpty(section.items().getStacks()), editable(section),
+                    source == null ? null : liveSource(source, current), parent.equals(section.id())));
         }
+        return ReconcilePlan.plan(inputs, liveSource(tab, current), key, ItemStack::copy);
+    }
 
-        reconcileAgainstHub(tab, sections, owned, rebuilt, fromOwnTab, delta);
+    private static ReconcilePlan.Source<ItemStack> liveSource(CreativeModeTab tab, boolean current) {
+        return new ReconcilePlan.Source<>(nonEmpty(tab.getDisplayItems()), nonEmpty(tab.getSearchTabDisplayItems()),
+                current);
+    }
 
-        if (delta.added == 0 && delta.removed == 0) {
-            return null;
+    private static ReconcilePlan.Result<ItemStack> confirmLargeRemoval(ResourceLocation parent, CreativeModeTab tab,
+            List<Section<?>> sections, ReconcilePlan.Result<ItemStack> first,
+            CreativeModeTab.ItemDisplayParameters params, boolean current, Function<ItemStack, StackKey> key) {
+        Set<ResourceLocation> rebuild = new LinkedHashSet<>();
+        boolean layoutDriven = splitIntoGroups(parent);
+        for (ReconcilePlan.Change<ItemStack> change : first.removed()) {
+            ResourceLocation id = ResourceLocation.tryParse(change.sectionId());
+            CreativeModeTab source = id == null || layoutDriven ? null : sourceTabOf(parent, id);
+            rebuild.add(source != null ? id : parent);
         }
+        rebuildTabs(rebuild, params);
+        ReconcilePlan.Result<ItemStack> second = planFor(parent, tab, sections, current, key);
+        if (ReconcilePlan.sameRemovals(first, second, key)) {
+            LOGGER.debug("[CRT] {} would lose {} item(s) at once; a fresh rebuild of {} agrees, so they are gone "
+                    + "for real: {}", parent, second.removed().size(), rebuild, examples(second));
+            return second;
+        }
+        GuardLog.report("reconcile|" + parent, "kept " + parent + "'s sections as they were: its live tab would "
+                + "drop " + first.removed().size() + " item(s)" + (first.overCapSections().isEmpty() ? ""
+                : " (over a tenth of " + first.overCapSections() + ")") + " but a fresh rebuild of " + rebuild
+                + " disagreed, so the live list looked partial: " + examples(first));
+        return null;
+    }
 
+    private static void applyReconcile(ResourceLocation parent, List<Section<?>> sections,
+            ReconcilePlan.Result<ItemStack> result, List<ResourceLocation> emptied) {
         List<Section<?>> kept = new ArrayList<>(sections.size());
         for (int i = 0; i < sections.size(); i++) {
             Section<?> section = sections.get(i);
-            List<ItemStack> stacks = rebuilt.get(i);
+            List<ItemStack> stacks = result.updated().get(i);
             if (stacks == null) {
                 kept.add(section);
                 continue;
@@ -478,151 +520,61 @@ public class ReTabbed {
                 conglomerate.add(stack);
             }
             conglomerate.resolveStacks(ClientRegistries.access());
-            ItemGroupRuntime.clear(section.id());
-            CrtSection cao = (CrtSection) section;
-            kept.add(new CrtSection(cao.id(), cao.title(), cao.bannerColor(), cao.texture(),
-                    cao.textColor(), conglomerate));
+            CrtSection crt = (CrtSection) section;
+            kept.add(new CrtSection(crt.id(), crt.title(), crt.bannerColor(), crt.texture(),
+                    crt.textColor(), conglomerate));
         }
         dropParentSections(parent);
         for (Section<?> section : kept) {
             addSection(parent, section);
         }
-        return delta;
     }
 
+    // Reconcile logging
+    private static final int RECONCILE_EXAMPLES = 8;
 
-    private static List<ItemStack> reconcileAgainst(CreativeModeTab source, List<ItemStack> stacks, Drift delta,
-            ResourceLocation into) {
-        List<ItemStack> live = nonEmpty(source.getDisplayItems());
-        Set<ItemStack> present = stackSet(live);
-        for (ItemStack stack : source.getSearchTabDisplayItems()) {
-            if (!stack.isEmpty()) {
-                present.add(stack);
-            }
-        }
-        if (present.isEmpty()) {
-            return null;
-        }
-        Set<ItemStack> held = stackSet(stacks);
-        List<ItemStack> out = new ArrayList<>(stacks.size());
-        List<ItemStack> dropped = new ArrayList<>();
-        for (ItemStack stack : stacks) {
-            if (present.contains(stack)) {
-                out.add(stack);
-            } else {
-                dropped.add(stack);
-            }
-        }
-        List<ItemStack> gained = new ArrayList<>();
-        int slot = 0;
-        for (ItemStack stack : live) {
-            if (held.contains(stack)) {
-                slot = indexIn(out, stack) + 1;
-                continue;
-            }
-            int at = Math.min(slot, out.size());
-            out.add(at, stack.copy());
-            slot = at + 1;
-            gained.add(stack);
-        }
-        if (gained.isEmpty() && dropped.isEmpty()) {
-            return null;
-        }
-        for (ItemStack stack : gained) {
-            delta.gained(stack, into);
-        }
-        for (ItemStack stack : dropped) {
-            delta.lost(stack, into);
-        }
-        return out;
-    }
-
-    private static void reconcileAgainstHub(CreativeModeTab tab, List<Section<?>> sections,
-            List<Set<ItemStack>> owned, List<List<ItemStack>> rebuilt, boolean[] fromOwnTab, Drift delta) {
-        List<ItemStack> live = nonEmpty(tab.getDisplayItems());
-        Set<ItemStack> present = stackSet(live);
-        for (ItemStack stack : tab.getSearchTabDisplayItems()) {
-            if (!stack.isEmpty()) {
-                present.add(stack);
-            }
-        }
-        if (present.isEmpty()) {
+    private static void logUnplaced(ResourceLocation parent, ReconcilePlan.Result<ItemStack> result) {
+        if (result.unplaced().isEmpty()) {
             return;
         }
-
-        boolean[] mine = new boolean[sections.size()];
-        for (int i = 0; i < sections.size(); i++) {
-            if (fromOwnTab[i] || !editable(sections.get(i))) {
-                continue;
+        List<String> ids = new ArrayList<>();
+        for (ItemStack stack : result.unplaced()) {
+            if (ids.size() == RECONCILE_EXAMPLES) {
+                ids.add("...");
+                break;
             }
-            mine[i] = true;
-            List<ItemStack> stacks = sections.get(i).items().getStacks();
-            List<ItemStack> surviving = new ArrayList<>(stacks.size());
-            for (ItemStack stack : stacks) {
-                if (present.contains(stack)) {
-                    surviving.add(stack);
-                } else {
-                    delta.lost(stack, sections.get(i).id());
-                }
-            }
-            rebuilt.set(i, surviving);
+            ids.add(idOf(stack));
         }
-
-        int anchorSection = -1;
-        int anchorSlot = 0;
-        for (ItemStack stack : live) {
-            int owner = ownerOf(owned, stack);
-            if (owner >= 0) {
-                if (mine[owner]) {
-                    anchorSection = owner;
-                    anchorSlot = indexIn(rebuilt.get(owner), stack) + 1;
-                }
-                continue;
-            }
-            int target = anchorSection >= 0 ? anchorSection : firstOf(mine);
-            if (target < 0) {
-                continue;
-            }
-            List<ItemStack> into = rebuilt.get(target);
-            int at = anchorSection >= 0 ? Math.min(anchorSlot, into.size()) : into.size();
-            into.add(at, stack.copy());
-            anchorSection = target;
-            anchorSlot = at + 1;
-            delta.gained(stack, sections.get(target).id());
-        }
+        LOGGER.debug("[CRT] {} shows {} item(s) that no section of ours comes from; left them out of our sections "
+                + "rather than guess one: {}", parent, result.unplaced().size(), ids);
     }
 
-    private static final class Drift {
-        private static final int EXAMPLES = 8;
-
-        int added;
-        int removed;
-        final List<String> examples = new ArrayList<>();
-
-        void gained(ItemStack stack, ResourceLocation into) {
-            added++;
-            note("+" + idOf(stack) + " in " + into);
-        }
-
-        void lost(ItemStack stack, ResourceLocation from) {
-            removed++;
-            note("-" + idOf(stack) + " from " + from);
-        }
-
-        private void note(String example) {
-            if (examples.size() < EXAMPLES) {
-                examples.add(example);
-            } else if (examples.size() == EXAMPLES) {
-                examples.add("...");
+    private static String examples(ReconcilePlan.Result<ItemStack> result) {
+        List<String> out = new ArrayList<>();
+        for (ReconcilePlan.Change<ItemStack> change : result.gained()) {
+            if (out.size() == RECONCILE_EXAMPLES) {
+                break;
             }
+            out.add("+" + idOf(change.item()) + " in " + change.sectionId());
         }
-
-        private static String idOf(ItemStack stack) {
-            ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            return key == null ? stack.toString() : key.toString();
+        for (ReconcilePlan.Change<ItemStack> change : result.removed()) {
+            if (out.size() == RECONCILE_EXAMPLES) {
+                break;
+            }
+            out.add("-" + idOf(change.item()) + " from " + change.sectionId());
         }
+        if (result.gained().size() + result.removed().size() > out.size()) {
+            out.add("...");
+        }
+        return out.toString();
     }
 
+    private static String idOf(ItemStack stack) {
+        ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return key == null ? stack.toString() : key.toString();
+    }
+
+    // Section source lookups
     private static CreativeModeTab sourceTabOf(ResourceLocation parent, ResourceLocation sectionId) {
         if (sectionId == null || sectionId.equals(parent) || MANAGED_PARENTS.contains(sectionId)
                 || TabLayout.ownerOfSectionId(sectionId) != null
@@ -642,7 +594,7 @@ public class ReTabbed {
     }
 
     private static boolean editable(Section<?> section) {
-        return section instanceof CrtSection cao && !FTSInternal.isCollapsed(cao);
+        return section instanceof CrtSection crt && !FTSInternal.isCollapsed(crt);
     }
 
     private static List<ItemStack> nonEmpty(Collection<ItemStack> stacks) {
@@ -653,56 +605,6 @@ public class ReTabbed {
             }
         }
         return out;
-    }
-
-    private static Set<ItemStack> stackSet(Collection<ItemStack> stacks) {
-        Set<ItemStack> out = ItemStackLinkedSet.createTypeAndComponentsSet();
-        for (ItemStack stack : stacks) {
-            if (!stack.isEmpty()) {
-                out.add(stack);
-            }
-        }
-        return out;
-    }
-
-    private static int ownerOf(List<Set<ItemStack>> owned, ItemStack stack) {
-        for (int i = 0; i < owned.size(); i++) {
-            if (owned.get(i).contains(stack)) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    private static int indexIn(List<ItemStack> stacks, ItemStack stack) {
-        for (int i = 0; i < stacks.size(); i++) {
-            if (ItemStack.isSameItemSameComponents(stacks.get(i), stack)) {
-                return i;
-            }
-        }
-        return stacks.size() - 1;
-    }
-
-    private static int firstOf(boolean[] flags) {
-        for (int i = 0; i < flags.length; i++) {
-            if (flags[i]) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    public static boolean reconcileOnTabView(ResourceLocation selectedTabId) {
-        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab) || !MANAGED_PARENTS.contains(selectedTabId)) {
-            return false;
-        }
-        lastReconciledTab = selectedTabId;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) {
-            return false;
-        }
-        reconcileAgainstLiveTab(ClientRegistries.displayParams());
-        return true;
     }
 
     private static void resetCreativeScrollIfOpen() {
@@ -931,7 +833,6 @@ public class ReTabbed {
         Set<ResourceLocation> ids = Set.of(tabId);
         relayoutComposites(ids, params);
         rebuildTabs(ids, params);
-        lastReconciledTab = null;
         BannerRenderer.CURRENT_TAB = null;
         refreshOpenCreativeScreen();
         CondensedCreativeSupport.requestResync();
@@ -945,7 +846,6 @@ public class ReTabbed {
         if (selected == null || selected.getDisplayItems() == null) {
             return;
         }
-        lastReconciledTab = null;
         ((CreativeModeInventoryScreenAccessor) screen)
                 .invokeRefreshCurrentTabContents(selected.getDisplayItems());
     }
