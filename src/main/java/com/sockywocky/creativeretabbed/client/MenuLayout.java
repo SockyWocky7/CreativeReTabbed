@@ -1,17 +1,22 @@
 package com.sockywocky.creativeretabbed.client;
 
 public final class MenuLayout {
+
+    // Panel metrics
     public static final int PANEL_W = 400;
     public static final int SIDE_MARGIN = 30;
     public static final int ROW_H = 18;
     public static final int GAP = 4;
 
+    // Title rows
     public static final int TITLE_Y = 16;
     public static final int DESC_Y = 34;
     public static final int ROW_1 = 54;
 
+    // Construction
     private MenuLayout() {}
 
+    // Panel placement
     public static int panelWidth(int screenWidth) {
         return Math.max(120, Math.min(PANEL_W, screenWidth - SIDE_MARGIN * 2));
     }
@@ -20,6 +25,7 @@ public final class MenuLayout {
         return (screenWidth - panelWidth(screenWidth)) / 2;
     }
 
+    // Row positions
     public static int nextRow(int y) {
         return y + ROW_H + GAP;
     }
@@ -32,6 +38,7 @@ public final class MenuLayout {
         return doneY(screenHeight) - footerRows * (ROW_H + GAP) - GAP;
     }
 
+    // Column splits
     public static int split(int panelWidth, int parts) {
         int count = Math.max(1, parts);
         return Math.max(1, (panelWidth - GAP * (count - 1)) / count);

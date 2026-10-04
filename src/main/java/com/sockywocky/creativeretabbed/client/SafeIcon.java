@@ -23,18 +23,25 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 public final class SafeIcon {
+
+    // Constants and state
     private static final Set<Object> BROKEN = ConcurrentHashMap.newKeySet();
+    private static final Set<Object> NEEDS_PLAYER = ConcurrentHashMap.newKeySet();
     private static final ItemStack FALLBACK = new ItemStack(Items.BARRIER);
     private static final int FULL_BRIGHT = 15728880;
 
+    // Batch entry
     private record Pending(ItemStack stack, BakedModel model, int x, int y) {}
 
+    // Batch queues
     private static final List<Pending> LIT = new ArrayList<>();
     private static final List<Pending> FLAT = new ArrayList<>();
     private static boolean batching;
 
+    // Construction
     private SafeIcon() {}
 
+    // Icon lookup
     public static ItemStack of(CreativeModeTab tab) {
         if (tab == null || BROKEN.contains(tab)) {
             return ItemStack.EMPTY;
@@ -43,13 +50,14 @@ public final class SafeIcon {
             return tab.getIconItem();
         } catch (Throwable t) {
             if (BROKEN.add(tab)) {
-                ReTabbed.LOGGER.warn("[CAO] creative tab {} threw while resolving its icon; hiding it",
+                ReTabbed.LOGGER.warn("[CRT] creative tab {} threw while resolving its icon; hiding it",
                         BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab), t);
             }
             return ItemStack.EMPTY;
         }
     }
 
+    // Rendering
     private static void renderPlaceholder(GuiGraphics g, ItemStack icon, int x, int y) {
         int hash = BuiltInRegistries.ITEM.getKey(icon.getItem()).hashCode();
         int tint = 0xFF000000 | (hash & 0x003F3F3F) | 0x00404850;
@@ -62,12 +70,7 @@ public final class SafeIcon {
         if (icon.isEmpty()) {
             return;
         }
-        RenderProfiler.begin(RenderProfiler.ITEM);
-        try {
-            renderDirect(g, icon, x, y);
-        } finally {
-            RenderProfiler.end(RenderProfiler.ITEM);
-        }
+        renderDirect(g, icon, x, y);
     }
 
     private static void renderDirect(GuiGraphics g, ItemStack icon, int x, int y) {
@@ -79,14 +82,20 @@ public final class SafeIcon {
             g.renderItem(FALLBACK, x, y);
             return;
         }
+        PoseStack pose = g.pose();
+        PoseStack.Pose marker = pose.last();
         try {
             g.renderItem(icon, x, y);
         } catch (Throwable t) {
+            while (pose.last() != marker) {
+                pose.popPose();
+            }
             markBroken(icon, t);
             g.renderItem(FALLBACK, x, y);
         }
     }
 
+    // Batching
     public static void beginBatch() {
         batching = true;
         LIT.clear();
@@ -119,23 +128,25 @@ public final class SafeIcon {
 
     public static void endBatch(GuiGraphics g) {
         batching = false;
-        RenderProfiler.begin(RenderProfiler.ITEM);
         drawGroup(g, LIT, false);
         drawGroup(g, FLAT, true);
-        RenderProfiler.end(RenderProfiler.ITEM);
     }
 
+    // Batch drawing
     private static void drawGroup(GuiGraphics g, List<Pending> group, boolean flat) {
         if (group.isEmpty()) {
             return;
         }
         if (flat) {
             Lighting.setupForFlatItems();
+        } else {
+            Lighting.setupFor3DItems();
         }
         ItemRenderer renderer = Minecraft.getInstance().getItemRenderer();
         MultiBufferSource.BufferSource buffers = g.bufferSource();
         PoseStack pose = g.pose();
         for (Pending pending : group) {
+            PoseStack.Pose marker = pose.last();
             pose.pushPose();
             pose.translate(pending.x() + 8f, pending.y() + 8f, 150f);
             pose.scale(16f, -16f, 16f);
@@ -145,24 +156,26 @@ public final class SafeIcon {
             } catch (Throwable t) {
                 markBroken(pending.stack(), t);
             }
-            pose.popPose();
+            while (pose.last() != marker) {
+                pose.popPose();
+            }
         }
         g.flush();
-        if (flat) {
-            Lighting.setupFor3DItems();
-        }
+        Lighting.setupFor3DItems();
         group.clear();
     }
 
+    // Failure handling
     private static void markBroken(ItemStack icon, Throwable t) {
         if (BROKEN.add(icon.getItem())) {
-            ReTabbed.LOGGER.warn("[CAO] item icon {} threw while rendering; using fallback",
+            ReTabbed.LOGGER.warn("[CRT] item icon {} threw while rendering; using fallback",
                     BuiltInRegistries.ITEM.getKey(icon.getItem()), t);
         }
     }
 
+    // Rendering without a player
     private static void renderWithoutPlayer(GuiGraphics g, ItemStack icon, int x, int y) {
-        if (BROKEN.contains(icon.getItem())) {
+        if (BROKEN.contains(icon.getItem()) || NEEDS_PLAYER.contains(icon.getItem())) {
             renderPlaceholder(g, icon, x, y);
             return;
         }
@@ -174,8 +187,8 @@ public final class SafeIcon {
             while (pose.last() != marker) {
                 pose.popPose();
             }
-            if (BROKEN.add(icon.getItem())) {
-                ReTabbed.LOGGER.warn("[CAO] item icon {} needs a player to render; using a placeholder",
+            if (NEEDS_PLAYER.add(icon.getItem())) {
+                ReTabbed.LOGGER.debug("[CRT] item icon {} needs a player to render; using a placeholder",
                         BuiltInRegistries.ITEM.getKey(icon.getItem()));
             }
             renderPlaceholder(g, icon, x, y);

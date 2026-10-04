@@ -1,32 +1,35 @@
 package com.sockywocky.creativeretabbed.client;
 
-import com.sockywocky.creativeretabbed.Config;
-
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
+import org.lwjgl.glfw.GLFW;
 
 public class RenameTabScreen extends Screen {
 
+    // State
     private final Screen returnTo;
     private final ResourceLocation tabId;
     private EditBox nameBox;
 
+    // Construction
     public RenameTabScreen(Screen returnTo, ResourceLocation tabId) {
         super(Component.translatable("creativeretabbed.colors.tabName.rename"));
         this.returnTo = returnTo;
         this.tabId = tabId;
     }
 
+    // Widgets
     @Override
     protected void init() {
         int panelW = MenuLayout.panelWidth(this.width);
@@ -49,6 +52,7 @@ public class RenameTabScreen extends Screen {
                 .bounds(MenuLayout.splitX(panelX, panelW, 2, 1), buttonY, half, MenuLayout.ROW_H).build());
     }
 
+    // Names
     private String realName() {
         CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(tabId);
         return tab == null ? tabId.toString() : tab.getDisplayName().getString();
@@ -59,31 +63,40 @@ public class RenameTabScreen extends Screen {
         return layout != null && layout.nameOverride() != null ? layout.nameOverride() : realName();
     }
 
+    // Saving
     private void commit() {
         String value = nameBox.getValue().trim();
         TabLayout layout = TabLayoutStore.byId(tabId);
+        String name = value.isBlank() || value.equals(realName()) ? null : value;
+        if (layout == null && name == null) {
+            onClose();
+            return;
+        }
         if (layout == null) {
             layout = TabLayout.empty(tabId, null, null);
         }
-        TabLayoutStore.put(layout.withName(value.isBlank() || value.equals(realName()) ? null : value));
+        TabLayoutStore.put(layout.withName(name));
         ReTabbed.refreshTabLayout(ClientRegistries.displayParams(), tabId);
         onClose();
     }
 
+    // Input
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == 257 || keyCode == 335) {
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
             commit();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    // Navigation
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> returnTo, Config.SWOOSH_BACK);
+        this.minecraft.setScreen(returnTo);
     }
 
+    // Rendering
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
