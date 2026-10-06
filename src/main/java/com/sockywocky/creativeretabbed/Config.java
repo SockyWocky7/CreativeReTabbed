@@ -293,6 +293,11 @@ public class Config {
                     "smooth, higher = blockier.")
             .defineInRange("gradientCellSize", 5, 1, 20);
 
+    public static final ModConfigSpec.BooleanValue LIBRARY_GROUP_BY_MOD = BUILDER
+            .comment("Group the item library in tab studio by mod, in creative menu order, with a divider",
+                    "per mod. Off lists every item alphabetically.")
+            .define("libraryGroupByMod", true);
+
     static {
         BUILDER.pop();
         BUILDER.comment("Rendering cost of this mod's screens. Lower these first if a menu feels slow.")
@@ -2452,6 +2457,14 @@ public class Config {
             }
         }
         return false;
+    }
+
+    public static boolean libraryGroupByMod() {
+        try {
+            return !SPEC.isLoaded() || LIBRARY_GROUP_BY_MOD.get();
+        } catch (Throwable t) {
+            return true;
+        }
     }
 }
 

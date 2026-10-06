@@ -2,29 +2,50 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 
+import com.sockywocky.creativeretabbed.Config;
+import com.sockywocky.creativeretabbed.ReTabbed;
+
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.fml.ModList;
 
 public final class ItemLibrary {
 
+    // Value types
     public record Entry(String id, String modId, String name, String lowerName, ItemStack stack) {}
 
+    public record Group(String modId, String displayName, List<Entry> entries) {}
+
+    // Cached state
     private static List<Entry> all;
     private static Map<String, Entry> byId;
     private static List<String> modIds;
+    private static List<Entry> creative;
+    private static long creativeFingerprint = -1L;
+    private static boolean creativeGrouped;
+    private static final Map<String, String> modNames = new HashMap<>();
     private static String lastQuery = "";
     private static List<Entry> lastResult;
 
+    // Construction
     private ItemLibrary() {}
 
+    // Lookups
     public static synchronized List<Entry> all() {
         if (all == null) {
             build();
@@ -55,14 +76,19 @@ public final class ItemLibrary {
         return modIds;
     }
 
+    // Cache reset
     public static synchronized void invalidate() {
         all = null;
         byId = null;
         modIds = null;
+        creative = null;
+        creativeFingerprint = -1L;
+        modNames.clear();
         lastQuery = "";
         lastResult = null;
     }
 
+    // Building the full item list
     private static void build() {
         List<Entry> out = new ArrayList<>();
         for (Item item : BuiltInRegistries.ITEM) {
@@ -92,21 +118,132 @@ public final class ItemLibrary {
         byId = index;
     }
 
+    // Creative tab items
+    public static synchronized List<Entry> obtainable() {
+        long fingerprint = creativeFingerprint();
+        boolean grouped = Config.libraryGroupByMod();
+        if (creative == null || fingerprint != creativeFingerprint || grouped != creativeGrouped) {
+            creativeFingerprint = fingerprint;
+            creativeGrouped = grouped;
+            lastQuery = "";
+            lastResult = null;
+            Set<Item> items = creativeItems();
+            List<Entry> out = new ArrayList<>(items.size());
+            if (grouped) {
+                Map<String, List<Entry>> byMod = new LinkedHashMap<>();
+                byMod.put("minecraft", new ArrayList<>());
+                for (Item item : items) {
+                    Entry entry = entryOf(item);
+                    if (entry != null) {
+                        byMod.computeIfAbsent(entry.modId(), k -> new ArrayList<>()).add(entry);
+                    }
+                }
+                for (List<Entry> group : byMod.values()) {
+                    out.addAll(group);
+                }
+            } else {
+                for (Entry entry : all()) {
+                    if (items.contains(entry.stack().getItem())) {
+                        out.add(entry);
+                    }
+                }
+            }
+            creative = List.copyOf(out);
+            ReTabbed.LOGGER.debug("[CRT] item library: {} of {} registered items are in a creative tab",
+                    creative.size(), all().size());
+        }
+        return creative;
+    }
+
+    private static Entry entryOf(Item item) {
+        ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
+        return key == null ? null : byId(key.toString());
+    }
+
+    // Grouping by mod
+    public static List<Group> grouped(List<Entry> entries) {
+        List<Group> out = new ArrayList<>();
+        String current = null;
+        List<Entry> run = null;
+        for (Entry entry : entries) {
+            if (!entry.modId().equals(current)) {
+                if (run != null) {
+                    out.add(new Group(current, modName(current), List.copyOf(run)));
+                }
+                current = entry.modId();
+                run = new ArrayList<>();
+            }
+            run.add(entry);
+        }
+        if (run != null) {
+            out.add(new Group(current, modName(current), List.copyOf(run)));
+        }
+        return out;
+    }
+
+    public static synchronized String modName(String modId) {
+        return modNames.computeIfAbsent(modId, id -> {
+            if ("minecraft".equals(id)) {
+                return "Minecraft";
+            }
+            try {
+                return ModList.get().getModContainerById(id)
+                        .map(c -> c.getModInfo().getDisplayName())
+                        .orElse(id);
+            } catch (Throwable t) {
+                return id;
+            }
+        });
+    }
+
+    // Tab fingerprint and item collection
+    private static long creativeFingerprint() {
+        long sum = 0L;
+        for (CreativeModeTab tab : BuiltInRegistries.CREATIVE_MODE_TAB) {
+            try {
+                sum = sum * 31L + tab.getDisplayItems().size();
+            } catch (Throwable ignored) {
+            }
+        }
+        return sum;
+    }
+
+    private static Set<Item> creativeItems() {
+        Set<Item> out = new LinkedHashSet<>();
+        for (CreativeModeTab tab : CreativeModeTabs.allTabs()) {
+            if (tab.getType() != CreativeModeTab.Type.CATEGORY) {
+                continue;
+            }
+            try {
+                for (ItemStack stack : tab.getDisplayItems()) {
+                    out.add(stack.getItem());
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        out.remove(Items.AIR);
+        return out;
+    }
+
+    // Search
     public static synchronized List<Entry> search(String query) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         if (q.isEmpty()) {
             lastQuery = "";
-            lastResult = all();
+            lastResult = obtainable();
             return lastResult;
         }
-        boolean byMod = q.startsWith("@");
-        String needle = byMod ? q.substring(1).trim() : q;
-        List<Entry> source = narrowableFrom(q, byMod);
+        char mode = q.charAt(0) == '@' || q.charAt(0) == '#' ? q.charAt(0) : ' ';
+        String needle = mode == ' ' ? q : q.substring(1).trim();
+        obtainable();
+        List<Entry> source = narrowableFrom(q, mode);
         List<Entry> out = new ArrayList<>();
         for (Entry entry : source) {
-            boolean hit = byMod
-                    ? entry.modId().contains(needle)
-                    : entry.lowerName().contains(needle) || entry.id().contains(needle);
+            boolean hit = switch (mode) {
+                case '@' -> entry.modId().contains(needle);
+                case '#' -> hasTagContaining(entry, needle);
+                default -> entry.lowerName().contains(needle) || entry.id().contains(needle);
+            };
             if (hit) {
                 out.add(entry);
             }
@@ -116,13 +253,34 @@ public final class ItemLibrary {
         return lastResult;
     }
 
-    private static List<Entry> narrowableFrom(String q, boolean byMod) {
+    private static List<Entry> narrowableFrom(String q, char mode) {
         if (lastResult != null && !lastQuery.isEmpty()
-                && lastQuery.startsWith("@") == byMod
+                && modeOf(lastQuery) == mode
                 && q.startsWith(lastQuery)) {
             return lastResult;
         }
-        return all();
+        return obtainable();
+    }
+
+    private static char modeOf(String q) {
+        return q.isEmpty() || (q.charAt(0) != '@' && q.charAt(0) != '#') ? ' ' : q.charAt(0);
+    }
+
+    private static boolean hasTagContaining(Entry entry, String needle) {
+        try {
+            return entry.stack().getItem().builtInRegistryHolder().tags()
+                    .anyMatch(tag -> tag.location().toString().contains(needle));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // Search hint text
+    public static Component searchHint() {
+        return Component.translatable("creativeretabbed.tabs.searchItems")
+                .append(Component.literal("  "))
+                .append(Component.translatable("creativeretabbed.tabs.searchItems.syntax")
+                        .withStyle(ChatFormatting.DARK_GRAY));
     }
 
     public static List<Entry> ofMod(String modId) {
