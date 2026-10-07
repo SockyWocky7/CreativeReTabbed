@@ -466,6 +466,8 @@
   "creativeretabbed.tabs.page": "Page %s",
   "creativeretabbed.tabs.defaultTabName": "Custom Tab %s",
   "creativeretabbed.tabs.defaultSectionName": "Section %s",
+  "creativeretabbed.configuration.tabEditorLayout": "Tab Editor Layout",
+  "creativeretabbed.configuration.tabEditorLayout.tooltip": "How the tab editor arranges its tools. Top Bar uses a single toolbar above the panes. Side Bar uses a column on the left edge.",
   "creativeretabbed.configuration.libraryGroupByMod": "Group Item Library by Mod",
   "creativeretabbed.configuration.libraryGroupByMod.tooltip": "Sorts the tab studio item library by mod in creative menu order, with a divider per mod. Off lists everything alphabetically.",
   "creativeretabbed.configuration.title": "Creative: Re-Tabbed",

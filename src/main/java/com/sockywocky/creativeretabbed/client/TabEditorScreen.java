@@ -161,6 +161,19 @@ public class TabEditorScreen extends Screen {
     private long settleStart;
     private boolean contentsScrollbarActive;
     private boolean libScrollbarActive;
+    private static final int SIDE_BAR_W = 104;
+
+    private boolean sideBar() {
+        return Config.tabEditorLayout() == Config.TabEditorLayout.SIDE_BAR && this.width >= 400;
+    }
+
+    private int toolX(int topX, int sideX) {
+        return sideBar() ? sideX : topX;
+    }
+
+    private int toolY(int topY, int sideY) {
+        return sideBar() ? sideY : topY;
+    }
 
     private final Map<TabLayout.Entry, Slide> slides = new IdentityHashMap<>();
 
@@ -687,7 +700,7 @@ public class TabEditorScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("<"), b -> onClose())
                 .bounds(m, 6, 20, 20).build());
 
-        nameBox = new EditBox(this.font, m + 24, 7, 140, 18,
+        nameBox = new EditBox(this.font, toolX(m + 24, m), toolY(7, 32), sideBar() ? SIDE_BAR_W - 12 : 140, 18,
                 Component.translatable("creativeretabbed.tabs.name"));
         nameBox.setMaxLength(48);
         nameBox.setValue(tab.nameOverride() == null ? realName() : tab.nameOverride());
@@ -706,15 +719,15 @@ public class TabEditorScreen extends Screen {
                                 mutate(current.withIcon(id));
                             }
                         })))
-                .bounds(m + 168, 6, 44, 20).build());
+                .bounds(toolX(m + 168, m), toolY(6, 56), 44, 20).build());
 
         addSectionButton = addRenderableWidget(Button.builder(
                         Component.translatable("creativeretabbed.tabs.addSection"), b -> addSection())
-                .bounds(this.width - m - 74, 6, 74, 20).build());
+                .bounds(toolX(this.width - m - 74, m), toolY(6, 82), 74, 20).build());
 
         groupsButton = addRenderableWidget(Button.builder(
                         Component.translatable("creativeretabbed.tabs.groups"), b -> openGroups())
-                .bounds(this.width - m - 74 - 62, 6, 58, 20)
+                .bounds(toolX(this.width - m - 74 - 62, m), toolY(6, 108), 58, 20)
                 .tooltip(Tooltip.create(Component.translatable("creativeretabbed.tabs.groups.tooltip")))
                 .build());
 
@@ -737,24 +750,24 @@ public class TabEditorScreen extends Screen {
                                 ? "creativeretabbed.tabs.delete"
                                 : "creativeretabbed.tabs.reset"),
                         b -> confirmDelete())
-                .bounds(m, this.height - 22, 74, 18).build());
+                .bounds(m, toolY(this.height - 22, 134), 74, 18).build());
 
         resetSectionButton = addRenderableWidget(Button.builder(
                         Component.translatable("creativeretabbed.tabs.resetSection"), b -> resetSection())
-                .bounds(m + 78, this.height - 22, 92, 18)
+                .bounds(toolX(m + 78, m), toolY(this.height - 22, 158), 92, 18)
                 .tooltip(Tooltip.create(Component.translatable("creativeretabbed.tabs.resetSection.tooltip")))
                 .build());
         groupButton = addRenderableWidget(Button.builder(
                         Component.translatable("creativeretabbed.tabs.group"), b -> groupSelection())
-                .bounds(m + 174, this.height - 22, 64, 18)
+                .bounds(toolX(m + 174, m), toolY(this.height - 22, 182), 64, 18)
                 .tooltip(Tooltip.create(Component.translatable("creativeretabbed.tabs.group.tooltip")))
                 .build());
         undoButton = addRenderableWidget(Button.builder(Component.empty(), b -> undo())
-                .bounds(m + 242, this.height - 22, 18, 18)
+                .bounds(toolX(m + 242, m), toolY(this.height - 22, 206), 18, 18)
                 .tooltip(Tooltip.create(Component.translatable("creativeretabbed.undo.tooltip")))
                 .build());
         redoButton = addRenderableWidget(Button.builder(Component.empty(), b -> redo())
-                .bounds(m + 264, this.height - 22, 18, 18)
+                .bounds(toolX(m + 264, m + 22), toolY(this.height - 22, 206), 18, 18)
                 .tooltip(Tooltip.create(Component.translatable("creativeretabbed.redo.tooltip")))
                 .build());
         refreshHistoryButtons();
@@ -766,8 +779,8 @@ public class TabEditorScreen extends Screen {
         int m = 8;
         int top = 32;
         int bottom = this.height - 28;
-        int span = this.width - m * 2 - SPLIT_W;
-        contentsX = m;
+        int span = this.width - m * 2 - SPLIT_W - (sideBar() ? SIDE_BAR_W : 0);
+        contentsX = m + (sideBar() ? SIDE_BAR_W : 0);
         contentsY = top;
         contentsH = bottom - top;
 
@@ -814,7 +827,7 @@ public class TabEditorScreen extends Screen {
 
     private int snappedContentsWidth(int rawW) {
         int m = 8;
-        int span = this.width - m * 2 - SPLIT_W;
+        int span = this.width - m * 2 - SPLIT_W - (sideBar() ? SIDE_BAR_W : 0);
         if (span <= 0) {
             return rawW;
         }
@@ -853,7 +866,7 @@ public class TabEditorScreen extends Screen {
         if (t >= 1f) {
             settling = false;
             int m = 8;
-            int span = this.width - m * 2 - SPLIT_W;
+            int span = this.width - m * 2 - SPLIT_W - (sideBar() ? SIDE_BAR_W : 0);
             if (span > 0) {
                 splitFraction = Mth.clamp(contentsW / (float) span, 0f, 1f);
             }
@@ -936,7 +949,7 @@ public class TabEditorScreen extends Screen {
 
     private void applySplit(double mouseX) {
         int m = 8;
-        int span = this.width - m * 2 - SPLIT_W;
+        int span = this.width - m * 2 - SPLIT_W - (sideBar() ? SIDE_BAR_W : 0);
         if (span <= 0) {
             return;
         }

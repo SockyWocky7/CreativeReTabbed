@@ -298,6 +298,11 @@ public class Config {
                     "per mod. Off lists every item alphabetically.")
             .define("libraryGroupByMod", true);
 
+    public static final ModConfigSpec.EnumValue<TabEditorLayout> TAB_EDITOR_LAYOUT = BUILDER
+            .comment("How the tab editor arranges its tools: TOP_BAR (every tool in one toolbar above framed",
+                    "panes) or SIDE_BAR (a column of tools on the left edge).")
+            .defineEnum("tabEditorLayout", TabEditorLayout.TOP_BAR);
+
     static {
         BUILDER.pop();
         BUILDER.comment("Rendering cost of this mod's screens. Lower these first if a menu feels slow.")
@@ -2464,6 +2469,16 @@ public class Config {
             return !SPEC.isLoaded() || LIBRARY_GROUP_BY_MOD.get();
         } catch (Throwable t) {
             return true;
+        }
+    }
+
+    public enum TabEditorLayout { TOP_BAR, SIDE_BAR }
+
+    public static TabEditorLayout tabEditorLayout() {
+        try {
+            return SPEC.isLoaded() ? TAB_EDITOR_LAYOUT.get() : TabEditorLayout.TOP_BAR;
+        } catch (Throwable t) {
+            return TabEditorLayout.TOP_BAR;
         }
     }
 }
