@@ -539,6 +539,8 @@ public class SectionColorsScreen extends Screen {
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.presets"),
                         () -> openPane(new PresetsScreen(this)))
                 .active(() -> pane instanceof PresetsScreen));
+        rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.bannerStudio.open"),
+                () -> ScreenNav.push(this, BannerStudioScreen::new)));
         rows.add(GlassSidebar.Row.gap());
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.resetOrder"),
                 this::resetOrder).tone(GlassSidebar.Tone.DANGER));

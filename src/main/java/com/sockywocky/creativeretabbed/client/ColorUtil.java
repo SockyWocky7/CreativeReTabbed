@@ -1,8 +1,39 @@
 package com.sockywocky.creativeretabbed.client;
 
 public final class ColorUtil {
+
+    // Construction
     private ColorUtil() {}
 
+    // Parsing
+    public static Integer parseHex(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String s = raw.trim();
+        if (s.startsWith("#")) {
+            s = s.substring(1);
+        } else if (s.startsWith("0x") || s.startsWith("0X")) {
+            s = s.substring(2);
+        }
+        if (s.length() != 3 && s.length() != 6 && s.length() != 8) {
+            return null;
+        }
+        long value = 0;
+        for (int i = 0; i < s.length(); i++) {
+            int digit = Character.digit(s.charAt(i), 16);
+            if (digit < 0) {
+                return null;
+            }
+            value = (value << 4) | digit;
+            if (s.length() == 3) {
+                value = (value << 4) | digit;
+            }
+        }
+        return s.length() == 8 ? (int) value : 0xFF000000 | (int) value;
+    }
+
+    // HSV conversion
     public static int hsvToRgb(float h, float s, float v) {
         int i = (int) Math.floor(h * 6) % 6;
         if (i < 0) {
@@ -51,6 +82,7 @@ public final class ColorUtil {
         return new float[] {h, s, max};
     }
 
+    // Blending
     public static int lerpArgb(float delta, int from, int to) {
         float d = Math.max(0f, Math.min(1f, delta));
         int a = lerpChannel(d, (from >> 24) & 0xFF, (to >> 24) & 0xFF);
@@ -64,6 +96,7 @@ public final class ColorUtil {
         return Math.round(from + (to - from) * delta);
     }
 
+    // Brightening
     public static int brighten(int argb, float factor) {
         int a = (argb >> 24) & 0xFF;
         int r = (argb >> 16) & 0xFF;
@@ -75,6 +108,7 @@ public final class ColorUtil {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
+    // Helpers
     private static int clamp255(float value) {
         return Math.max(0, Math.min(255, Math.round(value)));
     }

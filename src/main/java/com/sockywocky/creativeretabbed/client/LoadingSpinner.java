@@ -11,6 +11,7 @@ import net.minecraft.util.Mth;
 
 public final class LoadingSpinner {
 
+    // Constants
     public static final int SQUARES = 8;
     private static final long STEP_MS = 90L;
     private static final int RING = 16;
@@ -23,12 +24,15 @@ public final class LoadingSpinner {
     private static final float PREVIEW_SCALE = 3f;
     private static final int PREVIEW_PAD = 12;
 
+    // State
     private static boolean previewOn;
     private static boolean previewComboDown;
     private static long previewStart;
 
+    // Construction
     private LoadingSpinner() {}
 
+    // Layout
     public static int labelOffset() {
         return RING + LEAD_SIZE / 2 + 12;
     }
@@ -37,6 +41,7 @@ public final class LoadingSpinner {
         return STEP_MS * SQUARES;
     }
 
+    // Rendering
     public static void render(GuiGraphics g, int centerX, int centerY, long elapsedMs, int tint) {
         float lead = Math.floorMod(elapsedMs, STEP_MS * SQUARES) / (float) STEP_MS;
         for (int i = 0; i < SQUARES; i++) {
@@ -54,9 +59,10 @@ public final class LoadingSpinner {
     }
 
     public static void renderCentered(GuiGraphics g, int x, int y, int width, int height, long elapsedMs) {
-        render(g, x + width / 2, y + height / 2, elapsedMs, ArrangerSkin.current().title());
+        render(g, x + width / 2, y + height / 2, elapsedMs, 0xFFFFFFFF);
     }
 
+    // Dev preview toggle
     public static void tickPreview(Minecraft mc) {
         if (mc.screen == null || !DevMode.isUnlocked()) {
             previewOn = false;
@@ -82,16 +88,16 @@ public final class LoadingSpinner {
         int centerY = mc.getWindow().getGuiScaledHeight() / 2;
         int half = Math.round((RING + LEAD_SIZE / 2f) * PREVIEW_SCALE) + PREVIEW_PAD;
 
-        g.fill(centerX - half, centerY - half, centerX + half, centerY + half, 0xE60D1014);
+        g.fill(centerX - half, centerY - half, centerX + half, centerY + half, MenuSkin.tint(0xE60D1014));
         g.renderOutline(centerX - half, centerY - half, half * 2, half * 2, 0x40FFFFFF);
 
         g.pose().pushPose();
         g.pose().translate(centerX, centerY, 0);
         g.pose().scale(PREVIEW_SCALE, PREVIEW_SCALE, 1f);
-        render(g, 0, 0, System.currentTimeMillis() - previewStart, ArrangerSkin.current().title());
+        render(g, 0, 0, System.currentTimeMillis() - previewStart, 0xFFFFFFFF);
         g.pose().popPose();
 
         g.drawCenteredString(mc.font, Component.translatable("creativeretabbed.devmode.spinnerPreview"),
-                centerX, centerY + half + 6, 0xFF8A9AA8);
+                centerX, centerY + half + 6, MenuSkin.tint(0xFF8A9AA8));
     }
 }

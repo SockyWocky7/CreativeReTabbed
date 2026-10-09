@@ -1,26 +1,44 @@
 package com.sockywocky.creativeretabbed.client;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.mojang.blaze3d.platform.NativeImage;
+
+import com.sockywocky.creativeretabbed.AtomicFiles;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 public final class RemoteFetch {
 
+    // State
+    private static final AtomicBoolean NETWORK_FAILURE_LOGGED = new AtomicBoolean();
+
+    // Construction
     private RemoteFetch() {}
 
+    // Failure logging
+    public static void logNetworkFailure(String what, Object target, Throwable e) {
+        if (NETWORK_FAILURE_LOGGED.compareAndSet(false, true)) {
+            ReTabbed.LOGGER.warn("[CRT] could not reach {} ({}: {}); using cached copies. Further "
+                    + "network failures this session are logged at DEBUG", target, e.getClass().getSimpleName(),
+                    e.getMessage());
+        }
+        ReTabbed.LOGGER.debug("[CRT] {} failed: {}", what, target, e);
+    }
+
+    // Fetch result
     public record FetchResult(boolean notModified, byte[] body, String etag, String baseUrl) {}
 
+    // Client and threads
     public static HttpClient newClient() {
         return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
@@ -34,6 +52,7 @@ public final class RemoteFetch {
         thread.start();
     }
 
+    // Manifest fetching
     public static FetchResult fetchManifest(HttpClient client, String url, String etag, String logContext) {
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
@@ -52,8 +71,8 @@ public final class RemoteFetch {
             }
             String newEtag = response.headers().firstValue("ETag").orElse(null);
             return new FetchResult(false, response.body(), newEtag, baseUrl);
-        } catch (IOException | InterruptedException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to fetch remote {} from {}", logContext, url, e);
+        } catch (IOException | InterruptedException | IllegalArgumentException e) {
+            logNetworkFailure("fetching remote " + logContext, url, e);
             return null;
         }
     }
@@ -67,25 +86,56 @@ public final class RemoteFetch {
         return result;
     }
 
+    // Image downloads
+    static boolean downloadPng(HttpClient client, String url, Path target, String label) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(8))
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() != 200) {
+                ReTabbed.LOGGER.warn("[CRT] remote {} download failed ({}): {}", label, response.statusCode(), url);
+                return false;
+            }
+            if (!isReadablePng(response.body())) {
+                ReTabbed.LOGGER.warn("[CRT] remote {} is not a readable PNG, will retry: {}", label, url);
+                return false;
+            }
+            writeAtomic(target, response.body());
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logNetworkFailure("remote " + label + " download", url, e);
+            return false;
+        } catch (IOException | IllegalArgumentException e) {
+            logNetworkFailure("remote " + label + " download", url, e);
+            return false;
+        }
+    }
+
+    // Etag and file writing
     public static String readEtag(Path etagFile, String logContext) {
         try {
             if (Files.exists(etagFile)) {
                 return Files.readString(etagFile, StandardCharsets.UTF_8).trim();
             }
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read cached {} etag", logContext, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to read cached {} etag", logContext, e);
         }
         return null;
     }
 
-    public static void writeAtomic(Path target, byte[] bytes) throws IOException {
-        Files.createDirectories(target.getParent());
-        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-        Files.write(tmp, bytes);
-        try {
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+    public static boolean isReadablePng(byte[] bytes) {
+        try (ByteArrayInputStream in = new ByteArrayInputStream(bytes);
+                NativeImage ignored = NativeImage.read(in)) {
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
+    }
+
+    public static void writeAtomic(Path target, byte[] bytes) throws IOException {
+        AtomicFiles.write(target, bytes);
     }
 }

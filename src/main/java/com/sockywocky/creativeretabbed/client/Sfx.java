@@ -201,4 +201,19 @@ public final class Sfx {
         }
         play(SoundEvents.UI_BUTTON_CLICK.value(), 1.7f, 0.18f);
     }
+
+    public static void slide(double fraction) {
+        long now = System.currentTimeMillis();
+        if (now - lastSlide < SLIDE_THROTTLE_MS) {
+            return;
+        }
+        lastSlide = now;
+        if (Config.sfxOn(Config.SFX_SLIDERS)) {
+            play(SoundEvents.UI_BUTTON_CLICK.value(), 1.9f, 0.09f);
+        }
+    }
+
+    private static long lastSlide;
+
+    private static final long SLIDE_THROTTLE_MS = 55L;
 }

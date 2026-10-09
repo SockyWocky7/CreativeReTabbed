@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.client.RemoteShoutouts;
+import com.sockywocky.creativeretabbed.client.BannerStudioTiles;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.sockywocky.creativeretabbed.client.ClearCacheCooldown;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
@@ -251,6 +253,8 @@ public class ReTabbedClient {
             RemoteBannerPools.syncAsync();
             RemoteBoxTextures.loadCacheFromDisk();
             RemoteBoxTextures.syncAsync();
+            RemoteShoutouts.loadCacheFromDisk();
+            RemoteShoutouts.syncAsync();
             UpdateCheck.syncAsync();
         }
         if (done) {

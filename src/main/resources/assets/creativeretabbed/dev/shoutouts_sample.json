@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "shoutouts": [
+    { "name": "<gradient:#57bcff:#b06bff>Gradient Name</gradient>", "icon": "paint", "tooltip": "<gray>Two-stop gradient with the <white>paint</white> icon" },
+    { "name": "<gradient:#ff5555:#ffaa00:#55ff55:#5555ff>Four Stops</gradient>", "icon": "star", "tooltip": "Four-stop gradient" },
+    { "name": "<rainbow>Rainbow Text</rainbow>", "icon": "heart", "tooltip": "<rainbow>Rainbow</rainbow> in the tooltip too" },
+    { "name": "Hex Fallback", "icon": "youtube", "color": "#ff0033", "tooltip": "Plain name coloured by the <#ff0033>color</#ff0033> field" },
+    { "name": "<bold>Bold</bold> and <italic>Italic</italic>", "icon": "github", "iconColor": "<rainbow>", "tooltip": "<bold>Decorations</bold>, icon coloured by <rainbow>iconColor</rainbow>" },
+    { "name": "<#5865f2>Discord Blurple", "icon": "discord", "tooltip": "Unclosed tag runs to the end" },
+    { "name": "<gradient:#9146ff:#ffffff>Twitch Streamer</gradient>", "icon": "twitch" },
+    { "name": "<u>Underlined</u> <st>Struck</st>", "icon": "code", "tooltip": "Underline and strikethrough" },
+    { "name": "Plain Name", "icon": "heart", "iconColor": "#ff4d6d", "tooltip": "Plain text, icon tinted by iconColor" },
+    { "name": "<gold>Top Supporter", "icon": "crown", "tooltip": "<gold><bold>Crown</bold></gold> icon" },
+    { "name": "<gradient:#8bc34a:#558b2f>Bug Hunter</gradient>", "icon": "bug", "tooltip": "Found the thing" },
+    { "name": "A Much Longer Shoutout Name To Check Spacing", "icon": "star" },
+    { "name": "\\<escaped> and <unknown> tags", "tooltip": "Both should show as plain text" },
+    { "name": "Unknown Icon", "icon": "not_a_real_icon", "tooltip": "Logs one warning and draws no icon" }
+  ]
+}

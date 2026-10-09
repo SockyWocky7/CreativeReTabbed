@@ -759,6 +759,12 @@ public class Config {
                     "mod's own lang file when the game is running from source, otherwise in a config override.")
             .define("textEditor", true);
 
+    public static final ModConfigSpec.EnumValue<DevShoutouts> DEV_SHOUTOUTS = BUILDER
+            .comment("What the credits shoutout strip shows: REAL (the fetched or bundled list), SAMPLE (a",
+                    "built-in board using every icon and formatting tag) or DISABLED (as if the file said",
+                    "\"enabled\": false).")
+            .defineEnum("shoutoutPreview", DevShoutouts.REAL);
+
     static {
         BUILDER.pop();
     }
@@ -2481,5 +2487,15 @@ public class Config {
             return TabEditorLayout.TOP_BAR;
         }
     }
+
+    public enum DevShoutouts { REAL, SAMPLE, DISABLED }
+
+    public static DevShoutouts devShoutouts() {
+        return DEV_SHOUTOUTS.get();
+    }
+
+    public static final ModConfigSpec.BooleanValue SFX_SLIDERS = BUILDER
+            .comment("A soft tick as a slider or color picker moves.")
+            .define("sliderSounds", true);
 }
 

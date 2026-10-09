@@ -220,4 +220,30 @@ public final class GlassSkin {
         g.fill(x, y, x + width, y + height, MenuSkin.fade(DANGER, (hovered ? 0.45f : 0.22f) * alpha));
         outline(g, x, y, width, height, MenuSkin.fade(hovered ? DANGER_LIT : borderColor(), alpha));
     }
+
+    public static void disabledBox(GuiGraphics g, int x, int y, int width, int height, float alpha) {
+        if (alpha <= 0.01f) {
+            return;
+        }
+        g.setColor(1f, 1f, 1f, alpha);
+        g.blitSprite(VANILLA_BUTTON_DISABLED, x, y, width, height);
+        g.setColor(1f, 1f, 1f, 1f);
+    }
+
+    public static int disabledTextColor() {
+        return 0xFFA0A0A0;
+    }
+
+    public static final ResourceLocation VANILLA_BUTTON_DISABLED =
+            ResourceLocation.withDefaultNamespace("widget/button_disabled");
+
+    public static final ResourceLocation VANILLA_FIELD =
+            ResourceLocation.withDefaultNamespace("widget/text_field");
+
+    public static final ResourceLocation VANILLA_FIELD_FOCUS =
+            ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
+
+    public static void textField(GuiGraphics g, int x, int y, int width, int height, boolean focused) {
+        g.blitSprite(focused ? VANILLA_FIELD_FOCUS : VANILLA_FIELD, x, y, width, height);
+    }
 }
