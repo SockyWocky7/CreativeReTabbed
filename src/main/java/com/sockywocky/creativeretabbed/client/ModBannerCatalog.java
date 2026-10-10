@@ -17,6 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 
 public final class ModBannerCatalog {
+    // Catalog types
     public record TabEntry(ResourceLocation id, String label) {}
 
     public record ModEntry(String modName, List<TabEntry> tabs) {}
@@ -25,15 +26,19 @@ public final class ModBannerCatalog {
 
     private record RawMod(String name, List<RawTab> tabs) {}
 
+    // Constants
     private static final Gson GSON = new Gson();
     private static final Type LIST_TYPE = new TypeToken<List<RawMod>>() {}.getType();
     private static final ResourceLocation RESOURCE =
             ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "mod_banner_catalog.json");
 
+    // Cache
     private static List<ModEntry> cached;
 
+    // Construction
     private ModBannerCatalog() {}
 
+    // Access
     public static List<ModEntry> entries() {
         List<ModEntry> snapshot = cached;
         if (snapshot == null) {
@@ -47,6 +52,7 @@ public final class ModBannerCatalog {
         cached = null;
     }
 
+    // Loading
     private static List<ModEntry> load() {
         try (InputStream in = Minecraft.getInstance().getResourceManager().open(RESOURCE);
                 Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
@@ -66,7 +72,7 @@ public final class ModBannerCatalog {
                     }
                     ResourceLocation id = ResourceLocation.tryParse(tab.id());
                     if (id == null) {
-                        ReTabbed.LOGGER.warn("[CAO] mod banner catalog has an invalid tab id: {}", tab.id());
+                        ReTabbed.LOGGER.warn("[CRT] mod banner catalog has an invalid tab id: {}", tab.id());
                         continue;
                     }
                     String label = tab.label() == null || tab.label().isBlank() ? mod.name() : tab.label();
@@ -78,7 +84,7 @@ public final class ModBannerCatalog {
             }
             return List.copyOf(out);
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read the mod banner catalog", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to read the mod banner catalog", e);
             return List.of();
         }
     }

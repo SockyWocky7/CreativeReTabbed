@@ -1,6 +1,7 @@
 {
   "create:base": [
-    "res:createaddonorganizer:textures/banner/create1.png"
+    "res:createaddonorganizer:textures/banner/create1.png",
+    "remote:create2.png"
   ],
   "create:palettes": [
     "remote:Createbuildingblock1.png"
@@ -9,7 +10,8 @@
     "remote:aeroworks1.png"
   ],
   "bits_n_bobs:bnb_based": [
-    "remote:bnb1.png"
+    "remote:bnb1.png",
+    "remote:bnb2.png"
   ],
   "bits_n_bobs:bnb_palettes": [
     "remote:bnbBuilding1.png"
@@ -38,7 +40,8 @@
     "remote:copycatsplus2.png"
   ],
   "createdieselgenerators:cdg_creative_tab": [
-    "remote:Diesel1.png"
+    "remote:Diesel1.png",
+    "remote:dieselgenerators2.png"
   ],
   "create_enchantment_industry:base": [
     "remote:EnchantmentIndustry1.png",
@@ -82,7 +85,8 @@
   ],
   "railways:main": [
     "remote:SNR_locometal1.png",
-    "remote:SNR_tracks1.png"
+    "remote:SNR_tracks1.png",
+    "remote:steamnrails1.png"
   ],
   "railways:tracks": [
     "remote:SNR_tracks1.png"
@@ -141,5 +145,185 @@
   ],
   "dndesires:base_tab": [
     "remote:dreamsndesires1.png"
+  ],
+  "bellsandwhistles:bells_and_whistles_tab": [
+    "remote:bellsnwhistles1.png"
+  ],
+  "createsprings:create_springs_main_tab": [
+    "shipped:createsprings:textures/gui/csprings_banner.png"
+  ],
+  "farmersdelight:farmersdelight": [
+    "remote:farmersdelight1.png"
+  ],
+  "create_mobile_packages:create_mobile_packages_tab": [
+    "remote:mobilepackages1.png"
+  ],
+  "aeronautics_dyeable_components:levitite": [
+    "native:aeronautics_dyeable_components:levitie_section_banner"
+  ],
+  "aeronautics_dyeable_components:wheels": [
+    "native:aeronautics_dyeable_components:wheels_section_banner"
+  ],
+  "create_lnl:create_lnl": [
+    "native:create_lnl:banner"
+  ],
+  "offroad:offroad": [
+    "native:offroad:banner"
+  ],
+  "aeronautics:aeronautics": [
+    "native:aeronautics:banner",
+    "remote:balloon1.png"
+  ],
+  "simulated:simulated": [
+    "native:simulated:banner"
+  ],
+  "simulated:main_tab": [
+    "native:simulated:banner"
+  ],
+  "createpropulsion:propulsion_main": [
+    "native:createpropulsion:propulsion_banner"
+  ],
+  "createpropulsion:propulsion_tools": [
+    "native:createpropulsion:creative_casing_banner"
+  ],
+  "createpropulsion:main_tab": [
+    "native:createpropulsion:propulsion_banner"
+  ],
+  "cbbees:base_creative_tab": [
+    "remote:buzzybees1.png"
+  ],
+  "boatpropellerbearing:main": [
+    "remote:boatpropeller1.png"
+  ],
+  "destroy:base": [
+    "remote:destroymod1.png"
+  ],
+  "tfmg:tfmg_decoration": [
+    "remote:tfmgbuildingblocks1.png"
+  ],
+  "createsolar:main": [
+    "remote:solarpowered1.png"
+  ],
+  "create_blaze_burner_fuels:create_blaze_burner_fuels": [
+    "remote:BlazeBurnerFuels1.png"
+  ],
+  "create_radar:radar": [
+    "remote:Radars1.png"
+  ],
+  "create_netherless:create_netherless_tab": [
+    "remote:netherless1.png"
+  ],
+  "create_netherless:create_netherless": [
+    "remote:netherless1.png"
+  ],
+  "createmetallurgy:createmetallurgy": [
+    "remote:metallurgy1.png"
+  ],
+  "create_ironworks:create_ironworks": [
+    "remote:ironworks1.png"
+  ],
+  "createaddition:createaddition": [
+    "remote:craftsNadditions1.png"
+  ],
+  "create_stats:create_stats_tab": [
+    "remote:statsNadditions1.png"
+  ],
+  "cgs:mod_items": [
+    "remote:gunsmithing1.png"
+  ],
+  "createbionics:createbionics": [
+    "remote:createbionics.png"
+  ],
+  "slag:base_tab": [
+    "remote:slagnembers.png",
+    "remote:slagnemberstools.png"
+  ],
+  "mired:mired_tab": [
+    "remote:mired1.png"
+  ],
+  "cbc_at:simple_tab": [
+    "remote:cbcadvancedtechnology1.png"
+  ],
+  "simulatedcoasters:main": [
+    "remote:coasters1.png"
+  ],
+  "linearbearing:linear_bearing_tab": [
+    "remote:linearbearing1.png"
+  ],
+  "littlelogistics:little_logistics": [
+    "remote:littlelogistics1.png"
+  ],
+  "createmoregirder:main_tab": [
+    "remote:moregirder1.png"
+  ],
+  "compact_additions:main": [
+    "remote:compactadditions1.png"
+  ],
+  "crafts_construct:craftsand_construct": [
+    "remote:craftsnconstruct1.png"
+  ],
+  "crafts_construct:cc_tab": [
+    "remote:craftsnconstruct1.png"
+  ],
+  "create_horse_decimation:main": [
+    "remote:horsedecimation1.png"
+  ],
+  "createmetalogistics:item_group": [
+    "remote:metalogistics1.png"
+  ],
+  "sable_schematic_api:main": [
+    "remote:photomancy1.png",
+    "remote:sableschematictool1.png"
+  ],
+  "create_power_loader:main": [
+    "remote:powerloader1.png"
+  ],
+  "schematician:schematician_tab": [
+    "remote:schematician1.png"
+  ],
+  "stonezone:all_stones": [
+    "remote:stonezone1.png"
+  ],
+  "stonezone:example_palette_texture": [
+    "remote:stonezone1.png"
+  ],
+  "stonezone:stonezone": [
+    "remote:stonezone1.png"
+  ],
+  "stonezone:twig": [
+    "remote:stonezone1.png"
+  ],
+  "create_train_parts:base": [
+    "remote:trainparts1.png"
+  ],
+  "createtransmission:main": [
+    "remote:transmission1.png"
+  ],
+  "ae2:main": [
+    "remote:appliedenergistics1.png"
+  ],
+  "ae2:facades": [
+    "remote:cablefacadesae2.png"
+  ],
+  "gnkinetics:base_tab": [
+    "remote:gearsNknetics1.png"
+  ],
+  "dyeable_ropes:main": [
+    "remote:dyeableropes1.png"
+  ],
+  "createtreadmill:treadmill": [
+    "remote:treadmills1.png"
+  ],
+  "create_winery:winery": [
+    "remote:winery1.png"
+  ],
+  "create_chocolate_fountain:base": [
+    "remote:chocolatefountain1.png"
+  ],
+  "ratatouille:base": [
+    "remote:ratatouille1.png"
+  ],
+  "create_confectionery:create_confectionery_tab": [
+    "remote:confectionery1.png"
   ]
 }

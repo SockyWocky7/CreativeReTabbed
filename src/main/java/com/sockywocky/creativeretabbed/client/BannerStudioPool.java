@@ -29,6 +29,14 @@ final class BannerStudioPool {
             }
             byMod.computeIfAbsent(key(modNameFor(entry.id())), k -> new ArrayList<>()).add(entry.name().getString());
         }
+        for (ModBannerCatalog.ModEntry mod : installedOnly ? List.<ModBannerCatalog.ModEntry>of()
+                : ModBannerCatalog.entries()) {
+            for (ModBannerCatalog.TabEntry tab : mod.tabs()) {
+                if (seen.add(tab.id())) {
+                    byMod.computeIfAbsent(key(mod.modName()), k -> new ArrayList<>()).add(tab.label());
+                }
+            }
+        }
         List<String> out = new ArrayList<>();
         for (List<String> labels : byMod.values()) {
             if (onePerMod) {

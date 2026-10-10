@@ -69,13 +69,13 @@
   {
     "name": "Create Aeronautics",
     "tabs": [
-      { "id": "aeronautics:aeronautics", "label": "Create Simulated" }
+      { "id": "aeronautics:aeronautics", "label": "Create Aeronautics" }
     ]
   },
   {
     "name": "Create Offroad",
     "tabs": [
-      { "id": "offroad:offroad", "label": "Create Simulated" }
+      { "id": "offroad:offroad", "label": "Create Offroad" }
     ]
   },
   {
@@ -182,7 +182,7 @@
     ]
   },
   {
-    "name": "create: things and misc",
+    "name": "Create: Things and Misc",
     "tabs": [
       { "id": "create_things_and_misc:tab", "label": "Create: Things and Misc" }
     ]
@@ -669,7 +669,7 @@
       { "id": "createmissiles:annoying_warhead", "label": "Create Missiles: Annoying Warhead" },
       { "id": "createmissiles:biome_brush_warhead", "label": "Create Missiles: Biome Brush Warhead" },
       { "id": "createmissiles:blazing_warhead", "label": "Create Missiles: Blazing Warhead" },
-      { "id": "createmissiles:createmissiles", "label": "Example Mod Tab" },
+      { "id": "createmissiles:createmissiles", "label": "Create Missiles" },
       { "id": "createmissiles:direct_hit_warhead", "label": "Create Missiles: Direct Hit Warhead" },
       { "id": "createmissiles:dragon_chassis", "label": "Create Missiles: Dragon Chassis" },
       { "id": "createmissiles:dragon_thruster", "label": "Create Missiles: Dragon Thruster" },
@@ -1283,7 +1283,7 @@
   {
     "name": "Create: Blockchain",
     "tabs": [
-      { "id": "createblockchain:createblockchain_tab", "label": "Example Mod Tab" }
+      { "id": "createblockchain:createblockchain_tab", "label": "Create: Blockchain" }
     ]
   },
   {
@@ -1646,7 +1646,7 @@
     ]
   },
   {
-    "name": "create: Fuel Motor",
+    "name": "Create: Fuel Motor",
     "tabs": [
       { "id": "create_fuel_motor:create_better_motors_tab", "label": "Create: Fuel Motor" }
     ]
@@ -2053,7 +2053,7 @@
   {
     "name": "Create: Golems Galore",
     "tabs": [
-      { "id": "creategolemsgalore:create_golems_galore_tab", "label": "Example Mod Tab" }
+      { "id": "creategolemsgalore:create_golems_galore_tab", "label": "Create: Golems Galore" }
     ]
   },
   {
@@ -2101,7 +2101,7 @@
   {
     "name": "CreateTrainControl",
     "tabs": [
-      { "id": "create_train_control:example_tab", "label": "Example Mod Tab" }
+      { "id": "create_train_control:example_tab", "label": "CreateTrainControl" }
     ]
   },
   {
@@ -2147,7 +2147,7 @@
     ]
   },
   {
-    "name": "create steelskin",
+    "name": "Create Steelskin",
     "tabs": [
       { "id": "create_steelskin:create_steelskin", "label": "Create Steelskin" }
     ]
@@ -2171,7 +2171,7 @@
     ]
   },
   {
-    "name": "create-railgun",
+    "name": "Create: Railgun",
     "tabs": [
       { "id": "createrailgun:createrailgun_tab", "label": "Create: Railgun" }
     ]
@@ -2466,7 +2466,7 @@
     ]
   },
   {
-    "name": "create: 40000",
+    "name": "Create: 40000",
     "tabs": [
       { "id": "createwarhammer:create_40000", "label": "Create: 40000" }
     ]
