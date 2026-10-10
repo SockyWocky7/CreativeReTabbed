@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
+import java.util.Arrays;
+import com.sockywocky.creativeretabbed.client.GradientSpec;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -2380,11 +2382,31 @@ public class Config {
         if (includeStyle) {
             out += "|" + spec.style().name();
         }
+        if (spec.ext() != null) {
+            out += "|" + spec.ext().encode();
+        }
         return out;
     }
 
     public static ColorSpec parseColorSpecEntry(String raw, boolean supportsStyle) {
-        String[] parts = raw.split("\\|");
+        // Split off the gradient token
+        String[] all = raw.split("\\|");
+        GradientSpec ext = null;
+        String[] parts = all;
+        if (all.length > 1 && GradientSpec.isToken(all[all.length - 1])) {
+            ext = GradientSpec.decode(all[all.length - 1]);
+            if (ext == null) {
+                return null;
+            }
+            parts = Arrays.copyOf(all, all.length - 1);
+        }
+
+        // Gradient token only
+        if (ext != null && parts.length < 3) {
+            return ext.toColorSpec();
+        }
+
+        // Single color
         if (parts.length == 1) {
             Integer color1 = parseColor(parts[0]);
             return color1 != null ? ColorSpec.solid(color1) : null;
@@ -2414,7 +2436,7 @@ public class Config {
                 return null;
             }
         }
-        return new ColorSpec(color1, color2, direction, style);
+        return new ColorSpec(color1, color2, direction, style, ext);
     }
 
     private static Boolean lookupBoolean(List<? extends String> list, ResourceLocation id) {

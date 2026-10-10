@@ -13,8 +13,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 
 public final class BannerFill {
+
+    // Construction
     private BannerFill() {}
 
+    // Dither matrices
     private static final int[][] BAYER_2X2 = {
             {0, 2},
             {3, 1},
@@ -27,6 +30,7 @@ public final class BannerFill {
             {15, 7, 13, 5},
     };
 
+    // Texture cache
     private static final int CACHE_LIMIT = 64;
     private static final Map<String, CachedTexture> CACHE = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
@@ -39,10 +43,17 @@ public final class BannerFill {
         }
     };
 
+    // Drawing
     public static void draw(GuiGraphics g, int x1, int y1, int x2, int y2, ColorSpec spec) {
         int w = x2 - x1;
         int h = y2 - y1;
         if (w <= 0 || h <= 0) {
+            return;
+        }
+        if (spec.ext() != null) {
+            int scale = spec.ext().fine() ? GradientTextures.pixelScale() : 1;
+            ResourceLocation tex = GradientTextures.fill(spec.ext(), w, h, scale);
+            g.blit(tex, x1, y1, w, h, 0f, 0f, w * scale, h * scale, w * scale, h * scale);
             return;
         }
         if (!spec.isGradient()) {
@@ -57,6 +68,7 @@ public final class BannerFill {
         g.blit(tex, x1, y1, 0f, 0f, w, h, w, h);
     }
 
+    // Texture generation
     private static ResourceLocation textureFor(ColorSpec spec, int w, int h) {
         String key = spec.color1() + ":" + spec.color2() + ":" + spec.direction() + ":" + spec.style() + ":" + w + "x" + h;
         CachedTexture cached = CACHE.get(key);
@@ -99,8 +111,10 @@ public final class BannerFill {
         return id;
     }
 
+    // Texture ids
     private static long nextTextureId;
 
+    // Style helpers
     private static int[][] bayerMatrixFor(ColorSpec.Style style) {
         return switch (style) {
             case SMOOTH -> null;
@@ -117,7 +131,8 @@ public final class BannerFill {
         };
     }
 
-    private static float fraction(ColorSpec.Direction direction, int px, int py, int w, int h) {
+    // Gradient position
+    static float fraction(ColorSpec.Direction direction, int px, int py, int w, int h) {
         float fx = w <= 1 ? 0f : (float) px / (w - 1);
         float fy = h <= 1 ? 0f : (float) py / (h - 1);
         return switch (direction) {
@@ -128,6 +143,7 @@ public final class BannerFill {
         };
     }
 
+    // Cached texture handle
     private static final class CachedTexture {
         final ResourceLocation id;
 
