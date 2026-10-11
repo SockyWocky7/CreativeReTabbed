@@ -1,5 +1,6 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 import java.util.Arrays;
 import com.sockywocky.creativeretabbed.client.GradientSpec;
 import java.util.ArrayList;
@@ -59,6 +60,31 @@ public class Config {
             .comment("Tabs promoted to hub status (can have others folded into them) even without routes",
                     "pointing at them yet. Managed via shift+\"+\" in the creative menu.")
             .defineListAllowEmpty("extraMainSections", List.of(), () -> "somemod:main", Config::isValidTabId);
+
+    static {
+        BUILDER.pop();
+        BUILDER.push("autoCombines");
+    }
+
+    public static final ModConfigSpec.BooleanValue SAME_MOD_DETECTION = BUILDER
+            .comment("A mod with several creative tabs gets one main tab, and its other tabs become sections.")
+            .define("sameModDetection", true);
+
+    public static final ModConfigSpec.BooleanValue CLASSIC_CREATE_ONLY_COMBINES = BUILDER
+            .comment("Turns off every combine in this section. Create add-ons still combine as in older versions.")
+            .define("classicCreateOnlyCombines", false);
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> HUBS_ON = BUILDER
+            .comment("Mod ids whose combine is turned on even though the pack turned it off.")
+            .defineListAllowEmpty("hubsOn", List.of(), () -> "farmersdelight", Config::isValidModId);
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> HUBS_OFF = BUILDER
+            .comment("Mod ids whose combine is turned off, overriding the pack's default.")
+            .defineListAllowEmpty("hubsOff", List.of(), () -> "farmersdelight", Config::isValidModId);
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> HUB_PICKS = BUILDER
+            .comment("Which tab a mod's other tabs fold into. Format: \"<modId> > <tabId>\".")
+            .defineListAllowEmpty("hubPicks", List.of(), () -> "somemod > somemod:main", Config::isValidRoute);
 
     static {
         BUILDER.pop();
@@ -425,6 +451,10 @@ public class Config {
     public static final ModConfigSpec.BooleanValue SFX_BIN_CLOSE = BUILDER
             .comment("Lid slam once everything has landed in the bin.")
             .define("binClose", true);
+
+    public static final ModConfigSpec.BooleanValue SFX_SLIDERS = BUILDER
+            .comment("A soft tick as a slider or color picker moves.")
+            .define("sliderSounds", true);
 
     static {
         BUILDER.pop();
@@ -1132,6 +1162,10 @@ public class Config {
                 && AddonDetection.dependsOn(id, SimulatedSupport.MOD_ID)
                 && !AddonDetection.dependsOn(id, AddonDetection.CREATE)) {
             return SimulatedSupport.MAIN_TAB;
+        }
+        AutoPlan.Verdict verdict = AutoCombines.verdict(id);
+        if (verdict != null && verdict.isFold()) {
+            return ResourceLocation.tryParse(verdict.hub());
         }
         ResourceLocation fallback = ReTabbed.defaultHub();
         return fallback == null || isForceExcluded(fallback) ? null : fallback;
@@ -2516,8 +2550,150 @@ public class Config {
         return DEV_SHOUTOUTS.get();
     }
 
-    public static final ModConfigSpec.BooleanValue SFX_SLIDERS = BUILDER
-            .comment("A soft tick as a slider or color picker moves.")
-            .define("sliderSounds", true);
+    private static boolean isValidModId(final Object obj) {
+        return obj instanceof String s && !s.isBlank() && s.trim().matches("[a-z0-9_.-]+");
+    }
+
+    public static boolean sameModDetection() {
+        return SAME_MOD_DETECTION.get();
+    }
+
+    public static boolean classicCreateOnlyCombines() {
+        return CLASSIC_CREATE_ONLY_COMBINES.get();
+    }
+
+    public static Boolean hubOverride(String modId) {
+        if (HUBS_ON.get().contains(modId)) {
+            return Boolean.TRUE;
+        }
+        return HUBS_OFF.get().contains(modId) ? Boolean.FALSE : null;
+    }
+
+    public static boolean packOn(String modId) {
+        if (PackDefaults.familyOff(modId)) {
+            return false;
+        }
+        if (PackDefaults.familyOn(modId)) {
+            return true;
+        }
+        return !PackDefaults.autoCombineOff();
+    }
+
+    public static ResourceLocation hubPick(String modId) {
+        for (String entry : HUB_PICKS.get()) {
+            String[] parts = entry.split(">", 2);
+            if (parts.length == 2 && parts[0].trim().equals(modId)) {
+                return ResourceLocation.tryParse(parts[1].trim());
+            }
+        }
+        return null;
+    }
+
+    public static List<String> hubPickEntries() {
+        return List.copyOf(HUB_PICKS.get());
+    }
+
+    public static List<String> hubsOffEntries() {
+        return List.copyOf(HUBS_OFF.get());
+    }
+
+    public static List<String> hubsOnEntries() {
+        return List.copyOf(HUBS_ON.get());
+    }
+
+    public static long autoFingerprint(Set<String> namespaces, Set<String> hubCandidates) {
+        long hash = 17;
+        hash = hash * 31 + (SAME_MOD_DETECTION.get() ? 1 : 2);
+        hash = hash * 31 + (CLASSIC_CREATE_ONLY_COMBINES.get() ? 1 : 2);
+        hash = hash * 31 + HUBS_OFF.get().hashCode();
+        hash = hash * 31 + HUBS_ON.get().hashCode();
+        hash = hash * 31 + HUB_PICKS.get().hashCode();
+        hash = hash * 31 + PackDefaults.autoFingerprint();
+        hash = hash * 31 + FamilyProfiles.version();
+        hash = hash * 31 + AddonGroups.hubs().hashCode();
+        if (namespaces.isEmpty()) {
+            return hash;
+        }
+        for (TabLayout layout : TabLayoutStore.all()) {
+            if (namespaces.contains(layout.id().getNamespace()) || touchesNamespace(layout, namespaces)) {
+                hash = hash * 31 + layoutShape(layout).hashCode();
+            }
+        }
+        for (List<? extends String> list : List.of(ROUTES.get(), FORCE_INCLUDE.get())) {
+            for (String entry : list) {
+                for (String part : entry.split(">", 2)) {
+                    ResourceLocation id = ResourceLocation.tryParse(part.trim());
+                    if (id != null && namespaces.contains(id.getNamespace())) {
+                        hash = hash * 31 + entry.hashCode();
+                        break;
+                    }
+                }
+            }
+        }
+        hash = hash * 31 + EXTRA_MAIN_SECTIONS.get().hashCode();
+        for (String entry : FORCE_EXCLUDE.get()) {
+            if (hubCandidates.contains(entry.trim())) {
+                hash = hash * 31 + entry.hashCode();
+            }
+        }
+        return hash;
+    }
+
+    public static Map<ResourceLocation, Integer> inboundRouteCounts() {
+        Map<ResourceLocation, Integer> out = new HashMap<>();
+        for (String entry : ROUTES.get()) {
+            String[] parts = entry.split(">", 2);
+            ResourceLocation target = parts.length == 2 ? ResourceLocation.tryParse(parts[1].trim()) : null;
+            if (target != null) {
+                out.merge(target, 1, Integer::sum);
+            }
+        }
+        for (ResourceLocation member : PackDefaults.routedTabs()) {
+            ResourceLocation target = PackDefaults.routeFor(member);
+            if (target != null) {
+                out.merge(target, 1, Integer::sum);
+            }
+        }
+        for (ResourceLocation hub : AddonGroups.hubs()) {
+            out.merge(hub, 1, Integer::sum);
+        }
+        for (String parent : BUILTIN_ROUTES.values()) {
+            out.merge(ResourceLocation.parse(parent), 1, Integer::sum);
+        }
+        return out;
+    }
+
+    public static int userRoutesInto(ResourceLocation hub) {
+        return subSectionsRoutedTo(hub).size();
+    }
+
+    public static boolean isMeaningful(TabLayout layout) {
+        return layout != null && (layout.isCustom() || !layout.safeEntries().isEmpty()
+                || (layout.name() != null && !layout.name().isBlank()));
+    }
+
+    private static List<String> layoutShape(TabLayout layout) {
+        List<String> shape = new ArrayList<>();
+        shape.add(layout.id().toString());
+        shape.add(String.valueOf(isMeaningful(layout)));
+        shape.add(String.valueOf(layout.safeEntries().isEmpty()));
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            if (entry.isSection()) {
+                ResourceLocation source = entry.sourceId();
+                shape.add(source == null ? "-" : source.toString());
+            }
+        }
+        return shape;
+    }
+
+    private static boolean touchesNamespace(TabLayout layout, Set<String> namespaces) {
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            ResourceLocation source = entry.isSection() ? entry.sourceId() : null;
+            if (source != null && namespaces.contains(source.getNamespace())) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 

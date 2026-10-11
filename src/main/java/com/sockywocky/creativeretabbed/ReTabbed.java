@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
+
 import java.util.function.Function;
 import java.util.IdentityHashMap;
 import com.sockywocky.creativeretabbed.client.GridInvariants;
@@ -213,7 +215,24 @@ public class ReTabbed {
         AbsorbedTabs.IDS.add(tabId);
     }
 
+    public static Set<ResourceLocation> selfBuiltHubs() {
+        return Set.copyOf(SELF_BUILT_HUBS);
+    }
+
     public static boolean organize(CreativeModeTab.ItemDisplayParameters params) {
+        AutoCombines.beginPass();
+        try {
+            if (!organizeTabs(params)) {
+                return false;
+            }
+            AutoCombines.publish(AutoCombines.passPlan());
+            return true;
+        } finally {
+            AutoCombines.endPass();
+        }
+    }
+
+    private static boolean organizeTabs(CreativeModeTab.ItemDisplayParameters params) {
         Set<ResourceLocation> previousManagedParents = new HashSet<>(MANAGED_PARENTS);
 
         MANAGED_PARENTS.clear();
@@ -223,6 +242,7 @@ public class ReTabbed {
         MANAGED_PARENTS.addAll(Config.allRouteTargets());
         MANAGED_PARENTS.addAll(Config.extraMainSections());
         MANAGED_PARENTS.addAll(AddonGroups.hubs());
+        MANAGED_PARENTS.addAll(AutoCombines.wantedHubs());
         for (ResourceLocation selfBuilt : SELF_BUILT_HUBS) {
             if (BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(selfBuilt)) {
                 MANAGED_PARENTS.add(selfBuilt);
@@ -918,6 +938,7 @@ public class ReTabbed {
         stillWanted.addAll(Config.allRouteTargets());
         stillWanted.addAll(Config.extraMainSections());
         stillWanted.addAll(AddonGroups.hubs());
+        stillWanted.addAll(AutoCombines.wantedHubs());
         if (SimulatedSupport.isLoaded()) {
             stillWanted.add(SimulatedSupport.MAIN_TAB);
         }

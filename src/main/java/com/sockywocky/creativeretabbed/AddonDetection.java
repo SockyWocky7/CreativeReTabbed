@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
+
 import java.util.Locale;
 import java.util.Set;
 
@@ -56,6 +58,10 @@ public final class AddonDetection {
         if (KubeJsSupport.isPackTab(tabId)) {
             return "KubeJS pack tab -- fold it from this screen, or with CreateAddonOrganizer.fold('"
                     + tabId + "', 'create:base') in a startup script";
+        }
+        AutoPlan.Verdict verdict = AutoCombines.verdict(tabId);
+        if (verdict != null) {
+            return verdict.isFold() ? null : AutoCombines.describe(verdict);
         }
         ModContainer container = ModList.get().getModContainerById(ns).orElse(null);
         if (container == null) {

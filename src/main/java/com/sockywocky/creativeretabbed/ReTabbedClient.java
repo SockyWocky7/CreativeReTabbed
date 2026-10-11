@@ -111,6 +111,7 @@ public class ReTabbedClient {
                     AddonGroups.invalidate();
                     MenuPixels.invalidate();
                     ModBannerCatalog.invalidate();
+                    FamilyProfiles.invalidate();
                 }));
 
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onFrameStart);
@@ -258,6 +259,7 @@ public class ReTabbedClient {
             UpdateCheck.syncAsync();
         }
         if (done) {
+            AutoCombines.refresh(ClientRegistries.displayParams());
             return;
         }
         if (mc.level == null || mc.player == null) {

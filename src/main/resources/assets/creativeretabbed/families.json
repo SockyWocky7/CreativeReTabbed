@@ -1,0 +1,12 @@
+{
+  "profiles": [
+    {
+      "base": "farmersdelight",
+      "priority": 10,
+      "keywords": ["delight"]
+    }
+  ],
+  "sameModHubs": {
+    "oritech": "oritech:machine_group"
+  }
+}
