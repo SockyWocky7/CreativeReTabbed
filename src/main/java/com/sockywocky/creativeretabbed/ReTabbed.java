@@ -416,12 +416,19 @@ public class ReTabbed {
     }
 
     private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params) {
+        reconcileAgainstLiveTab(params, null);
+    }
+
+    private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params, ResourceLocation only) {
         boolean current = builtUnderCurrentParams(params);
         Map<ResourceLocation, ReconcilePlan.Result<ItemStack>> changed = new LinkedHashMap<>();
         List<ResourceLocation> emptied = new ArrayList<>();
 
         // Plan changes for each managed parent
         for (ResourceLocation parent : MANAGED_PARENTS) {
+            if (only != null && !only.equals(parent)) {
+                continue;
+            }
             if (SimulatedSupport.isMainTab(parent)) {
                 continue;
             }
@@ -847,6 +854,7 @@ public class ReTabbed {
     }
 
     public static void refreshTabRows(CreativeModeTab.ItemDisplayParameters params, ResourceLocation tabId) {
+        lastReconciledTab = null;
         if (tabId == null || params == null) {
             return;
         }
@@ -1105,6 +1113,21 @@ public class ReTabbed {
             FTSInternal.collapse(section, false);
         }
         return section;
+    }
+
+    private static ResourceLocation lastReconciledTab = null;
+
+    public static boolean reconcileOnTabView(ResourceLocation selectedTabId) {
+        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab) || !MANAGED_PARENTS.contains(selectedTabId)) {
+            return false;
+        }
+        lastReconciledTab = selectedTabId;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return false;
+        }
+        reconcileAgainstLiveTab(ClientRegistries.displayParams(), selectedTabId);
+        return true;
     }
 }
 
