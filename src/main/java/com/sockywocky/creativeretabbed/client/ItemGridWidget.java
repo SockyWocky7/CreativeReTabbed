@@ -1,4 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
+import com.sockywocky.creativeretabbed.Config;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -172,7 +173,7 @@ public class ItemGridWidget extends AbstractWidget {
                 int y = this.getY() + Math.round(row * CELL - glideTopPx);
                 TabEditorScreen.drawCell(g, x, y);
                 ItemStack stack = entries.get(index).stack();
-                if (!IconAtlas.queue(stack, x + 1, y + 1)) {
+                if (!IconAtlas.queue(stack, x + 1, y + 1, Config.IconSurface.TAB_STUDIO)) {
                     SafeIcon.batched(g, stack, x + 1, y + 1);
                 }
             }

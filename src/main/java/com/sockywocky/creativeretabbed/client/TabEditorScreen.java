@@ -2397,7 +2397,7 @@ public class TabEditorScreen extends Screen {
         ItemStack stack = ItemLibrary.stackOf(p.entry().item());
         float scale = popScale(p.entry());
         if (scale >= 0.999f) {
-            if (!IconAtlas.queue(stack, x + 1, y + 1)) {
+            if (!IconAtlas.queue(stack, x + 1, y + 1, Config.IconSurface.TAB_STUDIO)) {
                 SafeIcon.batched(g, stack, x + 1, y + 1);
             }
         } else {

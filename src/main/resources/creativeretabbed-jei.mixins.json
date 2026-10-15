@@ -1,0 +1,11 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.sockywocky.creativeretabbed.mixin.jei",
+  "plugin": "com.sockywocky.creativeretabbed.OptionalMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

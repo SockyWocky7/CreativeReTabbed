@@ -8,9 +8,20 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.LoadingModList;
 
 public final class OptionalMixinPlugin implements IMixinConfigPlugin {
+    // Mixin lists per mod
+    private static final Map<String, List<String>> MIXINS_BY_MOD = Map.of(
+            "emixx", List.of("EmiPlusPlusTabsMixin"),
+            "jei", List.of("JeiBatchIconMixin", "JeiItemIconMixin", "JeiHighlightMixin"),
+            "emi", List.of("EmiItemIconMixin", "EmiScreenSpaceMixin", "EmiSidebarPanelMixin",
+                    "EmiScreenManagerScrollMixin"),
+            "roughlyenoughitems", List.of("ReiItemIconMixin", "ReiHighlightMixin"));
+
+    private static final Set<String> CLIENT_ONLY = Set.of("jei", "emi", "roughlyenoughitems");
+
     // State
     private String modId;
 
@@ -29,7 +40,7 @@ public final class OptionalMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         LoadingModList mods = LoadingModList.get();
-        return mods != null && mods.getModFileById(modId) != null;
+        return !"simulated".equals(modId) || mods != null && mods.getModFileById(modId) != null;
     }
 
     @Override
@@ -38,7 +49,14 @@ public final class OptionalMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public List<String> getMixins() {
-        return List.of();
+        LoadingModList mods = LoadingModList.get();
+        if (modId == null || mods == null || mods.getModFileById(modId) == null) {
+            return List.of();
+        }
+        if (CLIENT_ONLY.contains(modId) && !FMLLoader.getDist().isClient()) {
+            return List.of();
+        }
+        return MIXINS_BY_MOD.getOrDefault(modId, List.of());
     }
 
     @Override

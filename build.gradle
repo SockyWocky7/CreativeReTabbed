@@ -100,7 +100,17 @@ configurations {
 }
 
 dependencies {
-    compileOnly('maven.modrinth:veil:dzQ4eH6T') { transitive = false }
+    [
+        'maven.modrinth:rei:b8gfS9Je',
+        'maven.modrinth:emi:5sIPA1To',
+        'maven.modrinth:emixx:AwvnugPB',
+        'maven.modrinth:jei:Tn0dgwL0',
+        'maven.modrinth:veil:dzQ4eH6T'
+    ].each { dependency ->
+        compileOnly(dependency) {
+            transitive = false
+        }
+    }
     compileOnly files('libs/simulated-neoforge-1.21.1-1.3.0.jar')
     jarJar(implementation('maven.modrinth:K0NYarUG')) {
         version {

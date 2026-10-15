@@ -233,6 +233,16 @@ public class Config {
             .comment("Keep each section's banner pinned to the top while scrolling its items, instead of scrolling away.")
             .define("stickySectionBanners", false);
 
+    public static final ModConfigSpec.BooleanValue RECIPE_VIEWER_SMOOTH_SCROLL = BUILDER
+            .comment("Scroll EMI's item lists by rows with a glide instead of flipping whole pages. Off gives EMI its",
+                    "own paging back. Follows the Smooth Scrolling animation toggle too.")
+            .define("recipeViewerSmoothScroll", true);
+
+    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_COLOR = BUILDER
+            .comment("Color of the highlight on a hovered slot in the creative menu and in JEI, EMI and REI, as",
+                    "ARGB. The alpha sets its strength. The default matches vanilla.")
+            .defineInRange("itemHighlightColor", 0x80FFFFFF, Integer.MIN_VALUE, Integer.MAX_VALUE);
+
     static {
         BUILDER.pop();
         BUILDER.comment("This mod's own screens: the section list, tab studio, arranger and editors.")
@@ -349,6 +359,30 @@ public class Config {
                     "menus beat or flicker, so this is left at vanilla's 60 unless you opt in. Your video",
                     "settings' Max Framerate still applies as the upper bound.")
             .defineInRange("menuFramerate", 60, 60, 1000);
+
+    public static final ModConfigSpec.BooleanValue CACHE_ICONS_CREATIVE = BUILDER
+            .comment("Use the icon cache for the item grid in the creative menu.")
+            .define("cacheIconsCreative", true);
+
+    public static final ModConfigSpec.BooleanValue CACHE_ICONS_TABS = BUILDER
+            .comment("Use the icon cache for the tab icons in the creative menu.")
+            .define("cacheIconsTabs", true);
+
+    public static final ModConfigSpec.BooleanValue CACHE_ICONS_STUDIO = BUILDER
+            .comment("Use the icon cache for the item library and section contents in Tab Studio.")
+            .define("cacheIconsStudio", true);
+
+    public static final ModConfigSpec.BooleanValue CACHE_ICONS_JEI = BUILDER
+            .comment("Use the icon cache for item icons in Just Enough Items.")
+            .define("cacheIconsJei", true);
+
+    public static final ModConfigSpec.BooleanValue CACHE_ICONS_EMI = BUILDER
+            .comment("Use the icon cache for item icons in EMI.")
+            .define("cacheIconsEmi", true);
+
+    public static final ModConfigSpec.BooleanValue CACHE_ICONS_REI = BUILDER
+            .comment("Use the icon cache for item icons in Roughly Enough Items.")
+            .define("cacheIconsRei", true);
 
     static {
         BUILDER.pop();
@@ -510,6 +544,20 @@ public class Config {
     public static final ModConfigSpec.BooleanValue ANIM_BUTTON_HOVER = BUILDER
             .comment("Skinned buttons easing their outline colour on hover and click.")
             .define("buttonHover", true);
+
+    public static final ModConfigSpec.BooleanValue ANIM_ITEM_HIGHLIGHT = BUILDER
+            .comment("Fades the slot highlight in the creative menu, JEI, EMI and REI in on hover, and out when the",
+                    "mouse leaves.",
+                    "Off snaps it on and off as vanilla does.")
+            .define("itemHighlightFade", true);
+
+    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_FADE_IN_MS = BUILDER
+            .comment("How long the slot highlight takes to fade in, in milliseconds.")
+            .defineInRange("itemHighlightFadeInMs", 70, 0, 10000);
+
+    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_FADE_OUT_MS = BUILDER
+            .comment("How long the slot highlight takes to fade out, in milliseconds.")
+            .defineInRange("itemHighlightFadeOutMs", 180, 0, 10000);
 
     static {
         BUILDER.pop();
@@ -2694,6 +2742,46 @@ public class Config {
             }
         }
         return false;
+    }
+
+    public enum IconSurface { CREATIVE_GRID, CREATIVE_TABS, TAB_STUDIO, JEI, EMI, REI }
+
+    public static boolean cacheIcons(IconSurface surface) {
+        try {
+            if (!SPEC.isLoaded()) {
+                return true;
+            }
+            return CACHE_ITEM_ICONS.get() && switch (surface) {
+                case CREATIVE_GRID -> CACHE_ICONS_CREATIVE.get();
+                case CREATIVE_TABS -> CACHE_ICONS_TABS.get();
+                case TAB_STUDIO -> CACHE_ICONS_STUDIO.get();
+                case JEI -> CACHE_ICONS_JEI.get();
+                case EMI -> CACHE_ICONS_EMI.get();
+                case REI -> CACHE_ICONS_REI.get();
+            };
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static boolean recipeViewerSmoothScroll() {
+        try {
+            return !SPEC.isLoaded() || RECIPE_VIEWER_SMOOTH_SCROLL.get();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static int itemHighlightColor() {
+        return ITEM_HIGHLIGHT_COLOR.get();
+    }
+
+    public static float itemHighlightFadeInMs() {
+        return ITEM_HIGHLIGHT_FADE_IN_MS.get();
+    }
+
+    public static float itemHighlightFadeOutMs() {
+        return ITEM_HIGHLIGHT_FADE_OUT_MS.get();
     }
 }
 
