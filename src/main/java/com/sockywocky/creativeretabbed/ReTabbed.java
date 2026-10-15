@@ -1,5 +1,8 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 
 import java.util.function.Function;
@@ -314,11 +317,27 @@ public class ReTabbed {
         }
 
         keepTabsThatNeverReportedAsHubs(touchedParents);
+        NativeRegistry.refresh(params);
 
         int addonCount = 0;
         for (ResourceLocation parent : MANAGED_PARENTS) {
             List<Section<?>> addons = PENDING.getOrDefault(parent, List.of());
 
+            NativeRegistry.NativeHost nativeHost = NativeRegistry.host(parent);
+            if (SimulatedSupport.isMainTab(parent) && nativeHost != null) {
+                for (NativeRegistry.NativeSection nativeSection : nativeHost.sections()) {
+                    ResourceLocation id = nativeSection.id();
+                    DeclaredLook look = DeclaredLooks.of(id);
+                    Component title = look == null || look.title() == null
+                            ? Component.literal(id.getPath()) : look.title();
+                    addSection(parent, sectionFromItems(id, nativeSection.items(), title));
+                }
+                for (Section<?> addon : orderedById(addons)) {
+                    addSection(parent, addon);
+                }
+                addonCount += addons.size();
+                continue;
+            }
             if (SimulatedSupport.isMainTab(parent)) {
                 List<ResourceLocation> ids = new ArrayList<>();
                 for (Section<?> addon : orderedById(addons)) {

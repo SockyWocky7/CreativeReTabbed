@@ -6,7 +6,8 @@
   "mixins": [
     "CreativeModeTabAccessor",
     "CreativeModeTabBuildContentsGuardMixin",
-    "FTSInternalApplyItemsMixin"
+    "FTSInternalApplyItemsMixin",
+    "FTSExampleModMixin"
   ],
   "client": [
     "CreativeModeTabsMixin",

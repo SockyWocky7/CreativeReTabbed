@@ -11,15 +11,18 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.fml.ModList;
 
 public final class KubeJsSupport {
+    // Constants
     public static final String MOD_ID = "kubejs";
 
     private static final String GENERATOR_PACKAGE = "dev.latvian.mods.kubejs";
     private static final String GENERATOR_CLASS = "CreativeTabContentSupplier";
 
+    // State
     private static final Map<ResourceLocation, Boolean> PACK_TABS = new ConcurrentHashMap<>();
 
     private KubeJsSupport() {}
 
+    // Detection
     public static boolean isLoaded() {
         return ModList.get().isLoaded(MOD_ID);
     }
@@ -48,7 +51,7 @@ public final class KubeJsSupport {
             String name = generator.getClass().getName();
             return name.startsWith(GENERATOR_PACKAGE) || name.contains(GENERATOR_CLASS);
         } catch (Throwable t) {
-            ReTabbed.LOGGER.debug("[CAO] could not read the contents generator of {}", tabId, t);
+            ReTabbed.LOGGER.debug("[CRT] could not read the contents generator of {}", tabId, t);
             return false;
         }
     }

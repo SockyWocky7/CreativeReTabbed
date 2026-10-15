@@ -202,5 +202,17 @@ public final class ShippedBanners {
         return ((bytes[offset] & 0xFF) << 24) | ((bytes[offset + 1] & 0xFF) << 16)
                 | ((bytes[offset + 2] & 0xFF) << 8) | (bytes[offset + 3] & 0xFF);
     }
+
+    public static String shippedLookRef(ResourceLocation tabId) {
+        if (PackDefaults.bannerFor(tabId) != null || PackDefaults.nameFor(tabId) != null) {
+            return null;
+        }
+        ResourceLocation art = bestFor(tabId.getNamespace());
+        if (art == null) {
+            return null;
+        }
+        String ref = BannerTextures.shippedRef(art);
+        return BannerTextures.resolve(ref) != null ? ref : null;
+    }
 }
 

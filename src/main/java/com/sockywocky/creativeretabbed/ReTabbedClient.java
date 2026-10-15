@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.client.RemoteShoutouts;
 import com.sockywocky.creativeretabbed.client.BannerStudioTiles;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -92,6 +94,10 @@ public class ReTabbedClient {
     private static int organizeAttempts = 0;
 
     public ReTabbedClient(ModContainer container, IEventBus modEventBus) {
+
+        DeclaredLooks.install(NativeRegistry::lookFor);
+        NativeHostHooks.install(NativeRegistry::isConvertedHost, NativeRegistry::isBareForeignHost,
+                NativeRegistry::searchOnly);
 
         container.registerExtensionPoint(IConfigScreenFactory.class,
                 (modContainer, parent) -> {

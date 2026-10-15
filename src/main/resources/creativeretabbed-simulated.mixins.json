@@ -6,7 +6,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "SimResourceManagerAccessor",
-    "SimulatedCreativeTabRenderMixin"
+    "SimulatedCreativeTabRenderMixin",
+    "CreativeScreenParkMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -4,7 +4,8 @@ import java.lang.reflect.Field;
 
 import net.minecraft.world.item.CreativeModeTab;
 
-final class ModernFixCompat {
+public final class ModernFixCompat {
+    // Reflection lookup
     private static final Field OLD_PARAMETERS = locate();
 
     private ModernFixCompat() {}
@@ -13,15 +14,16 @@ final class ModernFixCompat {
         try {
             Field f = CreativeModeTab.class.getDeclaredField("mfix$oldParameters");
             f.setAccessible(true);
-            ReTabbed.LOGGER.info(
-                    "[CAO] ModernFix creative-tab build memoization detected; will clear it before collection passes");
+            ReTabbed.LOGGER.debug(
+                    "[CRT] ModernFix creative-tab build memoization detected; will clear it before collection passes");
             return f;
         } catch (NoSuchFieldException e) {
             return null;
         }
     }
 
-    static void clearMemoizedParams(CreativeModeTab tab) {
+    // Clearing the cached build parameters
+    public static void clearMemoizedParams(CreativeModeTab tab) {
         if (OLD_PARAMETERS == null) {
             return;
         }

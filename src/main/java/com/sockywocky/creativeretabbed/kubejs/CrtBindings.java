@@ -7,15 +7,19 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 import com.sockywocky.creativeretabbed.Config;
+import com.sockywocky.creativeretabbed.LegacyIds;
 import com.sockywocky.creativeretabbed.PackDefaults;
 
 import net.minecraft.resources.ResourceLocation;
 
-public final class CaoBindings {
+public final class CrtBindings {
+    // Constants
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    private CaoBindings() {}
+    // Construction
+    private CrtBindings() {}
 
+    // Tab routing calls
     public static void fold(String tabId, String hubId) {
         ResourceLocation tab = id(tabId, "fold", "tab");
         ResourceLocation hub = id(hubId, "fold", "hub");
@@ -27,7 +31,7 @@ public final class CaoBindings {
             return;
         }
         PackDefaults.route(tab, hub);
-        LOGGER.info("[CAO] pack script folds {} into {}", tab, hub);
+        LOGGER.debug("[CRT] pack script folds {} into {}", tab, hub);
     }
 
     public static void include(String tabId) {
@@ -36,7 +40,7 @@ public final class CaoBindings {
             return;
         }
         PackDefaults.include(tab);
-        LOGGER.info("[CAO] pack script asks for {} by name", tab);
+        LOGGER.debug("[CRT] pack script asks for {} by name", tab);
     }
 
     public static void exclude(String tabId) {
@@ -45,9 +49,10 @@ public final class CaoBindings {
             return;
         }
         PackDefaults.exclude(tab);
-        LOGGER.info("[CAO] pack script leaves {} alone", tab);
+        LOGGER.debug("[CRT] pack script leaves {} alone", tab);
     }
 
+    // Tab look calls
     public static void name(String tabId, String name) {
         ResourceLocation tab = id(tabId, "name", "tab");
         if (tab == null) {
@@ -66,7 +71,7 @@ public final class CaoBindings {
             return;
         }
         if (spec == null || Config.parseColorSpecEntry(spec, true) == null) {
-            error("color", "'" + spec + "' is not a colour we understand (try '#7A5FBF'), for " + tab);
+            error("color", "'" + spec + "' is not a color we understand (try '#7A5FBF'), for " + tab);
             return;
         }
         PackDefaults.color(tab, spec);
@@ -81,9 +86,10 @@ public final class CaoBindings {
             error("banner", "no banner reference given for " + tab);
             return;
         }
-        PackDefaults.banner(tab, ref);
+        PackDefaults.banner(tab, LegacyIds.remapText(ref));
     }
 
+    // Grouping and ordering calls
     public static void group(String name, String hubId, Object members) {
         ResourceLocation hub = id(hubId, "group", "hub");
         if (hub == null) {
@@ -103,7 +109,7 @@ public final class CaoBindings {
             }
             PackDefaults.route(member, hub);
         }
-        LOGGER.info("[CAO] pack script groups {} section(s) under {}", ids.size(), hub);
+        LOGGER.debug("[CRT] pack script groups {} section(s) under {}", ids.size(), hub);
     }
 
     public static void order(Object ids) {
@@ -113,7 +119,77 @@ public final class CaoBindings {
             return;
         }
         PackDefaults.order(parsed);
-        LOGGER.info("[CAO] pack script orders {} section(s)", parsed.size());
+        LOGGER.debug("[CRT] pack script orders {} section(s)", parsed.size());
+    }
+
+    // Auto-combine calls
+    public static void autoCombine(boolean on) {
+        PackDefaults.autoCombine(on);
+        LOGGER.debug("[CRT] pack script turns auto-combines {} by default", on ? "on" : "off");
+    }
+
+    public static void familyOff(Object modIds) {
+        List<String> ids = modIdList(modIds, "familyOff");
+        if (ids.isEmpty()) {
+            error("familyOff", "no mod ids given");
+            return;
+        }
+        for (String modId : ids) {
+            PackDefaults.offerFamilyOff(modId);
+        }
+        LOGGER.debug("[CRT] pack script turns combining off for {}", ids);
+    }
+
+    public static void familyOn(Object modIds) {
+        List<String> ids = modIdList(modIds, "familyOn");
+        if (ids.isEmpty()) {
+            error("familyOn", "no mod ids given");
+            return;
+        }
+        for (String modId : ids) {
+            PackDefaults.offerFamilyOn(modId);
+        }
+        LOGGER.debug("[CRT] pack script turns combining on for {}", ids);
+    }
+
+    // Argument parsing
+    private static List<String> modIdList(Object raw, String call) {
+        List<String> out = new ArrayList<>();
+        collectModIds(raw, call, out);
+        return out;
+    }
+
+    private static void collectModIds(Object raw, String call, List<String> out) {
+        if (raw == null) {
+            return;
+        }
+        if (raw instanceof CharSequence text) {
+            for (String part : text.toString().split(",")) {
+                String modId = part.trim().toLowerCase(java.util.Locale.ROOT);
+                if (modId.isEmpty()) {
+                    continue;
+                }
+                if (!modId.matches("[a-z0-9_.-]+")) {
+                    error(call, "'" + part.trim() + "' is not a mod id (expected something like 'farmersdelight')");
+                    continue;
+                }
+                out.add(modId);
+            }
+            return;
+        }
+        if (raw instanceof Object[] array) {
+            for (Object element : array) {
+                collectModIds(element, call, out);
+            }
+            return;
+        }
+        if (raw instanceof Iterable<?> iterable) {
+            for (Object element : iterable) {
+                collectModIds(element, call, out);
+            }
+            return;
+        }
+        error(call, "expected a list of mod ids, got " + raw.getClass().getSimpleName());
     }
 
     private static ResourceLocation id(String raw, String call, String what) {
@@ -121,7 +197,7 @@ public final class CaoBindings {
             error(call, "no " + what + " id given");
             return null;
         }
-        ResourceLocation parsed = ResourceLocation.tryParse(raw.trim());
+        ResourceLocation parsed = LegacyIds.tryParse(raw.trim());
         if (parsed == null) {
             error(call, "'" + raw + "' is not a valid " + what + " id (expected 'namespace:path')");
         }
@@ -164,8 +240,9 @@ public final class CaoBindings {
         error(call, "expected a list of section ids, got " + raw.getClass().getSimpleName());
     }
 
+    // Error reporting
     private static void error(String call, String message) {
-        LOGGER.error("[CAO] CreateAddonOrganizer.{}(): {}", call, message);
+        LOGGER.error("[CRT] ReTabbed.{}(): {}", call, message);
     }
 }
 
