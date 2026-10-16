@@ -14,6 +14,7 @@ import net.neoforged.fml.loading.LoadingModList;
 public final class OptionalMixinPlugin implements IMixinConfigPlugin {
     // Mixin lists per mod
     private static final Map<String, List<String>> MIXINS_BY_MOD = Map.of(
+            "create", List.of("InItemGroupAttributeTypeMixin"),
             "emixx", List.of("EmiPlusPlusTabsMixin"),
             "jei", List.of("JeiBatchIconMixin", "JeiItemIconMixin", "JeiHighlightMixin"),
             "emi", List.of("EmiItemIconMixin", "EmiScreenSpaceMixin", "EmiSidebarPanelMixin",

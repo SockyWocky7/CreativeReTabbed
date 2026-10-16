@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 
 import com.sockywocky.creativeretabbed.GuardLog;
 import com.sockywocky.creativeretabbed.NativeHostHooks;
+import com.sockywocky.creativeretabbed.TabSearchIndex;
 
 import net.mcexpanded.fancytabsections.FTSInternal;
 import net.mcexpanded.fancytabsections.FancyTabSections;
@@ -44,6 +45,7 @@ public class CreativeModeTabBuildContentsGuardMixin {
         }
         // Repair the search index
         try {
+            TabSearchIndex.repair(self);
             if (convertedHost || bareHost) {
                 List<ItemStack> hidden = NativeHostHooks.searchOnly(BuiltInRegistries.CREATIVE_MODE_TAB.getKey(self));
                 Set<ItemStack> search = ((CreativeModeTabAccessor) self).getDisplayItemsSearchTab();

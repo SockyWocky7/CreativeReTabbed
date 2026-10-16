@@ -19,6 +19,9 @@ config="${mod_id}.mixins.json"
 config="${mod_id}-simulated.mixins.json"
 
 [[mixins]]
+config="${mod_id}-create.mixins.json"
+
+[[mixins]]
 config="${mod_id}-emixx.mixins.json"
 
 [[mixins]]

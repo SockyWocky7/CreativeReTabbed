@@ -22,6 +22,7 @@ import net.minecraft.world.item.CreativeModeTabs;
 @Mixin(CreativeModeTabs.class)
 public class CreativeModeTabsMixin {
 
+    // Build managed parent tabs last
     @WrapOperation(
             method = "buildAllTabContents",
             at = @At(value = "INVOKE",
@@ -42,9 +43,10 @@ public class CreativeModeTabsMixin {
         return ordered.stream();
     }
 
+    // Hide folded tabs from the tab list
     @Inject(method = "tabs()Ljava/util/List;", at = @At("RETURN"), cancellable = true)
     private static void creativeretabbed$hideAbsorbed(CallbackInfoReturnable<List<CreativeModeTab>> cir) {
-        if (AbsorbedTabs.IDS.isEmpty()) {
+        if (AbsorbedTabs.IDS.isEmpty() || AbsorbedTabs.unfiltered()) {
             return;
         }
         List<CreativeModeTab> original = cir.getReturnValue();

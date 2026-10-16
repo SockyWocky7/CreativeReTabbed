@@ -12,10 +12,12 @@ import net.minecraft.world.item.ItemStackLinkedSet;
 
 public final class TabSearchIndex {
 
+    // State
     private static int repaired;
 
     private TabSearchIndex() {}
 
+    // Repair
     public static void repair(CreativeModeTab tab) {
         if (!(tab instanceof CreativeModeTabAccessor accessor)) {
             return;
@@ -37,7 +39,7 @@ public final class TabSearchIndex {
         }
         accessor.setDisplayItemsSearchTab(rebuilt);
         if (repaired++ == 0) {
-            ReTabbed.LOGGER.info("[CAO] rebuilt a creative tab's search index with the vanilla "
+            ReTabbed.LOGGER.debug("[CRT] rebuilt a creative tab's search index with the vanilla "
                     + "item-and-components lookup, so \"is in group\" filters and tab search match it again");
         }
     }
