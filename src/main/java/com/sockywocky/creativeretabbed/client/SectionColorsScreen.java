@@ -1538,7 +1538,7 @@ public class SectionColorsScreen extends Screen {
             MenuTour.used(MenuTour.Spot.SETTINGS_ARROW);
             ScreenSwoosh.pull(() -> {
                 leaveEditor();
-                return new net.neoforged.neoforge.client.gui.ConfigurationScreen(container, this);
+                return new AllSettingsScreen(this, container);
             });
             return true;
         }

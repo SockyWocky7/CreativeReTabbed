@@ -317,6 +317,9 @@ public class TabStudioScreen extends Screen {
                 this::openArranger);
         rows.add(arrangerRow);
         rows.add(GlassSidebar.Row.gap());
+        rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.tour.replay"),
+                        AllSettingsScreen::replayTours)
+                .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));
         sidebar.setBounds(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
     }
 
