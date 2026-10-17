@@ -9,7 +9,9 @@ displayName="${mod_name}"
 logoFile="icon.png"
 authors="SockyWocky"
 description='''
-Sorts create addons into tab sections under the main "Create" tab, reducing clutter and random tabs within the creative mode menu.
+Sorts Create addons into sections under the main "Create" tab, so the creative menu stops filling up with one tab per addon.
+Other mods get the same treatment: a mod with several tabs keeps one, and add-ons like Farmer's Delight's fold into the mod they extend.
+Comes with the Tab Studio for building your own tabs, moving and grouping items, restyling every section, and sharing the result as a preset.
 '''
 
 [[mixins]]
@@ -37,6 +39,14 @@ config="${mod_id}-roughlyenoughitems.mixins.json"
     modId="neoforge"
     type="required"
     versionRange="${neo_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="createaddonorganizer"
+    type="incompatible"
+    reason="Creative: Re-Tabbed replaces Create: Addon Organizer. Remove the old Create: Addon Organizer jar from your mods folder; your settings carry over."
+    versionRange="[0,)"
     ordering="NONE"
     side="BOTH"
 
@@ -76,15 +86,8 @@ config="${mod_id}-roughlyenoughitems.mixins.json"
     side="CLIENT"
 
 [[dependencies.${mod_id}]]
-    modId="item_obliterator"
+    modId="musicnotification"
     type="optional"
-    versionRange="[0,)"
+    versionRange="[3.0.0,)"
     ordering="NONE"
-    side="CLIENT"
-
-[[dependencies.${mod_id}]]
-    modId="condensed_creative"
-    type="optional"
-    versionRange="[0,)"
-    ordering="AFTER"
     side="CLIENT"

@@ -2,7 +2,6 @@ package com.sockywocky.creativeretabbed;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +21,7 @@ import net.neoforged.fml.loading.FMLPaths;
 
 public final class TabLayoutStore {
 
+    // Constants
     public static final int SPARE_SLOTS = 8;
     private static final int VERSION = 2;
 
@@ -30,6 +30,7 @@ public final class TabLayoutStore {
     private static final Path FILE = DIR.resolve("tab_layouts.json");
     private static final Path LEGACY_FILE = DIR.resolve("custom_tabs.json");
 
+    // Data types
     private record StoreData(int version, List<TabLayout> tabs) {}
 
     private record LegacyTab(int slot, String name, String icon, int nextSectionId,
@@ -37,6 +38,7 @@ public final class TabLayoutStore {
 
     private record LegacyData(int version, List<LegacyTab> tabs) {}
 
+    // State
     private static final Map<ResourceLocation, TabLayout> LAYOUTS = new LinkedHashMap<>();
     private static final Map<ResourceLocation, ItemStack> ICON_CACHE = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, Component> NAME_CACHE = new ConcurrentHashMap<>();
@@ -46,8 +48,10 @@ public final class TabLayoutStore {
     private static int registeredSlots;
     private static volatile boolean anyOverrides;
 
+    // Construction
     private TabLayoutStore() {}
 
+    // Loading
     public static synchronized void load() {
         if (loaded) {
             return;
@@ -79,17 +83,15 @@ public final class TabLayoutStore {
                 return;
             }
             for (TabLayout layout : data.tabs()) {
-                if (layout == null || layout.tab() == null) {
-                    continue;
-                }
-                ResourceLocation id = ResourceLocation.tryParse(layout.tab());
+                ResourceLocation id = layout == null || layout.tab() == null ? null
+                        : ResourceLocation.tryParse(layout.tab());
                 if (id != null) {
                     LAYOUTS.put(id, layout);
                 }
             }
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read tab_layouts.json, starting empty", e);
             LAYOUTS.clear();
+            ReTabbed.LOGGER.error("[CRT] tab_layouts.json could not be read; starting with an empty layout", e);
         }
     }
 
@@ -105,30 +107,45 @@ public final class TabLayoutStore {
                 }
                 ResourceLocation id = TabLayout.idForSlot(old.slot());
                 LAYOUTS.put(id, new TabLayout(id.toString(), old.name(), old.icon(), old.nextSectionId(),
-                        old.entries() == null ? List.of() : List.copyOf(old.entries()), List.of(), true,
-                        List.of(), 0));
+                        old.entries() == null ? List.of() : List.copyOf(old.entries()), List.of(), true));
             }
-            ReTabbed.LOGGER.info("[CAO] migrated {} custom tab(s) from custom_tabs.json to "
+            ReTabbed.LOGGER.info("[CRT] migrated {} custom tab(s) from custom_tabs.json to "
                     + "tab_layouts.json", LAYOUTS.size());
             return true;
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to migrate custom_tabs.json, starting empty", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to migrate custom_tabs.json, starting empty", e);
             LAYOUTS.clear();
             return false;
         }
     }
 
+    // Saving
     public static synchronized void save() {
         try {
-            Files.createDirectories(DIR);
-            try (Writer writer = Files.newBufferedWriter(FILE, StandardCharsets.UTF_8)) {
-                GSON.toJson(new StoreData(VERSION, new ArrayList<>(LAYOUTS.values())), writer);
-            }
+            writeLayouts(List.copyOf(LAYOUTS.values()));
         } catch (IOException e) {
-            ReTabbed.LOGGER.error("[CAO] failed to write tab_layouts.json", e);
+            ReTabbed.LOGGER.error("[CRT] failed to write tab_layouts.json", e);
         }
     }
 
+    private static void writeLayouts(List<TabLayout> layouts) throws IOException {
+        AtomicFiles.writeString(FILE, GSON.toJson(new StoreData(VERSION, layouts)));
+    }
+
+    public static synchronized void replaceAll(List<TabLayout> layouts) throws IOException {
+        Map<ResourceLocation, TabLayout> replacement = new LinkedHashMap<>();
+        for (TabLayout layout : layouts) {
+            replacement.put(layout.id(), layout);
+        }
+        writeLayouts(List.copyOf(replacement.values()));
+        LAYOUTS.clear();
+        LAYOUTS.putAll(replacement);
+        dirty = false;
+        invalidateCaches();
+        refreshOverrideFlag();
+    }
+
+    // Layout queries
     public static synchronized List<TabLayout> all() {
         return List.copyOf(LAYOUTS.values());
     }
@@ -160,6 +177,7 @@ public final class TabLayoutStore {
         return byId(id) != null;
     }
 
+    // Slot counts
     public static synchronized int registeredSlotCount() {
         return registeredSlots;
     }
@@ -178,6 +196,7 @@ public final class TabLayoutStore {
         return Math.max(0, registeredSlots - usedSlotCount());
     }
 
+    // Creating and changing layouts
     public static synchronized TabLayout createCustom(String name, String icon) {
         int slot = nextFreeSlot();
         if (slot < 0) {
@@ -209,6 +228,7 @@ public final class TabLayoutStore {
         dirty = true;
     }
 
+    // Flushing and deleting
     public static synchronized void flush() {
         if (dirty) {
             dirty = false;
@@ -236,6 +256,7 @@ public final class TabLayoutStore {
         save();
     }
 
+    // Override lookups
     public static boolean hasOverrides() {
         return anyOverrides;
     }
@@ -278,6 +299,7 @@ public final class TabLayoutStore {
         return stack.isEmpty() ? null : stack;
     }
 
+    // Cache upkeep
     private static void invalidate(ResourceLocation id) {
         ICON_CACHE.remove(id);
         NAME_CACHE.remove(id);
@@ -299,6 +321,7 @@ public final class TabLayoutStore {
         NAME_CACHE.clear();
     }
 
+    // Slot allocation
     private static int nextFreeSlot() {
         for (int i = 0; i < registeredSlots; i++) {
             if (!LAYOUTS.containsKey(TabLayout.idForSlot(i))) {

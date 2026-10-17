@@ -14,6 +14,7 @@ import net.neoforged.neoforge.event.EventHooks;
 @Mixin(value = EventHooks.class, priority = 2000, remap = false)
 public abstract class CreativeTabEventDispatchResilienceMixin {
 
+    // Survive a failing tab content listener
     @WrapOperation(method = "onCreativeModeTabBuildContents", at = @At(value = "INVOKE",
             target = "Lnet/neoforged/fml/ModLoader;postEvent(Lnet/neoforged/bus/api/Event;)V"))
     private static void creativeretabbed$resilientPostEvent(Event event, Operation<Void> original) {

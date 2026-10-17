@@ -101,7 +101,7 @@ public class TabArrangerScreen extends Screen {
         if (order.isEmpty()) {
             order.addAll(arrangeableTabs());
         }
-        pagesMode = Config.arrangerLayout() == Config.ArrangerLayout.PAGES;
+        pagesMode = true;
 
         int by;
         if (pagesMode) {
@@ -248,9 +248,6 @@ public class TabArrangerScreen extends Screen {
         float fraction = (float) (mouseY - barTrackTop() - thumbH / 2.0) / usable;
         int before = scrollRow;
         scrollRow = Mth.clamp(Math.round(fraction * max), 0, max);
-        if (before != scrollRow) {
-            Sfx.scroll();
-        }
     }
 
     private int visibleCardRows() {
@@ -507,12 +504,10 @@ public class TabArrangerScreen extends Screen {
             int beforeRow = scrollRow;
             int maxRow = maxScrollRow();
             scrollRow = Mth.clamp(scrollRow - (int) Math.signum(scrollY), 0, maxRow);
-            Sfx.scrolled(beforeRow, scrollRow, maxRow > 0);
             return true;
         }
         int beforePage = page;
         page = Mth.clamp(page - (int) Math.signum(scrollY), 0, pageCount() - 1);
-        Sfx.scrolled(beforePage, page, pageCount() > 1);
         return true;
     }
 
@@ -526,7 +521,6 @@ public class TabArrangerScreen extends Screen {
 
     private void undo() {
         if (!history.canUndo()) {
-            Sfx.denied();
             return;
         }
         applyOrder(history.undo(new ArrayList<>(order)));
@@ -534,7 +528,6 @@ public class TabArrangerScreen extends Screen {
 
     private void redo() {
         if (!history.canRedo()) {
-            Sfx.denied();
             return;
         }
         applyOrder(history.redo(new ArrayList<>(order)));
@@ -598,7 +591,7 @@ public class TabArrangerScreen extends Screen {
     @Override
     public void onClose() {
         if (!dirty) {
-            ScreenSwoosh.surface(() -> returnTo, Config.SWOOSH_BACK);
+            ScreenNav.back();
             return;
         }
         this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
@@ -610,7 +603,7 @@ public class TabArrangerScreen extends Screen {
                 order.addAll(arrangeableTabs());
                 applyLive();
             }
-            ScreenSwoosh.surface(() -> returnTo, Config.SWOOSH_BACK);
+            ScreenNav.back();
         }, Component.translatable("creativeretabbed.colors.unsaved.title"),
                 Component.translatable("creativeretabbed.arranger.unsaved.message"),
                 Component.translatable("creativeretabbed.colors.unsaved.save"),

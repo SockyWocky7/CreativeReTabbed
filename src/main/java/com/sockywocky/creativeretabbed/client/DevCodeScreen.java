@@ -1,7 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
 
-import com.sockywocky.creativeretabbed.Config;
-
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -11,15 +9,18 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 public class DevCodeScreen extends Screen {
-    private final Screen parent;
+
+    // State
     private EditBox codeBox;
     private Button okButton;
+    private boolean checking;
 
-    public DevCodeScreen(Screen parent) {
+    // Construction
+    public DevCodeScreen() {
         super(Component.translatable("creativeretabbed.devmode.title"));
-        this.parent = parent;
     }
 
+    // Building the widgets
     @Override
     protected void init() {
         int panelW = MenuLayout.panelWidth(this.width);
@@ -28,47 +29,62 @@ public class DevCodeScreen extends Screen {
 
         codeBox = new EditBox(this.font, panelX, boxY, panelW, MenuLayout.ROW_H, Component.empty());
         codeBox.setMaxLength(32);
-        codeBox.setFilter(s -> s.chars().allMatch(Character::isLetterOrDigit));
-        codeBox.setResponder(s -> okButton.active = !s.isEmpty());
+        codeBox.setFilter(s -> s.chars().allMatch(c -> Character.isLetterOrDigit(c) || c == ' '));
+        codeBox.setResponder(s -> okButton.active = !s.isEmpty() && !checking);
         addRenderableWidget(codeBox);
         setInitialFocus(codeBox);
 
         int buttonY = MenuLayout.nextRow(boxY);
         int half = MenuLayout.split(panelW, 2);
-        okButton = addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.ok"), b -> confirm())
+        okButton = addRenderableWidget(GlassButton.of(Component.translatable("creativeretabbed.colors.ok"), b -> confirm()).accent()
                 .bounds(panelX, buttonY, half, MenuLayout.ROW_H).build());
         okButton.active = false;
-        addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.cancel"), b -> onClose())
+        addRenderableWidget(GlassButton.of(Component.translatable("creativeretabbed.colors.cancel"), b -> onClose())
                 .bounds(MenuLayout.splitX(panelX, panelW, 2, 1), buttonY, half, MenuLayout.ROW_H).build());
     }
 
+    // Confirming the code
     private void confirm() {
+        String code = codeBox.getValue().trim();
         if (DevMode.isLockedOut()) {
             return;
         }
-        String code = codeBox.getValue().trim();
         if (code.isEmpty()) {
             return;
         }
-        if (DevMode.checkCode(code)) {
-            this.minecraft.setScreen(parent);
-            Notice.show(Component.translatable("creativeretabbed.devmode.activated"), Notice.GREEN);
-        } else {
-            codeBox.setValue("");
-            okButton.active = false;
-            Notice.show(Component.translatable("creativeretabbed.devmode.wrongCode"), Notice.RED);
+        if (checking) {
+            return;
         }
+        checking = true;
+        okButton.active = false;
+        DevMode.checkCode(code).thenAccept(correct -> {
+            checking = false;
+            if (this.minecraft.screen != this) {
+                return;
+            }
+            if (correct) {
+                ScreenNav.back();
+                Feedback.info(Component.translatable("creativeretabbed.devmode.activated"));
+            } else {
+                codeBox.setValue("");
+                okButton.active = false;
+                Feedback.error(Component.translatable("creativeretabbed.devmode.wrongCode"));
+            }
+        });
     }
 
+    // Input
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && okButton.active) {
+        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)
+                && okButton.active) {
             confirm();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    // Rendering
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
@@ -90,8 +106,9 @@ public class DevCodeScreen extends Screen {
         }
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 }

@@ -21,9 +21,10 @@ import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 
 public final class UpdateCheck {
 
-    public static final String PAGE_URL = "https://modrinth.com/mod/create-addon-organizer";
+    // Constants
+    public static final String PAGE_URL = "https://modrinth.com/mod/creative-re-tabbed";
     private static final String API_URL =
-            "https://api.modrinth.com/v2/project/create-addon-organizer/version";
+            "https://api.modrinth.com/v2/project/creative-re-tabbed/version";
     private static final String LOADER = "neoforge";
     private static final String USER_AGENT = "SockyWocky7/creativeretabbed";
     private static final String NO_VERSION = "NONE";
@@ -31,14 +32,18 @@ public final class UpdateCheck {
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private static final Gson GSON = new Gson();
 
+    // State
     private static volatile String latest;
 
+    // Construction
     private UpdateCheck() {}
 
     private record RemoteVersion(String version_number, String[] game_versions, String[] loaders) {}
 
+    // Dev override version
     private static final String FAKE_VERSION = "9.9.9";
 
+    // Queries
     public static boolean available() {
         return latest != null || fakeAvailable();
     }
@@ -51,6 +56,7 @@ public final class UpdateCheck {
         return DevMode.isUnlocked() && Config.devFakeUpdate();
     }
 
+    // Background check
     public static void syncAsync() {
         if (!Config.checkForUpdates()) {
             return;
@@ -75,11 +81,12 @@ public final class UpdateCheck {
         ArtifactVersion there = new DefaultArtifactVersion(newest);
         if (there.compareTo(here) > 0) {
             latest = newest;
-            ReTabbed.LOGGER.info("[CAO] update available on Modrinth: {} (installed {})",
+            ReTabbed.LOGGER.info("[CRT] update available on Modrinth: {} (installed {})",
                     newest, installed);
         }
     }
 
+    // Network and parsing
     private static String fetch() {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(API_URL))
@@ -91,7 +98,7 @@ public final class UpdateCheck {
                     RemoteFetch.newClient().send(request, HttpResponse.BodyHandlers.ofString());
             return response.statusCode() == 200 ? response.body() : null;
         } catch (IOException | InterruptedException | IllegalArgumentException e) {
-            ReTabbed.LOGGER.warn("[CAO] update check failed", e);
+            RemoteFetch.logNetworkFailure("update check", API_URL, e);
             return null;
         }
     }
@@ -101,7 +108,7 @@ public final class UpdateCheck {
         try {
             versions = GSON.fromJson(json, RemoteVersion[].class);
         } catch (JsonSyntaxException e) {
-            ReTabbed.LOGGER.warn("[CAO] update check: unreadable version list", e);
+            ReTabbed.LOGGER.warn("[CRT] update check: unreadable version list", e);
             return null;
         }
         if (versions == null) {
@@ -119,6 +126,7 @@ public final class UpdateCheck {
         return null;
     }
 
+    // Helpers
     private static boolean contains(String[] values, String wanted) {
         if (values == null) {
             return false;

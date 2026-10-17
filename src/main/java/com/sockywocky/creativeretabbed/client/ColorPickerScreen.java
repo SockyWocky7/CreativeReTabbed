@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleFunction;
@@ -16,7 +17,8 @@ import java.util.function.IntSupplier;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.sockywocky.creativeretabbed.Config;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
+import com.sockywocky.creativeretabbed.nativesections.OverrideDiff;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.Minecraft;
@@ -30,33 +32,38 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ConfirmScreen;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 
-public class ColorPickerScreen extends Screen {
+public class ColorPickerScreen extends ColorEditorScreen {
+    // Modes
     private enum Mode { COLOR, IMAGE }
 
+    // Edit targets
     private enum EditTarget { BANNER, BOX, TEXT, HIGHLIGHT }
 
+    // Text targets
     private enum TextTarget { PRIMARY, SECONDARY, OUTLINE, SHADOW }
 
-    private final Screen parent;
+    // Section identity
     private final ResourceLocation id;
     private final Component sectionName;
 
+    // Editor state
     private Mode mode;
     private EditTarget target = EditTarget.BANNER;
     private TextTarget textEditTarget = TextTarget.PRIMARY;
 
+    // Banner color
     private final Hsva bannerHsva;
     private final Hsva bannerHsva2;
     private boolean bannerGradientEnabled;
-    private ColorSpec.Direction bannerDirection = ColorSpec.Direction.VERTICAL;
-    private ColorSpec.Style bannerStyle = ColorSpec.Style.SMOOTH;
+    private ColorSpec.Direction bannerDirection = ColorSpec.NEW_GRADIENT_DIRECTION;
+    private ColorSpec.Style bannerStyle = ColorSpec.NEW_GRADIENT_STYLE;
+    // Text and box color
     private final Hsva boxHsva;
     private final Hsva textHsva;
     private final Hsva textHsva2;
@@ -66,6 +73,7 @@ public class ColorPickerScreen extends Screen {
     private boolean text2GradientEnabled;
     private boolean twoTone;
     private float twoToneSplit;
+    // Outline and shadow
     private final Hsva outlineHsva;
     private final Hsva outlineHsva2;
     private boolean outlineGradientEnabled;
@@ -75,25 +83,48 @@ public class ColorPickerScreen extends Screen {
     private boolean shadowUnlinked;
     private final Hsva shadowHsva;
     private float scrollCutoff;
+    // Loaded originals
+    private Loaded bannerLoaded;
+    private Loaded textLoaded;
+    private Loaded secondaryLoaded;
+    private Loaded outlineLoaded;
 
+    private record Loaded(ColorSpec original, ColorSpec asBuilt) {
+        ColorSpec keep(ColorSpec built) {
+            return original != null && original.isLayered() && built.equals(asBuilt) ? original : built;
+        }
+
+        Loaded flattened() {
+            return new Loaded(null, asBuilt);
+        }
+    }
+
+    // Mode flags
     private final boolean isMainTab;
     private final boolean highlightOnly;
     private boolean hasHighlight;
     private final Hsva highlightHsva;
 
+    // Banner image
     private ResourceLocation selectedTexture;
     private String selectedRef;
     private boolean bannerAnimated;
     private int bannerFrameTicks = 2;
 
+    // Box image
     private Mode boxMode;
     private ResourceLocation selectedBoxTexture;
     private String selectedBoxRef;
     private float boxDarken;
     private float boxOpacity;
+    private boolean tintedBox;
+    private final Set<String> pendingBannerDeletes = new LinkedHashSet<>();
+    private final Set<String> pendingBoxDeletes = new LinkedHashSet<>();
 
+    // Layout state
     private int previewY;
     private int panelTop;
+    // Layout constants
     private static final int PICKER_MAX_W = 300;
     private static final int PICKER_INSET = 24;
     private static final int CONTRAST_PAD = 5;
@@ -110,16 +141,20 @@ public class ColorPickerScreen extends Screen {
     private static final int FULL_BAR_H = 16;
     private static final int REFERENCE_CONTENT_HEIGHT = 236;
     private static final float MIN_LAYOUT_SCALE = 0.5f;
+    // Scaled layout
     private int rowGap = FULL_ROW_GAP;
     private int squareHeight = FULL_SQUARE_H;
     private int barHeight = FULL_BAR_H;
+    // Hover and lists
     private Component hoverBannerTooltip;
     private GalleryList galleryList;
     private BoxGalleryList boxGalleryList;
 
+    // Gradient textures
     private final GradientTexture svSquareTexture = new GradientTexture("sv_square");
     private final GradientTexture hueBarTexture = new GradientTexture("hue_bar");
 
+    // Embedding and dev tools
     private boolean embedded;
     private int embedX;
     private int embedY;
@@ -127,6 +162,7 @@ public class ColorPickerScreen extends Screen {
     private int embedH;
     private Runnable onEmbeddedDone;
 
+    // Embedding
     public void embedInto(int x, int y, int width, int height, Runnable onDone) {
         this.embedded = true;
         this.embedX = x;
@@ -145,6 +181,7 @@ public class ColorPickerScreen extends Screen {
         hueBarTexture.release();
     }
 
+    // Area bounds
     private int areaTop() {
         return embedded ? embedY : 0;
     }
@@ -157,23 +194,24 @@ public class ColorPickerScreen extends Screen {
         return embedded ? embedX + embedW / 2 : this.width / 2;
     }
 
-    public ColorPickerScreen(Screen parent, ResourceLocation id, Component sectionName, boolean isMainTab) {
-        this(parent, id, sectionName, isMainTab, false);
+    // Construction
+    public ColorPickerScreen(ResourceLocation id, Component sectionName, boolean isMainTab) {
+        this(id, sectionName, isMainTab, false);
     }
 
-    public ColorPickerScreen(Screen parent, ResourceLocation id, Component sectionName, boolean isMainTab,
+    public ColorPickerScreen(ResourceLocation id, Component sectionName, boolean isMainTab,
             boolean highlightOnly) {
         super(Component.translatable("creativeretabbed.colors.pick"));
-        this.parent = parent;
         this.id = id;
         this.sectionName = sectionName;
 
+        // Load stored values
         ColorSpec bannerSpec = Config.bannerColorFor(id);
         this.bannerHsva = Hsva.fromArgb(bannerSpec.color1());
         this.bannerGradientEnabled = bannerSpec.isGradient();
         this.bannerHsva2 = Hsva.fromArgb(bannerSpec.isGradient() ? bannerSpec.color2() : bannerSpec.color1());
-        this.bannerDirection = bannerSpec.direction();
-        this.bannerStyle = bannerSpec.style();
+        this.bannerDirection = bannerSpec.directionOrNewDefault();
+        this.bannerStyle = bannerSpec.styleOrNewDefault();
 
         this.boxHsva = Hsva.fromArgb(Config.boxColorFor(id));
 
@@ -202,7 +240,16 @@ public class ColorPickerScreen extends Screen {
         this.shadowUnlinked = shadowColor != null;
         this.shadowHsva = Hsva.fromArgb(shadowColor != null ? shadowColor : Config.DEFAULT_TEXT_SHADOW_COLOR.get());
         this.scrollCutoff = Config.scrollCutoffFor(id);
+        this.bannerLoaded = new Loaded(bannerSpec,
+                buildSpec(bannerHsva, bannerGradientEnabled, bannerHsva2, bannerDirection, bannerStyle));
+        this.textLoaded = new Loaded(textSpec, buildSpec(textHsva, textGradientEnabled, textHsva2,
+                ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
+        this.secondaryLoaded = new Loaded(secondary, buildSpec(text2Hsva, text2GradientEnabled, text2Hsva2,
+                ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
+        this.outlineLoaded = new Loaded(outline, buildSpec(outlineHsva, outlineGradientEnabled, outlineHsva2,
+                ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
 
+        // Banner image and box state
         this.selectedRef = Config.bannerRefFor(id);
         if (selectedRef != null) {
             this.selectedTexture = BannerTextures.resolve(selectedRef);
@@ -221,9 +268,11 @@ public class ColorPickerScreen extends Screen {
         }
         this.boxDarken = Config.boxDarkenFor(id);
         this.boxOpacity = Config.boxOpacityFor(id);
+        this.tintedBox = Config.tintedTextBoxFor(id);
 
+        // Highlight state
         this.isMainTab = isMainTab;
-        this.highlightOnly = highlightOnly || SimulatedSupport.isMainTab(id);
+        this.highlightOnly = highlightOnly || NativeRegistry.isHostWithoutOwnSection(id);
         if (highlightOnly) {
             this.target = EditTarget.HIGHLIGHT;
         }
@@ -232,12 +281,14 @@ public class ColorPickerScreen extends Screen {
         this.highlightHsva = Hsva.fromArgb(highlightOverride != null ? highlightOverride : 0xFF4A90D9);
     }
 
+    // Animation fields
     private void syncAnimationFields() {
         Integer declared = selectedTexture != null ? Config.animatedFrameTicks(selectedTexture) : null;
         this.bannerAnimated = selectedTexture != null && BannerAnimation.isAnimatable(selectedTexture);
         this.bannerFrameTicks = declared != null ? declared : 2;
     }
 
+    // Widgets
     @Override
     protected void init() {
         computeRegions();
@@ -245,12 +296,13 @@ public class ColorPickerScreen extends Screen {
         this.panelTop = areaTop() + MenuLayout.ROW_1;
         this.contrastH = 0;
 
+        // Highlight-only layout
         if (highlightOnly) {
             initHighlightPanel();
             int helpW = MenuLayout.ROW_H;
             int pair = MenuLayout.split(contentW - helpW - MenuLayout.GAP, 2);
-            GlassButton help = new GlassButton(contentX, doneY, helpW, MenuLayout.ROW_H,
-                    Component.literal("?"), b -> {});
+            ToolIconButton help = new ToolIconButton(contentX, doneY, helpW, ToolGlyph.HELP,
+                    Component.translatable("creativeretabbed.colors.simulatedUneditable"), b -> {});
             help.setTooltip(Tooltip.create(
                     Component.translatable("creativeretabbed.colors.simulatedUneditable")));
             addRenderableWidget(help);
@@ -262,6 +314,7 @@ public class ColorPickerScreen extends Screen {
             return;
         }
 
+        // Editor layout
         boolean previewTop = Config.bannerEditorPreviewTop();
         this.previewY = previewTop ? areaTop() + MenuLayout.DESC_Y : areaBottom() - 52;
         this.panelTop = areaTop() + (previewTop
@@ -278,17 +331,9 @@ public class ColorPickerScreen extends Screen {
             case HIGHLIGHT -> initHighlightPanel();
         }
 
-        if (DevMode.isUnlocked()) {
-            GlassButton screenshotButton = addRenderableWidget(new GlassButton(6, 6, 100, 20,
-                    Component.translatable("creativeretabbed.banner.screenshot"),
-                    b -> captureScreenshot()));
-            screenshotButton.active = hasBanner();
+        // Dev tools tray
 
-            addRenderableWidget(new GlassButton(6, 28, 130, 20,
-                    Component.translatable("creativeretabbed.banner.screenshot.openFolder"),
-                    b -> BannerScreenshot.openFolder()));
-        }
-
+        // Bottom buttons
         int parts = isMainTab ? 3 : 2;
         int each = MenuLayout.split(contentW, parts);
         int slot = 0;
@@ -314,6 +359,7 @@ public class ColorPickerScreen extends Screen {
                 .style(GlassButton.Style.ACCENT));
     }
 
+    // Panel builders
     private void initHighlightPanel() {
         int x = columnX();
         addRenderableWidget(new GlassToggle(x, panelTop,
@@ -327,6 +373,7 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Layout helpers
     private void computeRegions() {
         contentW = embedded ? Math.max(120, embedW - EMBED_PAD * 2) : MenuLayout.panelWidth(this.width);
         contentX = embedded ? embedX + EMBED_PAD : MenuLayout.panelX(this.width);
@@ -355,6 +402,7 @@ public class ColorPickerScreen extends Screen {
         barHeight = Math.max(8, Math.round(FULL_BAR_H * scale));
     }
 
+    // Row helpers
     private record GradientSwitch(boolean enabled, Runnable toggle) {}
 
     private int initTopRow(int y, Component toggleLabel, Runnable onToggle, Runnable onToggleBackward,
@@ -383,6 +431,7 @@ public class ColorPickerScreen extends Screen {
         return y + ROW_H + Math.max(rowGap, MenuLayout.GAP + CONTRAST_PAD);
     }
 
+    // Banner panel
     private void initBannerPanel() {
         if (mode == Mode.COLOR) {
             int x = columnX();
@@ -392,19 +441,24 @@ public class ColorPickerScreen extends Screen {
             addGradientControls(x, contentY, bannerGradientEnabled, bannerHsva, bannerHsva2,
                     new BannerGradientExtras(bannerDirection, d -> bannerDirection = d, bannerStyle, s -> bannerStyle = s));
         } else {
+            // Image mode controls
             boolean isUpload = selectedRef != null && selectedRef.startsWith("file:");
-            int parts = isUpload ? 4 : 3;
+            int parts = 4;
             int each = MenuLayout.split(contentW, parts);
             int slot = 0;
             addRenderableWidget(new CycleActionButton(MenuLayout.splitX(contentX, contentW, parts, slot++), panelTop,
                     each, ROW_H, modeLabel(mode), this::toggleBannerMode, this::toggleBannerMode));
             addRenderableWidget(new GlassButton(MenuLayout.splitX(contentX, contentW, parts, slot++), panelTop,
                     each, ROW_H, Component.translatable("creativeretabbed.banner.upload"), b -> upload()));
-            if (isUpload) {
-                addRenderableWidget(new GlassButton(MenuLayout.splitX(contentX, contentW, parts, slot++), panelTop,
-                        each, ROW_H, Component.translatable("creativeretabbed.banner.delete"),
-                        b -> confirmDelete()).style(GlassButton.Style.DANGER));
+            GlassButton deleteButton = new GlassButton(MenuLayout.splitX(contentX, contentW, parts, slot++), panelTop,
+                    each, ROW_H, Component.translatable("creativeretabbed.banner.delete"),
+                    b -> confirmDelete()).style(GlassButton.Style.DANGER);
+            deleteButton.active = isUpload;
+            if (!isUpload) {
+                deleteButton.setTooltip(Tooltip.create(
+                        Component.translatable("creativeretabbed.banner.delete.onlyUploads")));
             }
+            addRenderableWidget(deleteButton);
             GlassButton resetBannerButton = new GlassButton(
                     MenuLayout.splitX(contentX, contentW, parts, slot), panelTop, each, ROW_H,
                     Component.translatable("creativeretabbed.colors.resetShort"), b -> resetBanner());
@@ -412,21 +466,27 @@ public class ColorPickerScreen extends Screen {
                     Component.translatable("creativeretabbed.colors.reset")));
             addRenderableWidget(resetBannerButton);
 
+            // Animation and pool options
             boolean canAnimate = selectedTexture != null && BannerAnimation.isAnimatable(selectedTexture);
             List<String> pool = BannerEditor.poolFor(id);
             boolean hasPool = !pool.isEmpty();
             int optionsY = panelTop + ROW_H + MenuLayout.GAP;
             int optionX = contentX;
 
+            GlassToggle animated = new GlassToggle(optionX, optionsY,
+                    Component.translatable("creativeretabbed.banner.animated"), canAnimate && bannerAnimated,
+                    checked -> {
+                        bannerAnimated = checked;
+                        rebuildWidgets();
+                    });
+            animated.active = canAnimate;
+            if (!canAnimate) {
+                animated.setTooltip(Tooltip.create(
+                        Component.translatable("creativeretabbed.banner.animated.singleFrame")));
+            }
+            addRenderableWidget(animated);
+            optionX += animated.getWidth() + MenuLayout.GAP * 2;
             if (canAnimate) {
-                GlassToggle animated = new GlassToggle(optionX, optionsY,
-                        Component.translatable("creativeretabbed.banner.animated"), bannerAnimated,
-                        checked -> {
-                            bannerAnimated = checked;
-                            rebuildWidgets();
-                        });
-                addRenderableWidget(animated);
-                optionX += animated.getWidth() + MenuLayout.GAP * 2;
                 if (bannerAnimated) {
                     addRenderableWidget(new ChannelSlider(optionX, optionsY, 96, ROW_H,
                             Component.translatable("creativeretabbed.banner.speed"),
@@ -449,7 +509,7 @@ public class ColorPickerScreen extends Screen {
                 addRenderableWidget(showAll);
             }
 
-            int listTop = canAnimate || hasPool ? optionsY + ROW_H + MenuLayout.GAP : optionsY;
+            int listTop = optionsY + ROW_H + MenuLayout.GAP;
             int listBottom = Config.bannerEditorPreviewTop()
                     ? areaBottom() - MenuLayout.ROW_H - 4 - MenuLayout.GAP
                     : previewY - 8;
@@ -463,13 +523,14 @@ public class ColorPickerScreen extends Screen {
             if (restrict) {
                 LinkedHashSet<String> merged = new LinkedHashSet<>(pool);
                 merged.addAll(Config.extraPoolFor(id));
+                importedImages.includeBanners(merged);
                 refs = merged;
             } else {
                 refs = BannerTextures.gallery();
             }
             List<String> drawable = new ArrayList<>();
             for (String ref : refs) {
-                if (BannerTextures.resolve(ref) != null) {
+                if (!pendingBannerDeletes.contains(ref) && BannerTextures.resolve(ref) != null) {
                     drawable.add(ref);
                 }
             }
@@ -479,6 +540,7 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Mode toggles
     private void toggleBannerMode() {
         mode = (mode == Mode.COLOR) ? Mode.IMAGE : Mode.COLOR;
         rebuildWidgets();
@@ -489,6 +551,7 @@ public class ColorPickerScreen extends Screen {
         rebuildWidgets();
     }
 
+    // Box panel
     private void initBoxPanel() {
         if (boxMode != Mode.COLOR) {
             initBoxImagePanel();
@@ -543,19 +606,23 @@ public class ColorPickerScreen extends Screen {
         boxGalleryList = new BoxGalleryList(this.minecraft, listRegionW(), listBottom - listTop, listTop,
                 BoxTextures.HEIGHT + 10);
         boxGalleryList.setX(contentX);
-        boxGalleryList.setRefs(BoxTextures.gallery());
+        List<String> boxRefs = new ArrayList<>(BoxTextures.gallery());
+        boxRefs.removeAll(pendingBoxDeletes);
+        boxGalleryList.setRefs(boxRefs);
         addRenderableWidget(boxGalleryList);
         boxGalleryList.setScrollAmount(restoreScroll);
     }
 
     private void addTintedBoxCheckbox(int x, int y) {
         addRenderableWidget(new GlassToggle(x, y,
-                Component.translatable("creativeretabbed.colors.tintedBox"), Config.tintedTextBoxFor(id),
-                checked -> Config.setTintedTextBoxFor(id, checked)));
+                Component.translatable("creativeretabbed.colors.tintedBox"), tintedBox,
+                checked -> tintedBox = checked));
     }
 
+    // Text panel
     private void initTextPanel() {
         int x = columnX();
+        // Target toggle row
         GradientSwitch gradient = switch (textEditTarget) {
             case PRIMARY -> new GradientSwitch(textGradientEnabled, () -> textGradientEnabled = !textGradientEnabled);
             case SECONDARY -> new GradientSwitch(text2GradientEnabled, () -> text2GradientEnabled = !text2GradientEnabled);
@@ -604,6 +671,7 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Text target cycling
     private void cycleTextTarget() {
         textEditTarget = switch (textEditTarget) {
             case PRIMARY -> TextTarget.SECONDARY;
@@ -626,26 +694,38 @@ public class ColorPickerScreen extends Screen {
         rebuildWidgets();
     }
 
+    // Resetting
     private void resetActiveTextTarget() {
         switch (textEditTarget) {
             case PRIMARY -> {
-                resetGradientTarget(Config.defaultTextSpec(), textHsva, textHsva2, v -> textGradientEnabled = v);
+                textLoaded = textLoaded.flattened();
+                resetGradientTarget(Config.textColorBaseline(id), textHsva, textHsva2, v -> textGradientEnabled = v);
                 scrollCutoff = Config.DEFAULT_SCROLL_CUTOFF.get().floatValue();
             }
-            case SECONDARY -> resetGradientTarget(Config.defaultTextSecondarySpec(), text2Hsva, text2Hsva2,
-                    v -> text2GradientEnabled = v);
-            case OUTLINE -> resetGradientTarget(Config.defaultTextOutlineSpec(), outlineHsva, outlineHsva2,
-                    v -> outlineGradientEnabled = v);
+            case SECONDARY -> {
+                secondaryLoaded = secondaryLoaded.flattened();
+                ColorSpec secondary = Config.textSecondaryColorBaseline(id);
+                resetGradientTarget(secondary != null ? secondary : Config.defaultTextSecondarySpec(), text2Hsva,
+                        text2Hsva2, v -> text2GradientEnabled = v);
+                twoToneSplit = Config.twoToneSplitBaseline(id);
+            }
+            case OUTLINE -> {
+                outlineLoaded = outlineLoaded.flattened();
+                resetGradientTarget(Config.defaultTextOutlineSpec(), outlineHsva, outlineHsva2,
+                        v -> outlineGradientEnabled = v);
+            }
             case SHADOW -> {
-                shadowEnabled = Config.TITLE_TEXT_SHADOW.get();
-                shadowUnlinked = false;
-                resetHsva(shadowHsva, Config.DEFAULT_TEXT_SHADOW_COLOR.get());
+                shadowEnabled = Config.titleTextShadowBaseline(id);
+                Integer shadow = Config.textShadowColorBaseline(id);
+                shadowUnlinked = shadow != null;
+                resetHsva(shadowHsva, shadow != null ? shadow : Config.DEFAULT_TEXT_SHADOW_COLOR.get());
             }
         }
         editingStop2 = false;
         rebuildWidgets();
     }
 
+    // Reset helpers
     private static void resetGradientTarget(ColorSpec def, Hsva stop1, Hsva stop2, Consumer<Boolean> setGradientEnabled) {
         resetHsva(stop1, def.color1());
         resetHsva(stop2, def.isGradient() ? def.color2() : def.color1());
@@ -659,6 +739,7 @@ public class ColorPickerScreen extends Screen {
         target.v = def.v;
     }
 
+    // Label builders
     private Component textTargetLabel() {
         String key = switch (textEditTarget) {
             case PRIMARY -> "creativeretabbed.colors.text.primary";
@@ -669,6 +750,7 @@ public class ColorPickerScreen extends Screen {
         return Component.translatable("creativeretabbed.colors.text.editing").copy().append(": ").append(Component.translatable(key));
     }
 
+    // Gradient controls
     private record BannerGradientExtras(ColorSpec.Direction direction, Consumer<ColorSpec.Direction> setDirection,
             ColorSpec.Style style, Consumer<ColorSpec.Style> setStyle) {}
 
@@ -702,6 +784,7 @@ public class ColorPickerScreen extends Screen {
         return addColorControls(x, y, editingStop2 ? stop2 : stop1);
     }
 
+    // Cycling values
     private static ColorSpec.Direction nextDirection(ColorSpec.Direction dir) {
         return switch (dir) {
             case VERTICAL -> ColorSpec.Direction.HORIZONTAL;
@@ -740,6 +823,7 @@ public class ColorPickerScreen extends Screen {
         };
     }
 
+    // Label builders
     private Component gradientToggleLabel(boolean enabled) {
         String key = enabled ? "creativeretabbed.colors.gradient.gradient" : "creativeretabbed.colors.gradient.solid";
         return Component.translatable("creativeretabbed.colors.gradient.mode").copy().append(": ").append(Component.translatable(key));
@@ -771,6 +855,7 @@ public class ColorPickerScreen extends Screen {
         return Component.translatable("creativeretabbed.colors.gradient.style").copy().append(": ").append(Component.translatable(key));
     }
 
+    // Color controls
     private int addColorControls(int x, int y, Hsva target) {
         int width = controlW;
 
@@ -806,31 +891,30 @@ public class ColorPickerScreen extends Screen {
         return hexY + 20;
     }
 
+    // Hex input
     private static String hex6(Hsva hsva) {
         return String.format(Locale.ROOT, "#%06X", ColorUtil.hsvToRgb(hsva.h, hsva.s, hsva.v));
     }
 
     private static void applyHex(String raw, Hsva target, Runnable afterChange) {
         String s = raw.startsWith("#") ? raw.substring(1) : raw;
-        if (s.length() != 6) {
+        Integer argb = s.length() == 6 ? ColorUtil.parseHex(s) : null;
+        if (argb == null) {
             return;
         }
-        try {
-            int rgb = Integer.parseInt(s, 16);
-            float[] hsv = ColorUtil.rgbToHsv(0xFF000000 | rgb);
-            target.h = hsv[0];
-            target.s = hsv[1];
-            target.v = hsv[2];
-            if (afterChange != null) {
-                afterChange.run();
-            }
-        } catch (NumberFormatException ignored) {
-
+        float[] hsv = ColorUtil.rgbToHsv(argb);
+        target.h = hsv[0];
+        target.s = hsv[1];
+        target.v = hsv[2];
+        if (afterChange != null) {
+            afterChange.run();
         }
     }
 
+    // Reset
     private void resetBanner() {
-        ColorSpec def = Config.defaultBannerSpec();
+        bannerLoaded = bannerLoaded.flattened();
+        ColorSpec def = Config.bannerColorBaseline(id);
         Hsva stop1 = Hsva.fromArgb(def.color1());
         bannerHsva.h = stop1.h;
         bannerHsva.s = stop1.s;
@@ -838,18 +922,20 @@ public class ColorPickerScreen extends Screen {
         bannerHsva.a = stop1.a;
         resetHsva(bannerHsva2, def.isGradient() ? def.color2() : def.color1());
         bannerGradientEnabled = def.isGradient();
-        bannerDirection = def.direction();
-        bannerStyle = def.style();
+        bannerDirection = def.directionOrNewDefault();
+        bannerStyle = def.styleOrNewDefault();
         editingStop2 = false;
-        mode = Mode.COLOR;
-        selectedRef = null;
-        selectedTexture = null;
+        String baselineRef = Config.bannerRefBaseline(id);
+        ResourceLocation baselineTexture = baselineRef == null ? null : BannerTextures.resolve(baselineRef);
+        mode = baselineTexture != null ? Mode.IMAGE : Mode.COLOR;
+        selectedRef = baselineTexture != null ? baselineRef : null;
+        selectedTexture = baselineTexture;
         syncAnimationFields();
         rebuildWidgets();
     }
 
     private void resetBox() {
-        Hsva def = Hsva.fromArgb(Config.DEFAULT_BOX_COLOR.get());
+        Hsva def = Hsva.fromArgb(Config.boxColorBaseline(id));
         boxHsva.h = def.h;
         boxHsva.s = def.s;
         boxHsva.v = def.v;
@@ -857,12 +943,13 @@ public class ColorPickerScreen extends Screen {
         boxMode = Mode.COLOR;
         selectedBoxRef = null;
         selectedBoxTexture = null;
-        boxDarken = Config.DEFAULT_BOX_DARKEN.get().floatValue();
-        boxOpacity = Config.DEFAULT_BOX_OPACITY.get().floatValue();
-        Config.clearTintedTextBoxFor(id);
+        boxDarken = Config.boxDarkenBaseline(id);
+        boxOpacity = Config.boxOpacityBaseline(id);
+        tintedBox = Config.tintedTextBoxBaseline(id);
         rebuildWidgets();
     }
 
+    // Mode labels
     private Component modeLabel(Mode m) {
         String key = m == Mode.COLOR
                 ? "creativeretabbed.banner.mode.color"
@@ -870,21 +957,19 @@ public class ColorPickerScreen extends Screen {
         return Component.translatable("creativeretabbed.banner.mode").copy().append(": ").append(Component.translatable(key));
     }
 
+    // Uploads, deletes and title
     private void uploadBox() {
         Optional<Path> chosen = BoxTextures.chooseFile();
         if (chosen.isEmpty()) {
             return;
         }
         try {
-            String ref = BoxTextures.importFile(chosen.get());
-            ResourceLocation tex = BoxTextures.resolve(ref);
-            if (tex != null) {
-                this.selectedBoxRef = ref;
-                this.selectedBoxTexture = tex;
-                rebuildWidgets();
-            }
+            String ref = importedImages.importBox(chosen.get());
+            this.selectedBoxRef = ref;
+            this.selectedBoxTexture = BoxTextures.resolve(ref);
+            rebuildWidgets();
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to import box texture image", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to import box texture image", e);
         }
     }
 
@@ -892,7 +977,7 @@ public class ColorPickerScreen extends Screen {
         String ref = this.selectedBoxRef;
         this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
             if (confirmed) {
-                BoxTextures.deleteFile(ref);
+                pendingBoxDeletes.add(ref);
                 this.selectedBoxRef = null;
                 this.selectedBoxTexture = null;
             }
@@ -908,7 +993,7 @@ public class ColorPickerScreen extends Screen {
             case TEXT -> "creativeretabbed.colors.target.text";
             case HIGHLIGHT -> "creativeretabbed.colors.target.highlight";
         };
-        return this.title.copy().append(" — ").append(Component.translatable(key));
+        return this.title.copy().append(": ").append(Component.translatable(key));
     }
 
     private void upload() {
@@ -917,31 +1002,21 @@ public class ColorPickerScreen extends Screen {
             return;
         }
         try {
-            String ref = BannerTextures.importFile(chosen.get());
-            ResourceLocation tex = BannerTextures.resolve(ref);
-            if (tex != null) {
-                this.selectedRef = ref;
-                this.selectedTexture = tex;
-                Config.addExtraPoolEntry(id, ref);
-                syncAnimationFields();
-                rebuildWidgets();
-            }
+            String ref = importedImages.importBanner(chosen.get());
+            this.selectedRef = ref;
+            this.selectedTexture = BannerTextures.resolve(ref);
+            syncAnimationFields();
+            rebuildWidgets();
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to import banner image", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to import banner image", e);
         }
     }
 
     private void confirmDelete() {
         String ref = this.selectedRef;
-        ResourceLocation texture = this.selectedTexture;
         this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
             if (confirmed) {
-                BannerTextures.deleteFile(ref);
-                if (texture != null) {
-                    Config.clearAnimatedBanner(texture);
-                    BannerAnimation.invalidate(texture);
-                }
-                Config.removeExtraPoolEntriesForRef(ref);
+                pendingBannerDeletes.add(ref);
                 this.selectedRef = null;
                 this.selectedTexture = null;
                 syncAnimationFields();
@@ -951,6 +1026,7 @@ public class ColorPickerScreen extends Screen {
                 Component.translatable("creativeretabbed.banner.delete.message", ref)));
     }
 
+    // Spec building
     private static ColorSpec buildSpec(Hsva stop1, boolean gradientEnabled, Hsva stop2, ColorSpec.Direction direction,
             ColorSpec.Style style) {
         if (!gradientEnabled) {
@@ -959,26 +1035,65 @@ public class ColorPickerScreen extends Screen {
         return new ColorSpec(stop1.toArgb(), stop2.toArgb(), direction, style);
     }
 
+    // Saving and applying
     private void confirm() {
+        Config.batch(() -> {
+            writeSettings();
+            importedImages.saveBannerPool(id, pendingBannerDeletes);
+        });
+        importedImages.keep();
+        deletePending();
+        onClose();
+    }
+
+    private void deletePending() {
+        for (String ref : pendingBannerDeletes) {
+            ResourceLocation texture = BannerTextures.resolve(ref);
+            BannerTextures.deleteFile(ref);
+            if (texture != null) {
+                Config.clearAnimatedBanner(texture);
+                BannerAnimation.invalidate(texture);
+            }
+            Config.removeExtraPoolEntriesForRef(ref);
+        }
+        for (String ref : pendingBoxDeletes) {
+            BoxTextures.deleteFile(ref);
+        }
+        pendingBannerDeletes.clear();
+        pendingBoxDeletes.clear();
+    }
+
+    private void writeSettings() {
         if (highlightOnly) {
             if (hasHighlight) {
                 Config.setHighlightColor(id, highlightHsva.toArgb());
             } else {
                 Config.clearHighlightColor(id);
             }
-            onClose();
             return;
         }
 
+        // Banner
         if (mode == Mode.COLOR) {
-            ColorSpec bannerSpec = buildSpec(bannerHsva, bannerGradientEnabled, bannerHsva2, bannerDirection, bannerStyle);
+            ColorSpec bannerSpec = bannerLoaded.keep(
+                    buildSpec(bannerHsva, bannerGradientEnabled, bannerHsva2, bannerDirection, bannerStyle));
             Config.clearSectionBanner(id);
-            Config.setSectionColor(id, bannerSpec);
+            if (OverrideDiff.sameSpec(bannerSpec, Config.bannerColorBaseline(id))) {
+                Config.clearSectionColor(id);
+            } else {
+                Config.setSectionColor(id, bannerSpec);
+            }
             LiveColors.apply(id, bannerSpec);
-        } else if (selectedRef != null && selectedTexture != null) {
-            Config.setSectionBanner(id, selectedRef);
+        } else if (selectedRef == null) {
+            Config.clearSectionBanner(id);
+        } else if (selectedTexture != null) {
+            if (selectedRef.equals(Config.bannerRefBaseline(id))) {
+                Config.revealBannerBaseline(id);
+            } else {
+                Config.setSectionBanner(id, selectedRef);
+            }
             LiveColors.applyTexture(id, selectedTexture);
-            if (BannerAnimation.isAnimatable(selectedTexture)) {
+            if (BannerAnimation.isAnimatable(selectedTexture) && !BannerTextures.isNativeRef(selectedRef)) {
                 if (bannerAnimated) {
                     Config.setAnimatedBanner(selectedTexture, bannerFrameTicks);
                 } else {
@@ -988,37 +1103,80 @@ public class ColorPickerScreen extends Screen {
             }
         }
 
-        ColorSpec textSpec = buildSpec(textHsva, textGradientEnabled, textHsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH);
-        Config.setTextColor(id, textSpec);
+        // Text
+        ColorSpec textSpec = textLoaded.keep(buildSpec(textHsva, textGradientEnabled, textHsva2,
+                ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
+        if (OverrideDiff.sameSpec(textSpec, Config.textColorBaseline(id))) {
+            Config.clearTextColor(id);
+        } else {
+            Config.setTextColor(id, textSpec);
+        }
         LiveColors.applyTextColor(id, textSpec);
         Config.setScrollCutoff(id, scrollCutoff);
 
+        // Box
         if (boxMode == Mode.COLOR) {
             Config.clearSectionBoxTexture(id);
-            Config.setBoxColor(id, boxHsva.toArgb());
-        } else if (selectedBoxRef != null && selectedBoxTexture != null) {
+            if (boxHsva.toArgb() == Config.boxColorBaseline(id)) {
+                Config.clearBoxColor(id);
+            } else {
+                Config.setBoxColor(id, boxHsva.toArgb());
+            }
+        } else if (selectedBoxRef == null) {
+            Config.clearSectionBoxTexture(id);
+        } else if (selectedBoxTexture != null) {
             Config.setSectionBoxTexture(id, selectedBoxRef);
         }
-        Config.setBoxDarken(id, boxDarken);
-        Config.setBoxOpacity(id, boxOpacity);
-
-        if (twoTone) {
-            ColorSpec secondarySpec = buildSpec(text2Hsva, text2GradientEnabled, text2Hsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH);
-            Config.setTextSecondaryColor(id, secondarySpec);
-            Config.setTwoToneSplit(id, twoToneSplit);
+        if (tintedBox != Config.tintedTextBoxBaseline(id)) {
+            Config.setTintedTextBoxFor(id, tintedBox);
         } else {
-            Config.clearTextSecondaryColor(id);
+            Config.clearTintedTextBoxFor(id);
+        }
+        if (OverrideDiff.sameFloat(boxDarken, Config.boxDarkenBaseline(id))) {
+            Config.clearBoxDarken(id);
+        } else {
+            Config.setBoxDarken(id, boxDarken);
+        }
+        if (OverrideDiff.sameFloat(boxOpacity, Config.boxOpacityBaseline(id))) {
+            Config.clearBoxOpacity(id);
+        } else {
+            Config.setBoxOpacity(id, boxOpacity);
+        }
+
+        // Two-tone and outline
+        if (twoTone) {
+            ColorSpec secondarySpec = secondaryLoaded.keep(buildSpec(text2Hsva, text2GradientEnabled, text2Hsva2,
+                    ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
+            if (OverrideDiff.sameSpec(secondarySpec, Config.textSecondaryColorBaseline(id))) {
+                Config.clearTextSecondaryColor(id);
+            } else {
+                Config.setTextSecondaryColor(id, secondarySpec);
+            }
+            if (OverrideDiff.sameFloat(twoToneSplit, Config.twoToneSplitBaseline(id))) {
+                Config.clearTwoToneSplit(id);
+            } else {
+                Config.setTwoToneSplit(id, twoToneSplit);
+            }
+        } else {
+            Config.hideTextSecondaryColor(id);
             Config.clearTwoToneSplit(id);
         }
 
         if (outlineEnabled) {
-            ColorSpec outlineSpec = buildSpec(outlineHsva, outlineGradientEnabled, outlineHsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH);
+            ColorSpec outlineSpec = outlineLoaded.keep(buildSpec(outlineHsva, outlineGradientEnabled,
+                    outlineHsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
             Config.setTextOutlineColor(id, outlineSpec);
         } else {
             Config.clearTextOutlineColor(id);
         }
-        Config.setTitleTextShadow(id, shadowEnabled);
-        if (shadowUnlinked) {
+        // Shadow and highlight
+        if (shadowEnabled == Config.titleTextShadowBaseline(id)) {
+            Config.clearTitleTextShadow(id);
+        } else {
+            Config.setTitleTextShadow(id, shadowEnabled);
+        }
+        Integer shadowBaseline = Config.textShadowColorBaseline(id);
+        if (shadowUnlinked && (shadowBaseline == null || shadowHsva.toArgb() != shadowBaseline)) {
             Config.setTextShadowColor(id, shadowHsva.toArgb());
         } else {
             Config.clearTextShadowColor(id);
@@ -1031,10 +1189,9 @@ public class ColorPickerScreen extends Screen {
                 Config.clearHighlightColor(id);
             }
         }
-
-        onClose();
     }
 
+    // Input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) {
@@ -1056,6 +1213,12 @@ public class ColorPickerScreen extends Screen {
         return false;
     }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    // Hit testing
     private EditTarget hitTest(int mx, int my) {
         int bx = previewX();
         int by = previewY;
@@ -1081,6 +1244,7 @@ public class ColorPickerScreen extends Screen {
         return x >= x1 && x < x2 && y >= y1 && y < y2;
     }
 
+    // Helpers
     private static String displayFilename(String ref) {
         if (ref.startsWith("file:") || ref.startsWith("remote:")) {
             return ref.substring(ref.indexOf(':') + 1);
@@ -1089,10 +1253,18 @@ public class ColorPickerScreen extends Screen {
         return slash >= 0 ? ref.substring(slash + 1) : ref;
     }
 
+    // Rendering
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
+        int mouseX = realMouseX;
+        int mouseY = realMouseY;
         hoverBannerTooltip = null;
         super.render(g, mouseX, mouseY, partialTick);
+        renderBody(g, mouseX, mouseY);
+    }
+
+    // Body rendering
+    private void renderBody(GuiGraphics g, int mouseX, int mouseY) {
         Component titleLine = currentTitle();
         g.drawString(this.font, titleLine, areaCenterX() - this.font.width(titleLine) / 2,
                 areaTop() + MenuLayout.TITLE_Y, GlassSkin.titleTextColor(), GlassSkin.shadow());
@@ -1112,6 +1284,7 @@ public class ColorPickerScreen extends Screen {
         boolean hasBanner = hasBanner();
         drawBannerContent(g, bx, by, mouseX, mouseY, false);
 
+        // Outline the editable parts
         EditTarget hovered = hitTest(mouseX, mouseY);
 
         boolean pulsing = !Config.editorHintSeen();
@@ -1138,6 +1311,7 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Pulse
     private static final long PULSE_MS = 1700;
 
     private static int pulseColor(float phaseOffset) {
@@ -1147,6 +1321,7 @@ public class ColorPickerScreen extends Screen {
         return (a << 24) | 0x00FFFFFF;
     }
 
+    // Background
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (!embedded) {
@@ -1158,6 +1333,7 @@ public class ColorPickerScreen extends Screen {
         GlassSkin.panel(g, contentX, contrastY - CONTRAST_PAD, contentW, contrastH + CONTRAST_PAD * 2);
     }
 
+    // Drawing helpers
     private static void outline(GuiGraphics g, int x1, int y1, int x2, int y2) {
         outline(g, x1, y1, x2, y2, 0xFFFFFFFF);
     }
@@ -1165,8 +1341,8 @@ public class ColorPickerScreen extends Screen {
     private static void outline(GuiGraphics g, int x1, int y1, int x2, int y2, int color) {
         g.fill(x1, y1, x2, y1 + 1, color);
         g.fill(x1, y2 - 1, x2, y2, color);
-        g.fill(x1, y1, x1 + 1, y2, color);
-        g.fill(x2 - 1, y1, x2, y2, color);
+        g.fill(x1, y1 + 1, x1 + 1, y2 - 1, color);
+        g.fill(x2 - 1, y1 + 1, x2, y2 - 1, color);
     }
 
     private static void drawMarker(GuiGraphics g, int cx, int cy) {
@@ -1174,30 +1350,51 @@ public class ColorPickerScreen extends Screen {
         outline(g, cx - 4, cy - 4, cx + 4, cy + 4, 0xFFFFFFFF);
     }
 
+    // Closing
     @Override
     public void onClose() {
+        importedImages.discard();
         svSquareTexture.release();
         hueBarTexture.release();
         if (embedded) {
             onEmbeddedDone.run();
             return;
         }
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 
+    // Banner check and screenshots
     private boolean hasBanner() {
         return mode == Mode.COLOR || selectedTexture != null;
     }
 
-    private void captureScreenshot() {
-        BannerScreenshot.capture(BannerTextures.WIDTH, BannerTextures.HEIGHT, sectionName.getString(),
-                g -> drawBannerContent(g, 0, 0, -1, -1, true));
+    public void quickScreenshot(boolean textOnly) {
+        if (hasBanner()) {
+            captureScreenshot(textOnly);
+        }
     }
 
+    private void captureScreenshot(boolean textOnly) {
+        String label = sectionName.getString();
+        if (textOnly) {
+            int textX = 5;
+            int textY = 4;
+            int w = this.font.width(this.sectionName);
+            BannerScreenshot.captureText(BannerTextures.WIDTH, CrtSection.CONTENT_H, label,
+                    new BannerScreenshot.Crop(textX - 4, textY - 3, textX + w + 3, textY + 9 + 2),
+                    g -> drawBannerContent(g, 0, 0, -1, -1, true));
+        } else {
+            BannerScreenshot.capture(BannerTextures.WIDTH, CrtSection.CONTENT_H, label,
+                    g -> drawBannerContent(g, 0, 0, -1, -1, true));
+        }
+    }
+
+    // Banner content
     private void drawBannerContent(GuiGraphics g, int bx, int by, int mouseX, int mouseY, boolean staticFrame) {
-        int renderHeight = staticFrame ? BannerTextures.HEIGHT : CrtSection.CONTENT_H;
+        int renderHeight = CrtSection.CONTENT_H;
         if (mode == Mode.COLOR) {
-            ColorSpec bannerSpec = buildSpec(bannerHsva, bannerGradientEnabled, bannerHsva2, bannerDirection, bannerStyle);
+            ColorSpec bannerSpec = bannerLoaded.keep(
+                    buildSpec(bannerHsva, bannerGradientEnabled, bannerHsva2, bannerDirection, bannerStyle));
             BannerFill.draw(g, bx, by, bx + BannerTextures.WIDTH, by + renderHeight, bannerSpec);
         } else if (selectedTexture != null) {
             float v = 0.0F;
@@ -1218,6 +1415,7 @@ public class ColorPickerScreen extends Screen {
                     bx + BannerTextures.WIDTH / 2, by + (renderHeight - 8) / 2, 0xFF888888);
         }
 
+        // Section name overlay
         if (hasBanner()) {
             int textX = bx + 5;
             int textY = by + 4;
@@ -1226,7 +1424,7 @@ public class ColorPickerScreen extends Screen {
             int viewMaxX = textX + Math.round(available * scrollCutoff);
             int viewAvailable = viewMaxX - textX;
             boolean scrolling = !staticFrame && this.font.width(this.sectionName) > viewAvailable;
-            if (Config.tintedTextBox()) {
+            if (tintedBox) {
                 int w = scrolling ? viewAvailable : this.font.width(this.sectionName);
                 ResourceLocation boxTex = boxMode == Mode.IMAGE ? selectedBoxTexture : null;
                 BoxTextures.draw(g, boxTex, textX - 4, textY - 3, textX + w + 3, textY + 9 + 2, boxHsva.toArgb(),
@@ -1234,12 +1432,15 @@ public class ColorPickerScreen extends Screen {
             }
             boolean vanillaShadow = shadowEnabled && !shadowUnlinked;
             int manualShadowArgb = shadowEnabled && shadowUnlinked ? shadowHsva.toArgb() : 0;
-            ColorSpec textSpec = buildSpec(textHsva, textGradientEnabled, textHsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH);
+            ColorSpec textSpec = textLoaded.keep(buildSpec(textHsva, textGradientEnabled, textHsva2,
+                    ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
             ColorSpec secondarySpec = twoTone
-                    ? buildSpec(text2Hsva, text2GradientEnabled, text2Hsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH)
+                    ? secondaryLoaded.keep(buildSpec(text2Hsva, text2GradientEnabled, text2Hsva2,
+                            ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH))
                     : null;
             ColorSpec outlineSpec = outlineEnabled
-                    ? buildSpec(outlineHsva, outlineGradientEnabled, outlineHsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH)
+                    ? outlineLoaded.keep(buildSpec(outlineHsva, outlineGradientEnabled, outlineHsva2,
+                            ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH))
                     : null;
             TwoToneText.draw(g, this.font, this.sectionName, textX, textY, viewMaxX, textSpec,
                     secondarySpec, twoToneSplit, vanillaShadow, manualShadowArgb, outlineSpec);
@@ -1250,6 +1451,7 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Color holder
     private static final class Hsva {
         float h;
         float s;
@@ -1262,15 +1464,118 @@ public class ColorPickerScreen extends Screen {
 
         static Hsva fromArgb(int argb) {
             Hsva hsva = new Hsva();
-            float[] hsv = ColorUtil.rgbToHsv(argb);
-            hsva.h = hsv[0];
-            hsva.s = hsv[1];
-            hsva.v = hsv[2];
-            hsva.a = ((argb >>> 24) & 0xFF) / 255f;
+            hsva.set(argb);
             return hsva;
+        }
+
+        void set(int argb) {
+            float[] hsv = ColorUtil.rgbToHsv(argb);
+            h = hsv[0];
+            s = hsv[1];
+            v = hsv[2];
+            a = ((argb >>> 24) & 0xFF) / 255f;
         }
     }
 
+    // Style clipboard
+    private record StyleClip(
+            Mode mode, int banner, int banner2, boolean bannerGradient, ColorSpec.Direction bannerDirection,
+            ColorSpec.Style bannerStyle, String bannerRef, boolean bannerAnimated, int bannerFrameTicks,
+            Mode boxMode, int box, String boxRef, float boxDarken, float boxOpacity, boolean tintedBox,
+            int text, int text2, boolean textGradient,
+            boolean twoTone, int secondary, int secondary2, boolean secondaryGradient, float twoToneSplit,
+            boolean outlineEnabled, int outline, int outline2, boolean outlineGradient,
+            boolean shadowEnabled, boolean shadowUnlinked, int shadow) {}
+
+    private static StyleClip clipboard;
+
+    // Public style API
+    private void copyStyle() {
+        captureStyle();
+        Feedback.info(Component.translatable("creativeretabbed.banner.style.copied"));
+        rebuildWidgets();
+    }
+
+    private void captureStyle() {
+        clipboard = new StyleClip(
+                mode, bannerHsva.toArgb(), bannerHsva2.toArgb(), bannerGradientEnabled, bannerDirection,
+                bannerStyle, selectedRef, bannerAnimated, bannerFrameTicks,
+                boxMode, boxHsva.toArgb(), selectedBoxRef, boxDarken, boxOpacity, tintedBox,
+                textHsva.toArgb(), textHsva2.toArgb(), textGradientEnabled,
+                twoTone, text2Hsva.toArgb(), text2Hsva2.toArgb(), text2GradientEnabled, twoToneSplit,
+                outlineEnabled, outlineHsva.toArgb(), outlineHsva2.toArgb(), outlineGradientEnabled,
+                shadowEnabled, shadowUnlinked, shadowHsva.toArgb());
+    }
+
+    private void pasteStyle() {
+        StyleClip c = clipboard;
+        if (c == null) {
+            return;
+        }
+        applyClip(c);
+        editingStop2 = false;
+        Feedback.applied(Component.translatable("creativeretabbed.banner.style.pasted"));
+        rebuildWidgets();
+    }
+
+    private void applyClip(StyleClip c) {
+        // Restore banner fields
+        bannerHsva.set(c.banner());
+        bannerHsva2.set(c.banner2());
+        bannerGradientEnabled = c.bannerGradient();
+        bannerDirection = c.bannerDirection();
+        bannerStyle = c.bannerStyle();
+        ResourceLocation texture = c.bannerRef() != null && !pendingBannerDeletes.contains(c.bannerRef())
+                ? BannerTextures.resolve(c.bannerRef()) : null;
+        if (c.mode() == Mode.IMAGE && texture != null) {
+            mode = Mode.IMAGE;
+            selectedRef = c.bannerRef();
+            selectedTexture = texture;
+            bannerAnimated = c.bannerAnimated() && BannerAnimation.isAnimatable(texture);
+            bannerFrameTicks = c.bannerFrameTicks();
+        } else {
+            mode = Mode.COLOR;
+            selectedRef = null;
+            selectedTexture = null;
+            syncAnimationFields();
+        }
+
+        // Restore box fields
+        boxHsva.set(c.box());
+        ResourceLocation boxTexture = c.boxRef() != null && !pendingBoxDeletes.contains(c.boxRef())
+                ? BoxTextures.resolve(c.boxRef()) : null;
+        if (c.boxMode() == Mode.IMAGE && boxTexture != null) {
+            boxMode = Mode.IMAGE;
+            selectedBoxRef = c.boxRef();
+            selectedBoxTexture = boxTexture;
+        } else {
+            boxMode = Mode.COLOR;
+            selectedBoxRef = null;
+            selectedBoxTexture = null;
+        }
+        boxDarken = c.boxDarken();
+        boxOpacity = c.boxOpacity();
+        tintedBox = c.tintedBox();
+
+        // Restore text fields
+        textHsva.set(c.text());
+        textHsva2.set(c.text2());
+        textGradientEnabled = c.textGradient();
+        twoTone = c.twoTone();
+        text2Hsva.set(c.secondary());
+        text2Hsva2.set(c.secondary2());
+        text2GradientEnabled = c.secondaryGradient();
+        twoToneSplit = c.twoToneSplit();
+        outlineEnabled = c.outlineEnabled();
+        outlineHsva.set(c.outline());
+        outlineHsva2.set(c.outline2());
+        outlineGradientEnabled = c.outlineGradient();
+        shadowEnabled = c.shadowEnabled();
+        shadowUnlinked = c.shadowUnlinked();
+        shadowHsva.set(c.shadow());
+    }
+
+    // Slider widget
     private static class ChannelSlider extends AbstractSliderButton {
         private final Component label;
         private final DoubleConsumer onChange;
@@ -1301,11 +1606,13 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Cell color source
     @FunctionalInterface
     private interface CellColor {
         int argb(float fracX, float fracY);
     }
 
+    // Cached gradient texture
     private static final class GradientTexture {
         private final ResourceLocation id;
         private DynamicTexture texture;
@@ -1316,7 +1623,7 @@ public class ColorPickerScreen extends Screen {
             this.id = ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "gradient_cache/" + name);
         }
 
-        ResourceLocation ensure(int w, int h, float keyA, int cellSize, CellColor fn) {
+        ResourceLocation ensure(int w, int h, float keyA, int cellSize, CellColor colorAt) {
             boolean sizeMatches = texture != null
                     && texture.getPixels() != null
                     && texture.getPixels().getWidth() == w
@@ -1331,7 +1638,7 @@ public class ColorPickerScreen extends Screen {
                 for (int cx = 0; cx < w; cx += cellSize) {
                     int cw = Math.min(cellSize, w - cx);
                     float fracX = (cx + cw / 2f) / w;
-                    int abgr = FastColor.ABGR32.fromArgb32(0xFF000000 | fn.argb(fracX, fracY));
+                    int abgr = FastColor.ABGR32.fromArgb32(0xFF000000 | colorAt.argb(fracX, fracY));
                     for (int py = cy; py < cy + ch; py++) {
                         for (int px = cx; px < cx + cw; px++) {
                             image.setPixelRGBA(px, py, abgr);
@@ -1364,6 +1671,7 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Saturation and value square
     private static class SvSquare extends AbstractWidget {
         private final Hsva target;
         private final Runnable afterChange;
@@ -1413,6 +1721,7 @@ public class ColorPickerScreen extends Screen {
         protected void updateWidgetNarration(NarrationElementOutput output) {}
     }
 
+    // Hue bar
     private static class HueBar extends ChannelSlider {
         private final Hsva target;
         private final IntSupplier cellSize;
@@ -1439,18 +1748,22 @@ public class ColorPickerScreen extends Screen {
                     (fracX, fracY) -> ColorUtil.hsvToRgb(fracX, 1f, 1f));
             g.blit(tex, x0, y0, 0.0F, 0.0F, w, h, w, h);
 
-            int mx = x0 + Math.round(target.h * w);
+            int mx = x0 + 4 + Math.round(target.h * (w - 8));
             drawMarker(g, mx, y0 + h / 2);
         }
     }
 
+    // Banner gallery list
     private class GalleryList extends ContainerObjectSelectionList<GalleryList.Row> {
+        // State
         private final ListGlide glide = new ListGlide();
 
+        // Construction
         GalleryList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
         }
 
+        // Scrolling
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             glide.beginScroll(this);
@@ -1557,13 +1870,17 @@ public class ColorPickerScreen extends Screen {
         }
     }
 
+    // Box gallery list
     private class BoxGalleryList extends ContainerObjectSelectionList<BoxGalleryList.Row> {
+        // State
         private final ListGlide glide = new ListGlide();
 
+        // Construction
         BoxGalleryList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
         }
 
+        // Scrolling
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             glide.beginScroll(this);

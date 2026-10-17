@@ -12,10 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.PackDefaults;
-import com.sockywocky.creativeretabbed.client.simulated.NativeSections;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.Minecraft;
@@ -24,65 +21,39 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 
 public final class ShippedBanners {
+
+    // Constants
     private static final String MARKER = "banner";
     private static final String ROOT = "textures/gui";
     private static final int MIN_WIDTH = 160;
     private static final int MAX_WIDTH = 164;
     private static final int[] FALLBACK_FRAME_HEIGHTS = {18, 19, 17};
 
+    // State
     private static final Map<String, List<ResourceLocation>> BY_NAMESPACE = new LinkedHashMap<>();
-    private static final Set<String> SEEDED_REFS = new LinkedHashSet<>();
-    private static final Set<String> SCANNED = new LinkedHashSet<>();
 
     private static boolean swept = false;
 
+    // Construction
     private ShippedBanners() {}
 
+    // Cache reset
     public static void invalidate() {
         BY_NAMESPACE.clear();
-        SEEDED_REFS.clear();
-        SCANNED.clear();
         swept = false;
     }
 
-    public static boolean seedFor(ResourceLocation tabId) {
-        if (Config.isNativeSeeded(tabId) && !Config.nativeSeedOutdated()) {
-            return false;
-        }
+    // Lookups
+    public static String shippedLookRef(ResourceLocation tabId) {
         if (PackDefaults.bannerFor(tabId) != null || PackDefaults.nameFor(tabId) != null) {
-            return false;
-        }
-        if (SimulatedSupport.isLoaded() && NativeSections.seedLookOfOwningMod(tabId)) {
-            Config.markNativeSeeded(tabId);
-            return true;
+            return null;
         }
         ResourceLocation art = bestFor(tabId.getNamespace());
         if (art == null) {
-            if (SCANNED.add(tabId.getNamespace())) {
-                ReTabbed.LOGGER.debug("[CAO] {} ships no banner-shaped image under {}",
-                        tabId.getNamespace(), ROOT);
-            }
-            return false;
+            return null;
         }
         String ref = BannerTextures.shippedRef(art);
-        ResourceLocation texture = BannerTextures.resolve(ref);
-        if (texture == null) {
-            return false;
-        }
-        Config.setSectionBanner(tabId, ref);
-        Config.addExtraPoolEntry(tabId, ref);
-        if (BannerAnimation.isAnimatable(texture)) {
-            Config.setAnimatedBanner(texture, frameTicksOf(art));
-            Config.setBannerAlwaysAnimates(texture, true);
-            BannerAnimation.invalidate(texture);
-        }
-        Config.setSectionName(tabId, "");
-        Config.markNativeSeeded(tabId);
-        SEEDED_REFS.add(ref);
-        ReTabbed.LOGGER.info("[CAO] copied in the banner {} that {} ships for its own tab, and left the"
-                + " title blank because a mod that draws no title of its own has its name painted into the art",
-                art, tabId.getNamespace());
-        return true;
+        return BannerTextures.resolve(ref) != null ? ref : null;
     }
 
     public static List<String> galleryRefs() {
@@ -97,7 +68,6 @@ public final class ShippedBanners {
                 refs.add(ref);
             }
         }
-        refs.addAll(SEEDED_REFS);
         return List.copyOf(refs);
     }
 
@@ -111,6 +81,7 @@ public final class ShippedBanners {
         return BY_NAMESPACE.getOrDefault(namespace, List.of());
     }
 
+    // Resource sweep
     private static synchronized void sweep() {
         if (swept) {
             return;
@@ -128,10 +99,11 @@ public final class ShippedBanners {
         for (List<ResourceLocation> usable : BY_NAMESPACE.values()) {
             usable.sort(Comparator.comparingInt(ShippedBanners::nameRank).thenComparing(ResourceLocation::toString));
         }
-        ReTabbed.LOGGER.info("[CAO] {} mod(s) ship a banner-shaped image of their own: {}",
+        ReTabbed.LOGGER.debug("[CRT] {} mod(s) ship a banner-shaped image of their own: {}",
                 BY_NAMESPACE.size(), BY_NAMESPACE.keySet());
     }
 
+    // Shape checks
     private static int nameRank(ResourceLocation art) {
         String stem = art.getPath().substring(art.getPath().lastIndexOf('/') + 1).replace(".png", "")
                 .toLowerCase(Locale.ROOT);
@@ -172,7 +144,8 @@ public final class ShippedBanners {
         }
     }
 
-    private static int frameTicksOf(ResourceLocation art) {
+    // Animation timing
+    public static int frameTicksOf(ResourceLocation art) {
         Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(art);
         if (resource.isEmpty()) {
             return 1;
@@ -185,6 +158,7 @@ public final class ShippedBanners {
         }
     }
 
+    // PNG header reading
     private static int[] readSize(ResourceLocation art, Resource resource) {
         try (InputStream in = resource.open()) {
             byte[] header = in.readNBytes(24);
@@ -193,7 +167,7 @@ public final class ShippedBanners {
             }
             return new int[] {intAt(header, 16), intAt(header, 20)};
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] could not measure the image {}", art, e);
+            ReTabbed.LOGGER.warn("[CRT] could not measure the image {}", art, e);
             return null;
         }
     }
@@ -202,17 +176,4 @@ public final class ShippedBanners {
         return ((bytes[offset] & 0xFF) << 24) | ((bytes[offset + 1] & 0xFF) << 16)
                 | ((bytes[offset + 2] & 0xFF) << 8) | (bytes[offset + 3] & 0xFF);
     }
-
-    public static String shippedLookRef(ResourceLocation tabId) {
-        if (PackDefaults.bannerFor(tabId) != null || PackDefaults.nameFor(tabId) != null) {
-            return null;
-        }
-        ResourceLocation art = bestFor(tabId.getNamespace());
-        if (art == null) {
-            return null;
-        }
-        String ref = BannerTextures.shippedRef(art);
-        return BannerTextures.resolve(ref) != null ? ref : null;
-    }
 }
-

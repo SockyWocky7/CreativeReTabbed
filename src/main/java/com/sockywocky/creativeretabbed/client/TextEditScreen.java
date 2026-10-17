@@ -15,26 +15,29 @@ import org.lwjgl.glfw.GLFW;
 
 public class TextEditScreen extends Screen {
 
+    // Constants
     private static final int PLACEHOLDER_LIMIT = 4096;
     private static final int KEY_ROW_H = 12;
 
-    private final Screen returnTo;
+    // State
     private final List<String> keys;
 
     private int index;
     private MultiLineEditBox editor;
 
-    public TextEditScreen(Screen returnTo, List<String> keys, int index) {
+    // Construction
+    public TextEditScreen(List<String> keys, int index) {
         super(Component.translatable("creativeretabbed.textEditor.title"));
-        this.returnTo = returnTo;
         this.keys = keys;
         this.index = Math.max(0, Math.min(index, keys.size() - 1));
     }
 
+    // Lookup
     private String key() {
         return keys.get(index);
     }
 
+    // Widgets
     @Override
     protected void init() {
         int panelW = MenuLayout.panelWidth(this.width);
@@ -44,14 +47,12 @@ public class TextEditScreen extends Screen {
         int editorH = Math.max(3 * this.font.lineHeight + 8, buttonsY - MenuLayout.GAP * 2 - editorY);
 
         if (keys.size() > 1) {
-            addRenderableWidget(Button.builder(Component.literal("<"), b -> step(-1))
-                    .bounds(panelX - MenuLayout.ROW_H - MenuLayout.GAP, MenuLayout.ROW_1 - 4,
-                            MenuLayout.ROW_H, MenuLayout.ROW_H)
-                    .build());
-            addRenderableWidget(Button.builder(Component.literal(">"), b -> step(1))
-                    .bounds(panelX + panelW + MenuLayout.GAP, MenuLayout.ROW_1 - 4,
-                            MenuLayout.ROW_H, MenuLayout.ROW_H)
-                    .build());
+            Component previous = Component.translatable("spectatorMenu.previous_page");
+            addRenderableWidget(new ToolIconButton(panelX - MenuLayout.ROW_H - MenuLayout.GAP, MenuLayout.ROW_1 - 4,
+                    MenuLayout.ROW_H, ToolGlyph.LEFT, previous, b -> step(-1)).tooltip(previous));
+            Component next = Component.translatable("spectatorMenu.next_page");
+            addRenderableWidget(new ToolIconButton(panelX + panelW + MenuLayout.GAP, MenuLayout.ROW_1 - 4,
+                    MenuLayout.ROW_H, ToolGlyph.RIGHT, next, b -> step(1)).tooltip(next));
         }
 
         editor = new MultiLineEditBox(this.font, panelX, editorY, panelW, editorH,
@@ -63,50 +64,53 @@ public class TextEditScreen extends Screen {
         setInitialFocus(editor);
 
         int third = MenuLayout.split(panelW, 3);
-        addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.textEditor.save"),
-                        b -> save())
+        addRenderableWidget(GlassButton.of(Component.translatable("creativeretabbed.textEditor.save"),
+                        b -> save()).accent()
                 .bounds(panelX, buttonsY, third, MenuLayout.ROW_H).build());
-        Button revert = Button.builder(Component.translatable("creativeretabbed.textEditor.revert"),
+        Button revert = GlassButton.of(Component.translatable("creativeretabbed.textEditor.revert"),
                         b -> revert())
                 .bounds(MenuLayout.splitX(panelX, panelW, 3, 1), buttonsY, third, MenuLayout.ROW_H).build();
         revert.active = LangEditor.isEdited(key());
         addRenderableWidget(revert);
-        addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
+        addRenderableWidget(GlassButton.of(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(MenuLayout.splitX(panelX, panelW, 3, 2), buttonsY, third, MenuLayout.ROW_H).build());
     }
 
+    // Paging
     private void step(int delta) {
         index = Math.floorMod(index + delta, keys.size());
         rebuildWidgets();
     }
 
+    // Saving and reverting
     private void save() {
         try {
             LangEditor.Result result = LangEditor.set(key(), editor.getValue());
-            Notice.show(Component.translatable(result.target() == LangEditor.Target.SOURCE
+            Feedback.info(Component.translatable(result.target() == LangEditor.Target.SOURCE
                             ? "creativeretabbed.textEditor.savedToSource"
                             : "creativeretabbed.textEditor.savedToOverride",
-                    result.file().getFileName().toString()), Notice.GREEN);
+                    result.file().getFileName().toString()));
             onClose();
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] could not save text for {}", key(), e);
-            Notice.show(Component.translatable("creativeretabbed.textEditor.saveFailed",
-                    String.valueOf(e.getMessage())), Notice.RED);
+            ReTabbed.LOGGER.warn("[CRT] could not save text for {}", key(), e);
+            Feedback.error(Component.translatable("creativeretabbed.textEditor.saveFailed",
+                    String.valueOf(e.getMessage())));
         }
     }
 
     private void revert() {
         try {
             LangEditor.revert(key());
-            Notice.show(Component.translatable("creativeretabbed.textEditor.reverted"), Notice.GREEN);
+            Feedback.applied(Component.translatable("creativeretabbed.textEditor.reverted"));
             onClose();
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] could not revert text for {}", key(), e);
-            Notice.show(Component.translatable("creativeretabbed.textEditor.saveFailed",
-                    String.valueOf(e.getMessage())), Notice.RED);
+            ReTabbed.LOGGER.warn("[CRT] could not revert text for {}", key(), e);
+            Feedback.error(Component.translatable("creativeretabbed.textEditor.saveFailed",
+                    String.valueOf(e.getMessage())));
         }
     }
 
+    // Input
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_S && hasControlDown()) {
@@ -116,11 +120,19 @@ public class TextEditScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    // Closing
     @Override
     public void onClose() {
-        this.minecraft.setScreen(returnTo);
+        ScreenNav.back();
     }
 
+    @Override
+    public void removed() {
+        TextEditorOverlay.doneEditing();
+        super.removed();
+    }
+
+    // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
@@ -148,6 +160,7 @@ public class TextEditScreen extends Screen {
                 GlassSkin.mutedTextColor(), GlassSkin.shadow());
     }
 
+    // Helpers
     private String destination() {
         Path source = LangEditor.owned(key()) ? LangEditor.sourceFile() : null;
         if (source != null) {

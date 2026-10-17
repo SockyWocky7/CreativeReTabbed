@@ -24,8 +24,7 @@ final class SectionTooltip {
             WhiteTooltip.restore(was);
             return;
         }
-        TwoToneText.Look look = new TwoToneText.Look(Config.textColorFor(id), Config.textSecondaryColorFor(id),
-                Config.twoToneSplitFor(id), false, null, 1, 1, Config.textOutlineColorFor(id), false);
+        TwoToneText.Look look = SectionBanner.lookFor(id, Config.textColorFor(id));
         int pad = look.outline() != null ? 1 : 0;
         int shadowX = look.manualShadow() != null ? Math.max(0, look.shadowDx()) : look.vanillaShadow() ? 1 : 0;
         int shadowY = look.manualShadow() != null ? Math.max(0, look.shadowDy()) : 0;

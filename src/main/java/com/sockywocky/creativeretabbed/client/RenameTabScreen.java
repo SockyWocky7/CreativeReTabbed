@@ -4,8 +4,6 @@ import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
-import net.minecraft.client.gui.components.Button;
-
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -18,14 +16,12 @@ import org.lwjgl.glfw.GLFW;
 public class RenameTabScreen extends Screen {
 
     // State
-    private final Screen returnTo;
     private final ResourceLocation tabId;
     private EditBox nameBox;
 
     // Construction
-    public RenameTabScreen(Screen returnTo, ResourceLocation tabId) {
+    public RenameTabScreen(ResourceLocation tabId) {
         super(Component.translatable("creativeretabbed.colors.tabName.rename"));
-        this.returnTo = returnTo;
         this.tabId = tabId;
     }
 
@@ -46,16 +42,16 @@ public class RenameTabScreen extends Screen {
 
         int buttonY = MenuLayout.nextRow(y);
         int half = MenuLayout.split(panelW, 2);
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> commit())
+        addRenderableWidget(GlassButton.of(Component.translatable("gui.done"), b -> commit()).accent()
                 .bounds(panelX, buttonY, half, MenuLayout.ROW_H).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
+        addRenderableWidget(GlassButton.of(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(MenuLayout.splitX(panelX, panelW, 2, 1), buttonY, half, MenuLayout.ROW_H).build());
     }
 
     // Names
     private String realName() {
         CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(tabId);
-        return tab == null ? tabId.toString() : tab.getDisplayName().getString();
+        return tab == null ? tabId.toString() : ReTabbed.unrenamedTabName(tabId).getString();
     }
 
     private String currentName() {
@@ -93,7 +89,7 @@ public class RenameTabScreen extends Screen {
     // Navigation
     @Override
     public void onClose() {
-        this.minecraft.setScreen(returnTo);
+        ScreenNav.back();
     }
 
     // Rendering

@@ -5,7 +5,6 @@ import java.util.LinkedList;
 import java.util.function.Supplier;
 
 import net.minecraft.client.gui.screens.Screen;
-import com.sockywocky.creativeretabbed.Config;
 
 public final class ScreenNav {
 
@@ -18,12 +17,12 @@ public final class ScreenNav {
     // Navigation
     public static void push(Screen from, Supplier<Screen> to) {
         STACK.push(from);
-        ScreenSwoosh.drill(to, Config.SWOOSH_TAB_STUDIO);
+        ScreenSwoosh.drill(to);
     }
 
     public static void back() {
         Screen previous = STACK.poll();
-        ScreenSwoosh.surface(() -> previous, Config.SWOOSH_BACK);
+        ScreenSwoosh.surface(() -> previous);
         if (previous == null || !ours(previous)) {
             STACK.clear();
         }

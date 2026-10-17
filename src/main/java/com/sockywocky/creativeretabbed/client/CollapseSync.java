@@ -13,8 +13,10 @@ import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeInventoryScreenAccessor;
 
 public final class CollapseSync {
+    // Construction
     private CollapseSync() {}
 
+    // Ticking
     public static void tick() {
         if (!Config.showCollapseToggle()) {
             return;

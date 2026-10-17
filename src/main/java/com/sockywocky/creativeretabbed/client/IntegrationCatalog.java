@@ -7,6 +7,7 @@ import net.neoforged.fml.ModList;
 
 public final class IntegrationCatalog {
 
+    // Entry record
     public record Entry(String modId, String name, String descriptionKey, String modrinth, String curseforge,
             boolean required) {
 
@@ -19,6 +20,7 @@ public final class IntegrationCatalog {
         }
     }
 
+    // Entries
     private static final List<Entry> ENTRIES = List.of(
             new Entry("fancytabsections", "Fancy Tab Sections",
                     "creativeretabbed.integrations.fancytabsections",
@@ -32,21 +34,19 @@ public final class IntegrationCatalog {
                     "creativeretabbed.integrations.kubejs",
                     "https://modrinth.com/mod/kubejs",
                     "https://www.curseforge.com/minecraft/mc-mods/kubejs", false),
-            new Entry("item_obliterator", "Item Obliterator",
-                    "creativeretabbed.integrations.itemObliterator",
-                    "https://modrinth.com/mod/item-obliterator",
-                    "https://www.curseforge.com/minecraft/mc-mods/item-obliterator", false),
-            new Entry("condensed_creative", "Condensed Creative",
-                    "creativeretabbed.integrations.condensedCreative",
-                    "https://modrinth.com/mod/condensed-creative",
-                    "https://www.curseforge.com/minecraft/mc-mods/condensed-creative", false),
+            new Entry(MusicNotificationSupport.MOD_ID, "Music Notification",
+                    "creativeretabbed.integrations.musicNotification",
+                    "https://modrinth.com/mod/music-notification",
+                    "https://www.curseforge.com/minecraft/mc-mods/music-notification", false),
             new Entry("simulated", "Create Simulated",
                     "creativeretabbed.integrations.simulated",
                     "https://modrinth.com/mod/create-aeronautics",
                     "https://www.curseforge.com/minecraft/mc-mods/create-aeronautics", false));
 
+    // Construction
     private IntegrationCatalog() {}
 
+    // Queries
     public static List<Entry> entries() {
         return ENTRIES;
     }

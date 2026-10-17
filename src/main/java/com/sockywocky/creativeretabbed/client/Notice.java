@@ -3,26 +3,29 @@ package com.sockywocky.creativeretabbed.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 
 public final class Notice {
+    // Colors
     public static final int RED = 0xFF5555;
     public static final int GREEN = 0x55FF55;
 
+    // Timing constants
     private static final long VISIBLE_MS = 700;
     private static final long FADE_MS = 300;
     private static final long TOTAL_MS = VISIBLE_MS + FADE_MS;
     private static final long FLASH_MS = 220;
 
+    // State
     private static Component message;
     private static int rgb;
     private static long shownAtMillis;
     private static boolean drawnInline;
 
+    // Construction
     private Notice() {}
 
+    // Expiry check
     private static boolean expired() {
         if (message == null) {
             return true;
@@ -47,6 +50,7 @@ public final class Notice {
         return MenuSkin.mixColor(0xFFFFFF, rgb, (float) elapsed / FLASH_MS) & 0xFFFFFF;
     }
 
+    // Inline display
     public static Component inlineMessage() {
         return expired() ? null : message;
     }
@@ -60,24 +64,14 @@ public final class Notice {
         return true;
     }
 
+    // Showing messages
     public static void show(Component message, int rgb) {
-        post(message, rgb, true);
-    }
-
-    public static void showQuiet(Component message, int rgb) {
-        post(message, rgb, false);
-    }
-
-    private static void post(Component message, int rgb, boolean chime) {
         Notice.message = message;
         Notice.rgb = rgb;
         Notice.shownAtMillis = System.currentTimeMillis();
-        if (chime) {
-            Minecraft.getInstance().getSoundManager()
-                    .play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F));
-        }
     }
 
+    // Floating render
     public static void render(GuiGraphics g, Minecraft mc) {
         boolean handledInline = drawnInline;
         drawnInline = false;

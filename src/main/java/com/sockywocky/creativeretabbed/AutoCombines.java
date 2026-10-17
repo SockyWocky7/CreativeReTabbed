@@ -13,6 +13,7 @@ import java.util.Set;
 import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 import com.sockywocky.creativeretabbed.autocombine.AutoPlanBuilder;
 import com.sockywocky.creativeretabbed.autocombine.ProfileSet;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
@@ -75,6 +76,7 @@ public final class AutoCombines {
 
     // Planning pass
     static void beginPass() {
+        LegacyLane.forget();
         noteWorld();
         AutoPlan built;
         try {
@@ -102,6 +104,9 @@ public final class AutoCombines {
 
     // Publishing the plan
     static void publish(AutoPlan plan) {
+        if (!published && ConfigMigration.consumeFreshInstallNotice()) {
+            Config.setAutoNoticeShows(3);
+        }
         current = plan;
         published = true;
         logPlan(plan);
@@ -138,7 +143,7 @@ public final class AutoCombines {
             }
             ResourceLocation tab = ResourceLocation.tryParse(hub.tabId());
             if (tab == null || !BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(tab)
-                    || (Config.isForceExcluded(tab))) {
+                    || (!HubHosts.isMovedKey(tab) && Config.isForceExcluded(tab))) {
                 continue;
             }
             for (String member : plan.foldMembers(hub.tabId())) {
@@ -162,6 +167,9 @@ public final class AutoCombines {
             return false;
         }
         boolean organized = ReTabbed.organize(params);
+        if (organized) {
+            EmiPlusPlusCompat.refreshTabs();
+        }
         return organized;
     }
 
@@ -172,6 +180,28 @@ public final class AutoCombines {
 
     private static long fingerprintFor(AutoPlan plan) {
         return Config.autoFingerprint(plan.candidateNamespaces(), plan.hubCandidateTabs());
+    }
+
+    // Drift detection
+    public static List<String> legacyLaneDrift() {
+        List<String> drift = new ArrayList<>();
+        for (ResourceLocation id : BuiltInRegistries.CREATIVE_MODE_TAB.keySet()) {
+            if (!LegacyLane.owns(id)) {
+                continue;
+            }
+            SkipRule shownRule = AddonDetection.skipRule(id);
+            ResourceLocation shownParent = Config.parentFor(id);
+            SkipRule[] hiddenRule = new SkipRule[1];
+            ResourceLocation[] hiddenParent = new ResourceLocation[1];
+            hiddenDuring(() -> {
+                hiddenRule[0] = AddonDetection.skipRule(id);
+                hiddenParent[0] = Config.parentFor(id);
+            });
+            if (shownRule != hiddenRule[0] || !java.util.Objects.equals(shownParent, hiddenParent[0])) {
+                drift.add(id.toString());
+            }
+        }
+        return drift;
     }
 
     // Hub tabs
@@ -337,7 +367,7 @@ public final class AutoCombines {
                 ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
                 if (id != null) {
                     tabs.add(AutoPlanBuilder.TabInfo.of(id.toString(), tab.getType() == CreativeModeTab.Type.CATEGORY,
-                            tab.getDisplayName().getString()));
+                            SectionCatalog.labelFor(id, null).getString()));
                 }
             }
 
@@ -361,7 +391,7 @@ public final class AutoCombines {
                 }
             }
 
-            for (ResourceLocation id : Config.allRouteTargets()) {
+            for (ResourceLocation id : Config.allRouteTargetsRaw()) {
                 legacyParentSources.add(id.toString());
             }
             for (ResourceLocation id : Config.extraMainSections()) {
@@ -399,37 +429,34 @@ public final class AutoCombines {
 
         @Override
         public boolean legacyOwned(String tabId) {
-            return legacyOwnedMod(rl(tabId).getNamespace());
+            return LegacyLane.owns(rl(tabId));
         }
 
         @Override
         public boolean legacyOwnedMod(String modId) {
-            return AddonDetection.CREATE.equals(modId) || tabs.stream().filter(tab -> tab.namespace().equals(modId))
-                    .map(tab -> rl(tab.id())).anyMatch(id -> AddonDetection.dependsOn(id, "create")
-                            || AddonDetection.dependsOn(id, "simulated"));
+            return LegacyLane.ownsMod(modId);
         }
 
         @Override
         public boolean outsideLane(String tabId) {
             ResourceLocation id = rl(tabId);
-            return TabLayout.slotOf(id) >= 0 || KubeJsSupport.isPackTab(id) || selfBuilt.contains(tabId);
+            return TabLayout.slotOf(id) >= 0 || KubeJsSupport.isPackTab(id) || NativeRegistry.host(id) != null;
         }
 
         @Override
         public boolean askedForByName(String tabId) {
-            return Config.isAskedForByName(rl(tabId));
+            return Config.isAskedForByNameRaw(rl(tabId));
         }
 
         @Override
         public boolean foldsOnRequest(String tabId) {
             ResourceLocation id = rl(tabId);
-            return Config.isAskedForByName(id);
+            return !HubHosts.isMovedKey(id) && AddonDetection.foldsOnRequest(id);
         }
 
         @Override
         public boolean foreignFts(String tabId) {
-            return net.mcexpanded.fancytabsections.FancyTabSections.REGISTERED_TABS.containsKey(rl(tabId))
-                    && !ReTabbed.MANAGED_PARENTS.contains(rl(tabId));
+            return ReTabbed.isForeignFtsTab(rl(tabId));
         }
 
         @Override
@@ -460,12 +487,12 @@ public final class AutoCombines {
         @Override
         public boolean forceExcluded(String tabId) {
             ResourceLocation id = rl(tabId);
-            return Config.isForceExcluded(id);
+            return !HubHosts.isMovedKey(id) && Config.isForceExcluded(id);
         }
 
         @Override
         public boolean captureFailed(String tabId) {
-            return dead.contains(tabId);
+            return NativeRegistry.captureFailed(rl(tabId));
         }
 
         @Override

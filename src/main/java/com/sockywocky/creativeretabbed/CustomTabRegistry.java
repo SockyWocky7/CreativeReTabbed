@@ -17,11 +17,13 @@ import com.sockywocky.creativeretabbed.mixin.CreativeModeTabAccessor;
 
 public final class CustomTabRegistry {
 
+    // Registry
     private static final DeferredRegister<CreativeModeTab> TABS =
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ReTabbed.MODID);
 
     private static final List<DeferredHolder<CreativeModeTab, CreativeModeTab>> HOLDERS = new ArrayList<>();
 
+    // Setup
     private CustomTabRegistry() {}
 
     public static void register(IEventBus modEventBus) {
@@ -36,10 +38,11 @@ public final class CustomTabRegistry {
                     .build()));
         }
         TABS.register(modEventBus);
-        ReTabbed.LOGGER.info("[CAO] registered {} custom tab slots ({} in use)",
+        ReTabbed.LOGGER.debug("[CRT] registered {} custom tab slots ({} in use)",
                 count, TabLayoutStore.usedSlotCount());
     }
 
+    // Slot queries
     public static boolean isCustomTab(ResourceLocation id) {
         return TabLayout.slotOf(id) >= 0;
     }
@@ -48,6 +51,7 @@ public final class CustomTabRegistry {
         return slot >= 0 && slot < HOLDERS.size() ? HOLDERS.get(slot).get() : null;
     }
 
+    // Icon cache
     public static void invalidateIcon(ResourceLocation id) {
         CreativeModeTab tab = id == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
         if (tab != null) {
@@ -55,6 +59,7 @@ public final class CustomTabRegistry {
         }
     }
 
+    // Tab icon and contents
     private static ItemStack iconFor(int slot) {
         TabLayout tab = TabLayoutStore.bySlot(slot);
         return tab == null ? new ItemStack(Items.BARRIER) : tab.iconStack();

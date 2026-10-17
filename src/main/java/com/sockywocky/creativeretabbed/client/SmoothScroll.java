@@ -4,13 +4,16 @@ import com.sockywocky.creativeretabbed.Config;
 
 public final class SmoothScroll {
 
+    // Constants
     private static final double SMOOTHNESS = 0.5d;
     private static final double TICKS_PER_SECOND = 20d;
 
+    // State
     private double target;
     private double displayed;
     private long lastNanos = -1L;
 
+    // Position control
     public void jumpTo(double value) {
         target = value;
         displayed = value;
@@ -29,6 +32,7 @@ public final class SmoothScroll {
         return displayed;
     }
 
+    // Stepping
     public double advance() {
         long now = System.nanoTime();
         if (!Config.animOn(Config.ANIM_SMOOTH_SCROLL)) {

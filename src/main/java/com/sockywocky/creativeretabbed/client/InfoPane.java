@@ -1,10 +1,10 @@
 package com.sockywocky.creativeretabbed.client;
 
+import com.sockywocky.creativeretabbed.Links;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
-import com.sockywocky.creativeretabbed.Config;
+import java.util.OptionalInt;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
@@ -19,44 +19,58 @@ import net.minecraft.util.FormattedCharSequence;
 
 final class InfoPane {
 
+    // Page kinds
     enum Kind { CREDITS, BUGS, INTEGRATIONS }
 
-    private static final String DISCORD_URL = "https://discord.com/invite/WgYePqcRTk";
-    private static final String ISSUES_URL = "https://github.com/SockyWocky7/creativeretabbed/issues";
-    private static final String MCLOGS_URL = "https://mclo.gs";
+    // Links and constants
 
+    // Layout metrics
     private static final int PAD_X = 10;
     private static final int ROW_GAP = 5;
     private static final int GROUP_H = 22;
     private static final int LINE_H = 10;
     private static final int LINK_H = 18;
     private static final int NOTE_GAP = 4;
-    private static final int BANNER_W = BannerTextures.WIDTH * 6 / 5;
-    private static final int BANNER_H = (BannerTextures.HEIGHT * 6 + 2) / 5;
 
+    // Integration row metrics
     private static final int MOD_PAD = 7;
     private static final int MOD_ICON = 32;
     private static final int MOD_GAP = 9;
     private static final int MOD_LINK_H = 15;
     private static final int MOD_LINK_GAP = 5;
     private static final int PILL_PAD = 4;
+    private static final int TICKER_H = 13;
+    private static final int PAGES_H = 18;
+    private static final int LINK_COLOR = 0xFF5599FF;
+    private static final int LINK_HOVER = 0xFF99C4FF;
 
-    private enum RowKind { HEADER, NOTE, LINK, BANNER, MOD }
+    // Row model
+    private enum RowKind { HEADER, NOTE, INTRO, LINK, TICKER, PAGES, BANNER, BOX, MOD }
 
+    // State
     private final Screen owner;
     private final List<Row> rows = new ArrayList<>();
     private final Scrollbar bar = new Scrollbar();
+    private final ShoutoutTicker ticker = new ShoutoutTicker();
 
     private int x;
     private int top;
     private int width;
     private int bottom;
     private Component hoverTip;
+    private Kind kind;
+    private Font font;
+    private int creditsPage;
+    private boolean builtWithTicker;
+    private int previewPx = 1;
+    private int titleInset;
 
+    // Construction
     InfoPane(Screen owner) {
         this.owner = owner;
     }
 
+    // Bounds and page build
     void setBounds(int x, int top, int width, int height) {
         this.x = x;
         this.top = top;
@@ -66,6 +80,8 @@ final class InfoPane {
     }
 
     void build(Kind kind, Font font) {
+        this.kind = kind;
+        this.font = font;
         rows.clear();
         switch (kind) {
             case CREDITS -> buildCredits();
@@ -73,6 +89,10 @@ final class InfoPane {
             default -> buildBugReport();
         }
         layout(font);
+    }
+
+    void titleInset(int inset) {
+        this.titleInset = inset;
     }
 
     void resetScroll() {
@@ -83,45 +103,99 @@ final class InfoPane {
         return hoverTip;
     }
 
+    // Credits rows
     private void buildCredits() {
-        rows.add(Row.header(Component.translatable("creativeretabbed.colors.credits.title"), 0));
-        rows.add(Row.note(Component.translatable("creativeretabbed.colors.credits.description"),
-                GlassSkin.bodyTextColor()));
-        rows.add(Row.link(Component.translatable("creativeretabbed.colors.credits.discord"),
-                () -> openLink(DISCORD_URL)));
+        boolean textPage = creditsPage == 1;
+        rows.add(Row.header(Component.translatable(textPage
+                ? "creativeretabbed.colors.textBannerCredits.title"
+                : "creativeretabbed.colors.credits.title"), 0));
+        rows.add(Row.intro(Component.translatable(textPage
+                        ? "creativeretabbed.colors.textBannerCredits.description"
+                        : "creativeretabbed.colors.credits.description"),
+                Component.translatable("creativeretabbed.settings.credits.discordLink"),
+                () -> openLink(Links.DISCORD)));
+        RemoteShoutouts.reloadLocal();
+        builtWithTicker = !RemoteShoutouts.entries().isEmpty();
+        if (builtWithTicker) {
+            rows.add(Row.ticker());
+        }
+        rows.add(Row.pages());
 
-        List<CreditsCatalog.Entry> banners = CreditsCatalog.rows();
-        if (banners.isEmpty()) {
-            rows.add(Row.note(Component.translatable("creativeretabbed.colors.credits.empty"),
-                    GlassSkin.bodyTextColor()));
+        List<CreditsCatalog.Entry> entries = textPage ? CreditsCatalog.textBannerRows() : CreditsCatalog.rows();
+        if (entries.isEmpty()) {
+            rows.add(Row.note(Component.translatable(textPage
+                    ? "creativeretabbed.colors.textBannerCredits.empty"
+                    : "creativeretabbed.colors.credits.empty"), GlassSkin.bodyTextColor()));
         } else {
-            addCreditEntries(banners);
+            addCreditEntries(entries, textPage);
         }
 
-        List<CreditsCatalog.Entry> textBanners = CreditsCatalog.textBannerRows();
-        if (!textBanners.isEmpty()) {
-            rows.add(Row.header(Component.translatable("creativeretabbed.settings.credits.textBanners"), 0));
-            addCreditEntries(textBanners);
-        }
-
-        if (DevMode.isUnlocked()) {
+        if (DevMode.showsTools()) {
             rows.add(Row.header(Component.translatable("creativeretabbed.settings.credits.devTools"), 0));
+            boolean local = textPage ? RemoteBoxTextures.isLocalTesting() : RemoteBanners.isLocalTesting();
+            rows.add(Row.action(Component.translatable("creativeretabbed.settings.credits.localTesting",
+                    Component.translatable(local ? "options.on" : "options.off")),
+                    () -> setLocalTesting(textPage, !local)));
+            if (local) {
+                rows.add(Row.action(Component.translatable("creativeretabbed.settings.credits.reloadLocal"),
+                        () -> reloadLocal(textPage)));
+            }
             rows.add(Row.action(Component.translatable("creativeretabbed.settings.credits.openLegacy"),
-                    () -> ScreenSwoosh.drill(() -> new CreditsScreen(owner), Config.SWOOSH_CREDITS)));
+                    () -> ScreenNav.push(owner, () -> new CreditsScreen())));
         }
     }
 
-    private void addCreditEntries(List<CreditsCatalog.Entry> entries) {
+    // Dev tools
+    private void setLocalTesting(boolean textPage, boolean enabled) {
+        if (textPage) {
+            RemoteBoxTextures.setLocalTesting(enabled);
+            BoxTextures.invalidateRemoteCache();
+        } else {
+            RemoteBanners.setLocalTesting(enabled);
+            if (enabled) {
+                RemoteBannerPools.refreshLocal();
+            } else {
+                RemoteBannerPools.loadCacheFromDisk();
+            }
+            BannerTextures.invalidateRemoteCache();
+        }
+        build(Kind.CREDITS, font);
+    }
+
+    private void reloadLocal(boolean textPage) {
+        if (textPage) {
+            RemoteBoxTextures.refreshLocal();
+            BoxTextures.invalidateRemoteCache();
+        } else {
+            RemoteBanners.refreshLocal();
+            RemoteBannerPools.refreshLocal();
+            BannerTextures.invalidateRemoteCache();
+        }
+        build(Kind.CREDITS, font);
+    }
+
+    // Credits paging
+    private void showCreditsPage(int page) {
+        if (page == creditsPage) {
+            return;
+        }
+        creditsPage = page;
+        bar.reset();
+        build(Kind.CREDITS, font);
+    }
+
+    private void addCreditEntries(List<CreditsCatalog.Entry> entries, boolean boxes) {
         for (CreditsCatalog.Entry entry : entries) {
             if (entry.header()) {
                 rows.add(Row.header(Component.literal(entry.label()).withStyle(ChatFormatting.BOLD),
                         0xFF000000 | (entry.nameColor() & 0x00FFFFFF)));
             } else {
-                rows.add(Row.banner(entry));
+                rows.add(boxes ? Row.box(entry) : Row.banner(entry));
             }
         }
     }
 
+    // Bug report rows
     private void buildBugReport() {
         rows.add(Row.header(Component.translatable("creativeretabbed.bugreport.title"), 0));
         rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.heading")
@@ -132,11 +206,12 @@ final class InfoPane {
         rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.thanks"),
                 MenuSkin.accent(0xFF55FF55)));
         rows.add(Row.link(Component.translatable("creativeretabbed.bugreport.openMclogs"),
-                () -> openLink(MCLOGS_URL)));
+                () -> openLink(Links.MCLOGS)));
         rows.add(Row.link(Component.translatable("creativeretabbed.bugreport.openIssues"),
-                () -> openLink(ISSUES_URL)));
+                () -> openLink(Links.ISSUES)));
     }
 
+    // Integration rows
     private void buildIntegrations() {
         rows.add(Row.header(Component.translatable("creativeretabbed.integrations.title"), 0));
         rows.add(Row.note(Component.translatable("creativeretabbed.integrations.description"),
@@ -146,6 +221,7 @@ final class InfoPane {
         }
     }
 
+    // Opening links
     private void openLink(String url) {
         Minecraft.getInstance().setScreen(new ConfirmLinkScreen(confirmed -> {
             if (confirmed) {
@@ -155,15 +231,21 @@ final class InfoPane {
         }, url, true));
     }
 
+    // Row layout
     private void layout(Font font) {
         int rowWidth = rowWidth();
+        previewPx = CreditPreview.pixels(rowWidth);
         int y = 0;
         for (Row row : rows) {
             row.y = y;
             switch (row.kind) {
                 case HEADER -> row.height = GROUP_H;
                 case LINK -> row.height = LINK_H;
-                case BANNER -> row.height = BANNER_H + 8;
+                case TICKER -> row.height = TICKER_H;
+                case PAGES -> row.height = PAGES_H;
+                case BANNER -> row.height = CreditPreview.size(BannerTextures.HEIGHT, previewPx) + 8;
+                case BOX -> row.height = CreditPreview.size(BoxTextures.HEIGHT, previewPx) + 8;
+                case INTRO -> layoutIntro(font, row, rowWidth - PAD_X * 2);
                 case NOTE -> {
                     row.description = font.split(row.header, rowWidth - PAD_X * 2);
                     row.height = row.description.size() * LINE_H + NOTE_GAP;
@@ -180,12 +262,51 @@ final class InfoPane {
         bar.content(y);
     }
 
+    private void layoutIntro(Font font, Row row, int available) {
+        row.description = font.split(row.header, available);
+        int lines = row.description.size();
+        int linkWidth = font.width(row.link);
+        int space = font.width(" ");
+        if (lines == 0) {
+            row.linkLine = 0;
+            row.linkOffset = 0;
+            lines = 1;
+        } else {
+            int lastWidth = font.width(row.description.get(lines - 1));
+            if (lastWidth + space + linkWidth <= available) {
+                row.linkLine = lines - 1;
+                row.linkOffset = lastWidth + space;
+            } else {
+                row.linkLine = lines;
+                row.linkOffset = 0;
+                lines++;
+            }
+        }
+        row.height = lines * LINE_H + NOTE_GAP;
+    }
+
+    // Hit rectangles
+    private int[] introLink(Font font, Row row, int rowX, int y) {
+        return new int[] {rowX + PAD_X + row.linkOffset, y + row.linkLine * LINE_H - 1, font.width(row.link),
+                LINE_H};
+    }
+
+    private int[] pageButton(int rowX, int rowWidth, int y, int index) {
+        int each = (rowWidth - MenuLayout.GAP) / 2;
+        int left = index == 0 ? rowX : rowX + rowWidth - each;
+        return new int[] {left, y, each, PAGES_H};
+    }
+
+    // Rendering
     private int rowWidth() {
         return width - 16 - Scrollbar.WIDTH;
     }
 
     void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
         hoverTip = null;
+        if (kind == Kind.CREDITS && builtWithTicker == RemoteShoutouts.entries().isEmpty()) {
+            build(Kind.CREDITS, font);
+        }
         int offset = bar.offset();
         int rowX = x + 8;
         int rowWidth = rowWidth();
@@ -202,6 +323,16 @@ final class InfoPane {
             switch (row.kind) {
                 case HEADER -> renderHeader(g, font, row, rowX, y, rowWidth);
                 case NOTE -> renderNote(g, font, row, rowX, y);
+                case INTRO -> renderIntro(g, font, row, rowX, y, overPane, mouseX, mouseY);
+                case TICKER -> {
+                    Component tip = ticker.render(g, font, rowX, y, rowWidth, row.height, mouseX, mouseY,
+                            overPane);
+                    if (tip != null) {
+                        hoverTip = tip;
+                    }
+                }
+                case PAGES -> renderPages(g, font, rowX, y, rowWidth, overPane, mouseX, mouseY);
+                case BOX -> renderBox(g, row, rowX, y, rowWidth, mouseX, mouseY);
                 case LINK -> renderLink(g, font, row, rowX, y, rowWidth, hovered);
                 case BANNER -> renderBanner(g, row, rowX, y, rowWidth, mouseX, mouseY);
                 case MOD -> renderMod(g, font, row, rowX, y, rowWidth, mouseX, mouseY, overPane,
@@ -213,21 +344,18 @@ final class InfoPane {
         bar.render(g, mouseX, mouseY);
     }
 
+    // Row renderers
     private void renderHeader(GuiGraphics g, Font font, Row row, int rowX, int y, int rowWidth) {
-        if (GlassSkin.glass()) {
-            g.drawString(font, row.header, rowX + PAD_X, y + GROUP_H - 14,
-                    row.color == 0 ? GlassSkin.accent() : row.color, GlassSkin.shadow());
-            int ruleY = y + GROUP_H - 4;
-            g.fill(rowX + 2, ruleY, rowX + rowWidth - 2, ruleY + 1, MenuSkin.fade(GlassSkin.accent(), 0.45f));
-            return;
-        }
         int textWidth = font.width(row.header);
         int textX = rowX + rowWidth / 2 - textWidth / 2;
         int lineY = y + GROUP_H / 2;
-        int color = GlassSkin.borderColor();
-        if (textX - 6 > rowX + 2) {
-            g.fill(rowX + 2, lineY, textX - 6, lineY + 1, color);
-            g.fill(textX + textWidth + 6, lineY, rowX + rowWidth - 2, lineY + 1, color);
+        int color = row.color == 0 ? GlassSkin.borderColor() : MenuSkin.fade(row.color, 0.6f);
+        int inset = row == rows.get(0) ? Math.max(0, x + titleInset - rowX - 2) : 0;
+        int lineLeft = rowX + 2 + inset;
+        int lineRight = rowX + rowWidth - 2 - inset;
+        if (textX - 6 > lineLeft) {
+            g.fill(lineLeft, lineY, textX - 6, lineY + 1, color);
+            g.fill(textX + textWidth + 6, lineY, lineRight, lineY + 1, color);
         }
         g.drawString(font, row.header, textX, lineY - 4,
                 row.color == 0 ? GlassSkin.headingColor() : row.color, GlassSkin.shadow());
@@ -238,6 +366,34 @@ final class InfoPane {
         for (FormattedCharSequence line : row.description) {
             g.drawString(font, line, rowX + PAD_X, textY, row.color, GlassSkin.shadow());
             textY += LINE_H;
+        }
+    }
+
+    private void renderIntro(GuiGraphics g, Font font, Row row, int rowX, int y, boolean overPane, int mouseX,
+            int mouseY) {
+        renderNote(g, font, row, rowX, y);
+        int[] rect = introLink(font, row, rowX, y);
+        boolean hovered = overPane && inRect(mouseX, mouseY, rect);
+        int color = hovered ? LINK_HOVER : LINK_COLOR;
+        int textY = y + row.linkLine * LINE_H;
+        g.drawString(font, row.link, rect[0], textY, color, GlassSkin.shadow());
+        if (hovered) {
+            g.fill(rect[0], textY + 9, rect[0] + rect[2], textY + 10, color);
+        }
+    }
+
+    private void renderPages(GuiGraphics g, Font font, int rowX, int y, int rowWidth, boolean overPane,
+            int mouseX, int mouseY) {
+        Component[] labels = {
+                Component.translatable("creativeretabbed.settings.credits.banners"),
+                Component.translatable("creativeretabbed.settings.credits.textBanners")};
+        for (int i = 0; i < 2; i++) {
+            int[] rect = pageButton(rowX, rowWidth, y, i);
+            boolean hovered = overPane && inRect(mouseX, mouseY, rect);
+            GlassSkin.widgetBox(g, rect[0], rect[1], rect[2], rect[3], hovered);
+            Component label = i == creditsPage ? labels[i].copy().withStyle(ChatFormatting.UNDERLINE) : labels[i];
+            g.drawString(font, label, rect[0] + (rect[2] - font.width(label)) / 2, rect[1] + 5,
+                    GlassSkin.titleTextColor(), GlassSkin.shadow());
         }
     }
 
@@ -320,23 +476,46 @@ final class InfoPane {
 
     private void renderBanner(GuiGraphics g, Row row, int rowX, int y, int rowWidth, int mouseX, int mouseY) {
         CreditsCatalog.Entry entry = row.credit;
-        int bx = rowX + (rowWidth - BANNER_W) / 2;
+        int bannerW = CreditPreview.size(BannerTextures.WIDTH, previewPx);
+        int bannerH = CreditPreview.size(BannerTextures.HEIGHT, previewPx);
+        int bx = rowX + (rowWidth - bannerW) / 2;
         int by = y + 4;
-        g.fill(bx - 1, by - 1, bx + BANNER_W + 1, by + BANNER_H + 1, 0xFF000000);
         ResourceLocation texture = entry.texture();
         Optional<BannerAnimation.AnimInfo> anim = BannerAnimation.get(texture);
         int frameCount = anim.map(BannerAnimation.AnimInfo::frameCount).orElse(1);
-        boolean hovered = BannerAnimation.isHovering(bx, by, BANNER_W, BANNER_H, mouseX, mouseY)
+        boolean hovered = BannerAnimation.isHovering(bx, by, bannerW, bannerH, mouseX, mouseY)
                 && mouseY >= top && mouseY < bottom;
         int frame = anim.map(info -> BannerAnimation.currentFrame(texture, info, hovered)).orElse(0);
-        g.blit(texture, bx, by, BANNER_W, BANNER_H, 0.0F, frame * BannerTextures.HEIGHT,
-                BannerTextures.WIDTH, BannerTextures.HEIGHT,
-                BannerTextures.WIDTH, frameCount * BannerTextures.HEIGHT);
+        CreditPreview.draw(g, bx, by, BannerTextures.WIDTH, BannerTextures.HEIGHT, previewPx,
+                p -> p.blit(texture, 0, 0, BannerTextures.WIDTH, BannerTextures.HEIGHT, 0.0F,
+                        frame * BannerTextures.HEIGHT, BannerTextures.WIDTH, BannerTextures.HEIGHT,
+                        BannerTextures.WIDTH, frameCount * BannerTextures.HEIGHT));
         if (hovered && entry.filename() != null) {
             hoverTip = Component.literal(entry.filename());
         }
     }
 
+    private void renderBox(GuiGraphics g, Row row, int rowX, int y, int rowWidth, int mouseX, int mouseY) {
+        CreditsCatalog.Entry entry = row.credit;
+        int previewW = CreditPreview.size(BannerTextures.WIDTH, previewPx);
+        int previewH = CreditPreview.size(BoxTextures.HEIGHT, previewPx);
+        int bx = rowX + (rowWidth - previewW) / 2;
+        int by = y + 4;
+        OptionalInt nativeW = BoxTextures.nativeWidth(entry.texture());
+        CreditPreview.draw(g, bx, by, BannerTextures.WIDTH, BoxTextures.HEIGHT, previewPx, p -> {
+            if (nativeW.isPresent()) {
+                BoxTextures.blit3Slice(p, entry.texture(), 0, 0, BannerTextures.WIDTH, BoxTextures.HEIGHT,
+                        nativeW.getAsInt(), BoxTextures.HEIGHT);
+            }
+        });
+        boolean hovered = BannerAnimation.isHovering(bx, by, previewW, previewH, mouseX, mouseY)
+                && mouseY >= top && mouseY < bottom;
+        if (hovered && entry.filename() != null) {
+            hoverTip = Component.literal(entry.filename());
+        }
+    }
+
+    // Input
     boolean mouseClicked(double mouseX, double mouseY) {
         if (bar.mouseClicked(mouseX, mouseY)) {
             return true;
@@ -355,10 +534,28 @@ final class InfoPane {
             if (row.kind == RowKind.MOD) {
                 return clickMod(row, rowX, rowWidth, y, mouseX, mouseY);
             }
+            if (row.kind == RowKind.INTRO) {
+                if (font == null || !inRect(mouseX, mouseY, introLink(font, row, rowX, y))) {
+                    return false;
+                }
+                Feedback.click();
+                row.action.run();
+                return true;
+            }
+            if (row.kind == RowKind.PAGES) {
+                for (int i = 0; i < 2; i++) {
+                    if (i != creditsPage && inRect(mouseX, mouseY, pageButton(rowX, rowWidth, y, i))) {
+                        Feedback.click();
+                        showCreditsPage(i);
+                        return true;
+                    }
+                }
+                return false;
+            }
             if (row.kind != RowKind.LINK || mouseX < rowX || mouseX >= rowX + rowWidth) {
                 return false;
             }
-            Sfx.uiClick();
+            Feedback.click();
             row.action.run();
             return true;
         }
@@ -367,21 +564,25 @@ final class InfoPane {
 
     private boolean clickMod(Row row, int rowX, int rowWidth, int y, double mouseX, double mouseY) {
         if (inRect(mouseX, mouseY, modLink(rowX, rowWidth, y, row.height, false))) {
-            Sfx.uiClick();
+            Feedback.click();
             openLink(row.mod.modrinth());
             return true;
         }
         if (inRect(mouseX, mouseY, modLink(rowX, rowWidth, y, row.height, true))) {
-            Sfx.uiClick();
+            Feedback.click();
             openLink(row.mod.curseforge());
             return true;
         }
         return false;
     }
 
+    // Scrolling
     boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (!inside(mouseX, mouseY)) {
             return false;
+        }
+        if (kind == Kind.CREDITS && builtWithTicker && ticker.mouseScrolled(mouseX, mouseY, amount)) {
+            return true;
         }
         return bar.wheel(amount);
     }
@@ -394,18 +595,16 @@ final class InfoPane {
         bar.mouseReleased();
     }
 
+    // Helpers
     private boolean inside(double mouseX, double mouseY) {
         return mouseX >= x && mouseX < x + width && mouseY >= top && mouseY < bottom;
     }
 
     private static void linkArrow(GuiGraphics g, int x, int y, int color) {
-        for (int i = 0; i < 5; i++) {
-            g.fill(x + i, y + 5 - i, x + i + 1, y + 6 - i, color);
-        }
-        g.fill(x + 2, y + 1, x + 5, y + 2, color);
-        g.fill(x + 4, y + 1, x + 5, y + 4, color);
+        GlassSidebar.linkArrow(g, x, y, color);
     }
 
+    // Row data
     private static final class Row {
         final RowKind kind;
         final Component header;
@@ -413,6 +612,9 @@ final class InfoPane {
         final Runnable action;
         final boolean arrow;
         IntegrationCatalog.Entry mod;
+        Component link;
+        int linkLine;
+        int linkOffset;
         int color;
         List<FormattedCharSequence> description = List.of();
         int y;
@@ -442,6 +644,25 @@ final class InfoPane {
             Row row = new Row(RowKind.NOTE, text, null, null, false);
             row.color = color;
             return row;
+        }
+
+        static Row intro(Component text, Component link, Runnable action) {
+            Row row = new Row(RowKind.INTRO, text, null, action, false);
+            row.link = link;
+            row.color = GlassSkin.bodyTextColor();
+            return row;
+        }
+
+        static Row ticker() {
+            return new Row(RowKind.TICKER, null, null, null, false);
+        }
+
+        static Row pages() {
+            return new Row(RowKind.PAGES, null, null, null, false);
+        }
+
+        static Row box(CreditsCatalog.Entry entry) {
+            return new Row(RowKind.BOX, null, entry, null, false);
         }
 
         static Row link(Component label, Runnable action) {

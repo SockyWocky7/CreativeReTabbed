@@ -2,11 +2,8 @@
   "required": false,
   "minVersion": "0.8.5",
   "package": "com.sockywocky.creativeretabbed.mixin.simulated",
-  "plugin": "com.sockywocky.creativeretabbed.OptionalMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "SimResourceManagerAccessor",
-    "SimulatedCreativeTabRenderMixin",
     "CreativeScreenParkMixin"
   ],
   "injectors": {

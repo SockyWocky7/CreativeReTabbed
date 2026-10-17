@@ -5,20 +5,31 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
-import net.neoforged.neoforge.common.ModConfigSpec;
 
 import com.sockywocky.creativeretabbed.Config;
 
 public final class ScreenSwoosh {
 
+    // Directions
     public static final int FORWARD = 1;
     public static final int BACK = -1;
 
+    // Timing and travel
+    private static final int EXIT_MS = 147;
+    private static final int HOLD_MS = 0;
+    private static final int ENTER_MS = 170;
+    private static final float TRAVEL = 40f;
+    private static final boolean DEPTH_VERTICAL = true;
+    private static final int DEPTH_SIGN = 1;
+
+    // Own package and arming grace
     private static final String OWN_PACKAGE = "com.sockywocky.creativeretabbed.";
     private static final long ARM_GRACE_MS = 750;
 
+    // Phase
     private enum Phase { IDLE, EXIT, ENTER_ARMED, ENTER }
 
+    // State
     private static Phase phase = Phase.IDLE;
     private static long started;
     private static int direction = FORWARD;
@@ -26,44 +37,50 @@ public final class ScreenSwoosh {
     private static Supplier<Screen> pending;
     private static boolean swapScheduled;
     private static boolean fadeOnly;
+    private static int enterMs = ENTER_MS;
 
+    // Construction
     private ScreenSwoosh() {
+    }
+
+    // Queries
+    private static boolean enabled() {
+        return Config.animOn(Config.ANIM_MENU_SLIDE);
     }
 
     public static boolean busy() {
         return phase != Phase.IDLE;
     }
 
-    public static void push(Supplier<Screen> next, ModConfigSpec.BooleanValue route) {
-        start(next, FORWARD, false, route);
+    // Starting transitions
+    public static void push(Supplier<Screen> next) {
+        start(next, FORWARD, false);
     }
 
-    public static void pull(Supplier<Screen> next, ModConfigSpec.BooleanValue route) {
-        start(next, BACK, false, route);
+    public static void pull(Supplier<Screen> next) {
+        start(next, BACK, false);
     }
 
-    public static void drill(Supplier<Screen> next, ModConfigSpec.BooleanValue route) {
-        start(next, depthSign() * FORWARD, depthVertical(), route);
+    public static void drill(Supplier<Screen> next) {
+        start(next, DEPTH_SIGN * FORWARD, DEPTH_VERTICAL);
     }
 
-    public static void surface(Supplier<Screen> next, ModConfigSpec.BooleanValue route) {
-        start(next, depthSign() * BACK, depthVertical(), route);
+    public static void surface(Supplier<Screen> next) {
+        start(next, DEPTH_SIGN * BACK, DEPTH_VERTICAL);
     }
 
-    public static boolean depthVertical() {
-        return Config.swooshDepthDirection() != Config.SwooshDirection.SIDEWAYS;
+    // Reveal without a screen swap
+    public static void reveal() {
+        reveal(ENTER_MS);
     }
 
-    private static int depthSign() {
-        return Config.swooshDepthDirection() == Config.SwooshDirection.DOWN ? -1 : 1;
-    }
-
-    public static void reveal(ModConfigSpec.BooleanValue route) {
-        if (busy() || !Config.swooshOn(route)) {
+    public static void reveal(int fadeMs) {
+        if (busy() || !enabled()) {
             return;
         }
-        direction = depthSign() * FORWARD;
-        vertical = depthVertical();
+        enterMs = fadeMs;
+        direction = DEPTH_SIGN * FORWARD;
+        vertical = DEPTH_VERTICAL;
         fadeOnly = true;
         pending = null;
         swapScheduled = true;
@@ -71,27 +88,29 @@ public final class ScreenSwoosh {
         started = System.currentTimeMillis();
     }
 
-    private static void start(Supplier<Screen> next, int dir, boolean onYAxis,
-            ModConfigSpec.BooleanValue route) {
+    // Start helper
+    private static void start(Supplier<Screen> next, int dir, boolean onYAxis) {
         if (next == null) {
             return;
         }
         if (busy()) {
             return;
         }
-        if (route == null || !Config.swooshOn(route)) {
+        if (!enabled()) {
             Minecraft.getInstance().setScreen(next.get());
             return;
         }
         direction = dir;
         vertical = onYAxis;
         fadeOnly = false;
+        enterMs = ENTER_MS;
         pending = next;
         swapScheduled = false;
         phase = Phase.EXIT;
         started = System.currentTimeMillis();
     }
 
+    // Per-frame update
     public static void update() {
         if (phase == Phase.IDLE) {
             return;
@@ -99,11 +118,11 @@ public final class ScreenSwoosh {
         long now = System.currentTimeMillis();
         long elapsed = now - started;
         if (phase == Phase.EXIT) {
-            if (!swapScheduled && elapsed >= Config.swooshOutMs() + Config.swooshHoldMs()) {
+            if (!swapScheduled && elapsed >= EXIT_MS + HOLD_MS) {
                 swapScheduled = true;
                 Supplier<Screen> next = pending;
                 pending = null;
-                Minecraft.getInstance().execute(() -> {
+                Minecraft.getInstance().tell(() -> {
                     phase = Phase.ENTER_ARMED;
                     started = System.currentTimeMillis();
                     Minecraft.getInstance().setScreen(next.get());
@@ -116,11 +135,12 @@ public final class ScreenSwoosh {
             } else if (elapsed >= ARM_GRACE_MS) {
                 phase = Phase.IDLE;
             }
-        } else if (elapsed >= Config.swooshInMs()) {
+        } else if (elapsed >= enterMs) {
             phase = Phase.IDLE;
         }
     }
 
+    // Screen ownership
     public static boolean appliesTo(Screen screen) {
         return (phase == Phase.EXIT || phase == Phase.ENTER) && ours(screen);
     }
@@ -129,14 +149,21 @@ public final class ScreenSwoosh {
         return screen != null && screen.getClass().getName().startsWith(OWN_PACKAGE);
     }
 
+    // Render pass flags
     private static boolean backgroundPass;
+    private static boolean screenPass;
 
     public static void setBackgroundPass(boolean value) {
         backgroundPass = value;
     }
 
+    public static void setScreenPass(boolean value) {
+        screenPass = value;
+    }
+
+    // Fade and offsets
     public static float fadeMultiplier() {
-        if (phase == Phase.IDLE || backgroundPass || !Config.swooshFade()) {
+        if (phase == Phase.IDLE || backgroundPass || !screenPass) {
             return 1f;
         }
         if (phase == Phase.ENTER_ARMED) {
@@ -153,85 +180,45 @@ public final class ScreenSwoosh {
         return vertical ? travelOffset() : 0f;
     }
 
+    // Travel and opacity
     private static float travelOffset() {
         if (fadeOnly || (phase != Phase.EXIT && phase != Phase.ENTER)) {
             return 0f;
         }
-        float travel = Config.swooshTravel();
         long elapsed = System.currentTimeMillis() - started;
         if (phase == Phase.EXIT) {
-            float t = progress(elapsed, Config.swooshOutMs());
-            return -direction * travel * exitCurve(t);
+            float t = progress(elapsed, EXIT_MS);
+            return -direction * TRAVEL * exitCurve(t);
         }
-        float t = progress(elapsed, Config.swooshInMs());
-        return direction * travel * (1f - enterCurve(t));
+        float t = progress(elapsed, enterMs);
+        return direction * TRAVEL * (1f - enterCurve(t));
     }
 
     public static float opacity() {
         if (phase == Phase.ENTER_ARMED) {
             return 0f;
         }
-        if (phase == Phase.IDLE || !Config.swooshFade()) {
+        if (phase == Phase.IDLE) {
             return 1f;
         }
         long elapsed = System.currentTimeMillis() - started;
         if (phase == Phase.EXIT) {
-            return 1f - progress(elapsed, Config.swooshOutMs());
+            return 1f - progress(elapsed, EXIT_MS);
         }
-        return progress(elapsed, Math.max(1, Math.round(Config.swooshInMs() * 0.8f)));
+        return progress(elapsed, Math.max(1, Math.round(enterMs * 0.8f)));
     }
 
-    public static long previewCycleMs() {
-        return Config.swooshOutMs() + Config.swooshHoldMs() + Config.swooshInMs();
-    }
-
-    public static float previewOffsetX(long elapsed, float travel) {
-        int out = Config.swooshOutMs();
-        int hold = Config.swooshHoldMs();
-        if (elapsed < out) {
-            return -travel * exitCurve(progress(elapsed, out));
-        }
-        if (elapsed < out + hold) {
-            return -travel;
-        }
-        return travel * (1f - enterCurve(progress(elapsed - out - hold, Config.swooshInMs())));
-    }
-
-    public static float previewOpacity(long elapsed) {
-        if (!Config.swooshFade()) {
-            return 1f;
-        }
-        int out = Config.swooshOutMs();
-        int hold = Config.swooshHoldMs();
-        if (elapsed < out) {
-            return 1f - progress(elapsed, out);
-        }
-        if (elapsed < out + hold) {
-            return 0f;
-        }
-        return progress(elapsed - out - hold, Math.max(1, Math.round(Config.swooshInMs() * 0.8f)));
-    }
-
+    // Easing helpers
     private static float progress(long elapsed, long span) {
         return Mth.clamp(elapsed / (float) Math.max(1L, span), 0f, 1f);
     }
 
     private static float exitCurve(float t) {
-        return switch (Config.swooshExitCurve()) {
-            case ACCELERATE -> t * t * t;
-            case SMOOTH -> t * t * (3f - 2f * t);
-            case LINEAR -> t;
-            case WINDUP -> t * t * (2.70158f * t - 1.70158f);
-        };
+        return t * t * t;
     }
 
     private static float enterCurve(float t) {
         float inv = 1f - t;
-        return switch (Config.swooshEnterCurve()) {
-            case DECELERATE -> 1f - inv * inv * inv;
-            case OVERSHOOT -> 1f - 1.8f * inv * inv * inv + 0.8f * inv * inv;
-            case SPRING -> 1f - 2.70158f * inv * inv * inv + 1.70158f * inv * inv;
-            case LINEAR -> t;
-        };
+        return 1f - inv * inv * inv;
     }
 }

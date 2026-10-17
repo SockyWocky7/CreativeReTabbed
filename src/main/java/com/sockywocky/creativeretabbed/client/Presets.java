@@ -4,17 +4,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -22,21 +23,37 @@ import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
+import com.sockywocky.creativeretabbed.AbsorbedTabs;
+import com.sockywocky.creativeretabbed.AutoCombines;
+import com.sockywocky.creativeretabbed.FamilyProfiles;
+import com.sockywocky.creativeretabbed.HubHosts;
+import com.sockywocky.creativeretabbed.LegacyIds;
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 import com.sockywocky.creativeretabbed.Config;
+import com.sockywocky.creativeretabbed.CustomTabRegistry;
+import com.sockywocky.creativeretabbed.EmiPlusPlusCompat;
+import com.sockywocky.creativeretabbed.TabLayout;
+import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.SectionCatalog;
+import com.sockywocky.creativeretabbed.AtomicFiles;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
+import net.mcexpanded.fancytabsections.creativetab.BannerRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.neoforged.fml.loading.FMLPaths;
 
 public final class Presets {
+    // Constants
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PRESETS_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/presets");
 
+    // Construction
     private Presets() {}
 
+    // Preset data
     public record PresetData(String name, int bannerColor, String bannerGradient, List<String> sectionColors, List<String> banners,
             List<String> animatedBanners, boolean tintedBox, int boxColor, List<String> boxColors,
             List<String> boxTextures, int textColor, String textGradient, List<String> textColors, boolean twoTone,
@@ -48,10 +65,12 @@ public final class Presets {
             Double twoToneSplit, List<String> textSplits,
             List<String> sectionOrder, List<String> sectionNames,
             List<String> forceInclude, List<String> forceExclude, List<String> routes, List<String> extraMainSections,
-            List<String> highlightColors, boolean showAllBanners, List<String> extraBannerPool, boolean rainbow,
-            boolean images) {
+            List<String> highlightColors, boolean showAllBanners, List<String> extraBannerPool,
+            boolean images, boolean barebones, List<String> textOutlineShapes, List<String> textShadowOffsets,
+            List<String> hubMoves, StudioPreset studio) {
     }
 
+    // Null-safe helpers
     private static List<String> orEmpty(List<String> list) {
         return Objects.requireNonNullElse(list, List.of());
     }
@@ -60,13 +79,23 @@ public final class Presets {
         return Objects.requireNonNullElse(s, "");
     }
 
+    // Gallery entry
     public record PresetRef(String ref, String name) {
         public boolean builtin() {
             return ref.startsWith("res:");
         }
     }
 
-    public static PresetData captureCurrent(String name) {
+    // Capturing and applying
+    public static PresetData captureCurrent(String name) throws IOException {
+        List<String> bannerRefs = new ArrayList<>(Config.BANNERS.get());
+        bannerRefs.addAll(Config.EXTRA_BANNER_POOL.get());
+        StudioPreset studio = StudioPreset.capture(PresetImages.capture(BannerTextures.BANNERS_DIR, bannerRefs),
+                PresetImages.capture(BoxTextures.BOX_DIR, List.copyOf(Config.BOX_TEXTURES.get())));
+        return capture(name, studio);
+    }
+
+    private static PresetData capture(String name, StudioPreset studio) {
         return new PresetData(name,
                 Config.DEFAULT_BANNER_COLOR.get(), Config.DEFAULT_BANNER_GRADIENT.get(),
                 List.copyOf(Config.SECTION_COLORS.get()), List.copyOf(Config.BANNERS.get()),
@@ -85,19 +114,95 @@ public final class Presets {
                 List.copyOf(Config.FORCE_INCLUDE.get()), List.copyOf(Config.FORCE_EXCLUDE.get()),
                 List.copyOf(Config.ROUTES.get()), List.copyOf(Config.EXTRA_MAIN_SECTIONS.get()),
                 List.copyOf(Config.HIGHLIGHT_COLORS.get()), Config.showAllBanners(),
-                List.copyOf(Config.EXTRA_BANNER_POOL.get()), Config.rainbowMode(), false);
+                List.copyOf(Config.EXTRA_BANNER_POOL.get()), false, false,
+                List.copyOf(Config.TEXT_OUTLINE_SHAPES.get()), List.copyOf(Config.TEXT_SHADOW_OFFSETS.get()),
+                List.copyOf(Config.HUB_MOVES.get()), studio);
     }
 
-    public static void applyToConfig(PresetData data) {
+    public static boolean applyAndRecompose(PresetData data) throws IOException {
+        Set<ResourceLocation> changedTabs = apply(data);
+        try {
+            changedTabs.forEach(CustomTabRegistry::invalidateIcon);
+            BannerAnimation.invalidatePlayback();
+            if (data.studio() != null && data.studio().requiredSlots() > TabLayoutStore.registeredSlotCount()) {
+                return true;
+            }
+            if (Minecraft.getInstance().level == null
+                    || !ReTabbed.organize(ClientRegistries.displayParams())) {
+                applyLive();
+            }
+            recompose();
+        } catch (RuntimeException | LinkageError e) {
+            ReTabbed.LOGGER.warn("[CRT] preset saved but could not refresh the creative tabs", e);
+            return true;
+        }
+        return false;
+    }
+
+    static Set<ResourceLocation> apply(PresetData data) throws IOException {
+        if (data.studio() != null) {
+            return applyStudio(data);
+        }
+        Config.batch(() -> writeToConfig(data, Map.of(), Map.of()));
+        return Set.of();
+    }
+
+    private static Set<ResourceLocation> applyStudio(PresetData data) throws IOException {
+        StudioPreset studio = data.studio();
+        var banners = PresetImages.decode(BannerTextures.BANNERS_DIR, studio.bannerImages());
+        var boxes = PresetImages.decode(BoxTextures.BOX_DIR, studio.boxImages());
+        Map<String, String> renamedBanners = PresetImages.restore(BannerTextures.BANNERS_DIR, banners);
+        Map<String, String> renamedBoxes = PresetImages.restore(BoxTextures.BOX_DIR, boxes);
+        banners.keySet().forEach(name -> BannerTextures.invalidateUpload(renamedBanners.getOrDefault(name, name)));
+        boxes.keySet().forEach(name -> BoxTextures.invalidateUpload(renamedBoxes.getOrDefault(name, name)));
+        PresetData previous = capture("", StudioPreset.capture(Map.of(), Map.of()));
+        TabLayoutStore.replaceAll(studio.layouts());
+        try {
+            Config.batch(() -> writeToConfig(data, renamedBanners, renamedBoxes));
+        } catch (RuntimeException e) {
+            try {
+                TabLayoutStore.replaceAll(previous.studio().layouts());
+            } catch (IOException | RuntimeException rollback) {
+                e.addSuppressed(rollback);
+            }
+            try {
+                Config.batch(() -> writeToConfig(previous, Map.of(), Map.of()));
+            } catch (RuntimeException rollback) {
+                e.addSuppressed(rollback);
+            }
+            throw e;
+        }
+        Set<ResourceLocation> changedTabs = new HashSet<>();
+        previous.studio().layouts().forEach(layout -> changedTabs.add(layout.id()));
+        studio.layouts().forEach(layout -> changedTabs.add(layout.id()));
+        return changedTabs;
+    }
+
+    public static void recompose() {
+        BannerRenderer.CURRENT_TAB = null;
+        EmiPlusPlusCompat.refreshTabs();
+    }
+
+    // Config writing
+    private static void writeToConfig(PresetData data, Map<String, String> renamedBanners,
+            Map<String, String> renamedBoxes) {
+        if (data.barebones()) {
+            applyBarebones();
+            return;
+        }
         if (data.images()) {
             applyTopPoolImages();
             return;
         }
-        Config.applyAppearance(data.bannerColor(), orEmptyStr(data.bannerGradient()), data.sectionColors(), data.banners(),
-                data.animatedBanners(), data.tintedBox(), data.boxColor(), data.boxColors(), orEmpty(data.boxTextures()),
-                data.textColor(), orEmptyStr(data.textGradient()), data.textColors(), data.twoTone(), data.textSecondaryColor(),
-                orEmptyStr(data.textSecondaryGradient()), data.textSecondaryColors(),
-                orEmpty(data.highlightColors()), data.showAllBanners(), orEmpty(data.extraBannerPool()));
+        Config.applyAppearance(data.bannerColor(), orEmptyStr(data.bannerGradient()), orEmpty(data.sectionColors()),
+                PresetImages.remapRefs(orEmpty(data.banners()), renamedBanners),
+                PresetImages.remapAnimation(orEmpty(data.animatedBanners()), renamedBanners),
+                data.tintedBox(), data.boxColor(), orEmpty(data.boxColors()),
+                PresetImages.remapRefs(orEmpty(data.boxTextures()), renamedBoxes),
+                data.textColor(), orEmptyStr(data.textGradient()), orEmpty(data.textColors()), data.twoTone(),
+                data.textSecondaryColor(), orEmptyStr(data.textSecondaryGradient()), orEmpty(data.textSecondaryColors()),
+                orEmpty(data.highlightColors()), data.showAllBanners(),
+                PresetImages.remapRefs(orEmpty(data.extraBannerPool()), renamedBanners));
         Config.applyTextOutlineDefaults(
                 data.textOutlineColor() != null ? data.textOutlineColor() : Config.DEFAULT_TEXT_OUTLINE_COLOR.getDefault(),
                 orEmptyStr(data.textOutlineGradient()), orEmpty(data.textOutlineColors()));
@@ -110,41 +215,115 @@ public final class Presets {
                 orEmpty(data.scrollCutoffs()),
                 data.twoToneSplit() != null ? data.twoToneSplit() : Config.DEFAULT_TWO_TONE_SPLIT.getDefault(),
                 orEmpty(data.textSplits()));
-        if (!data.rainbow()) {
-            Config.applyOrganization(orEmpty(data.sectionOrder()), orEmpty(data.sectionNames()));
-            Config.applyAbsorption(orEmpty(data.forceInclude()), orEmpty(data.forceExclude()),
-                    orEmpty(data.routes()), orEmpty(data.extraMainSections()));
+        Config.applyTitleExtras(orEmpty(data.textOutlineShapes()), orEmpty(data.textShadowOffsets()));
+        Config.applyOrganization(orEmpty(data.sectionOrder()), orEmpty(data.sectionNames()));
+        Config.applyAbsorption(orEmpty(data.forceInclude()), orEmpty(data.forceExclude()),
+                orEmpty(data.routes()), orEmpty(data.extraMainSections()));
+        Config.applyHubMoves(orEmpty(data.hubMoves()));
+        if (data.studio() != null) {
+            data.studio().applySettings(renamedBanners);
         }
-        Config.setRainbowMode(data.rainbow());
     }
 
+    // Barebones preset
+    private static void applyBarebones() {
+        if (Minecraft.getInstance().level != null) {
+            AutoCombines.refresh(ClientRegistries.displayParams());
+        }
+        List<String> autoMods = new ArrayList<>();
+        AutoPlan plan = AutoCombines.current();
+        if (AutoCombines.isPublished()) {
+            for (AutoPlan.Hub hub : plan.hubs()) {
+                if (hub.kind() != AutoPlan.HubKind.SAME_MOD) {
+                    autoMods.add(hub.modId());
+                }
+            }
+        } else {
+            autoMods.addAll(FamilyProfiles.get().profiles().keySet());
+        }
+        Config.setSameModDetection(false);
+        Config.turnOffHubs(autoMods);
+        ResourceLocation header = null;
+        for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
+            ResourceLocation id = entry.id();
+            if (entry.group() == SectionCatalog.HostGroup.OTHER) {
+                continue;
+            }
+            if (entry.parent()) {
+                header = id;
+                for (ResourceLocation hubId : HubHosts.unwind(id)) {
+                    Config.removeExtraMainSection(hubId);
+                    Config.clearRoutesTo(hubId);
+                    if (Config.isBuiltinHub(hubId)) {
+                        Config.addForceExclude(hubId);
+                    }
+                    Config.removeForceInclude(hubId);
+                    AbsorbedTabs.IDS.remove(hubId);
+                }
+                continue;
+            }
+            if (NativeRegistry.isNativeSection(id)) {
+                Config.purgeSectionConfig(id);
+                continue;
+            }
+            if (!HubHosts.isGroupOwnId(header, id)) {
+                Config.addForceExclude(id);
+                Config.clearRoute(id);
+                Config.removeForceInclude(id);
+            }
+            AbsorbedTabs.IDS.remove(id);
+            LiveColors.remove(id);
+        }
+        Config.applyHubMoves(List.of());
+        for (TabLayout layout : TabLayoutStore.all()) {
+            if (!layout.isCustom() && layout.sectionCount() > 0) {
+                TabLayoutStore.delete(layout.id());
+            }
+        }
+    }
+
+    // Image preset
     private static final String FALLBACK_IMAGE_REF = "res:creativeretabbed:textures/banner/basic.png";
 
     private static void applyTopPoolImages() {
         Map<ResourceLocation, String> assignments = new HashMap<>();
         for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
-            if (entry.readOnly()) {
+            if (entry.group() == SectionCatalog.HostGroup.OTHER) {
                 continue;
             }
-            List<String> pool = BannerPools.poolFor(entry.id());
-            assignments.put(entry.id(), !pool.isEmpty() ? pool.get(0) : FALLBACK_IMAGE_REF);
+            assignments.put(entry.id(), imageRefFor(entry.id()));
         }
         Config.setSectionBanners(assignments);
     }
 
+    private static String imageRefFor(ResourceLocation id) {
+        String curated = SectionArt.curatedRef(id);
+        if (curated != null) {
+            return curated;
+        }
+        String ownArt = SectionArt.modSuppliedRef(id);
+        return ownArt != null ? ownArt : FALLBACK_IMAGE_REF;
+    }
+
+    // Live refresh
     public static void applyLive() {
         ReTabbed.reapplyAbsorption(ClientRegistries.displayParams());
+        for (ResourceLocation foreign : ReTabbed.restoreUnmanagedForeign()) {
+            ReTabbed.rebuildTab(ClientRegistries.displayParams(), foreign);
+        }
         List<SectionCatalog.Entry> entries = SectionCatalog.colorables();
         Map<ResourceLocation, String> namesById = new HashMap<>();
         for (SectionCatalog.Entry entry : entries) {
+            if (entry.parent()) {
+                continue;
+            }
             namesById.put(entry.id(), entry.name().getString());
-            if (entry.readOnly()) {
+            if (entry.group() == SectionCatalog.HostGroup.OTHER) {
                 continue;
             }
             LiveColors.applyTitle(entry.id(), entry.name());
 
-            String ref = Config.bannerRefFor(entry.id());
-            ResourceLocation texture = ref != null ? BannerTextures.resolve(ref) : null;
+            ResourceLocation texture = SectionArt.textureFor(entry.id());
             if (texture != null) {
                 LiveColors.applyTexture(entry.id(), texture);
             } else {
@@ -160,7 +339,7 @@ public final class Presets {
                 applyOrderedGroup(currentParent, group, namesById);
                 currentParent = entry.id();
                 group = new ArrayList<>();
-            } else if (!entry.readOnly() && !entry.tabOwned()) {
+            } else if (entry.group() != SectionCatalog.HostGroup.OTHER && !entry.tabOwned()) {
                 group.add(entry.id());
             }
         }
@@ -174,18 +353,13 @@ public final class Presets {
         if (parent == null || group.isEmpty()) {
             return;
         }
-        List<ResourceLocation> ordered = Config.applyOrder(group, id -> namesById.getOrDefault(id, id.toString()));
+        List<ResourceLocation> ordered = HubHosts.order(parent, group, id -> namesById.getOrDefault(id, id.toString()));
         LiveColors.applyOrder(parent, ordered);
     }
 
+    // Gallery listing
     private static int pinnedRank(String name) {
-        if ("Images".equalsIgnoreCase(name)) {
-            return 0;
-        }
-        if ("Rainbow".equalsIgnoreCase(name)) {
-            return 1;
-        }
-        return 2;
+        return "Images".equalsIgnoreCase(name) ? 0 : 1;
     }
 
     public static List<PresetRef> gallery() {
@@ -215,11 +389,12 @@ public final class Presets {
                     String ref = "file:" + p.getFileName();
                     PresetData data = load(ref);
                     if (data != null) {
-                        user.add(new PresetRef(ref, data.name()));
+                        user.add(new PresetRef(ref, data.name() != null ? data.name()
+                                : p.getFileName().toString().replaceFirst("\\.json$", "")));
                     }
                 });
             } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to list user presets", e);
+                ReTabbed.LOGGER.warn("[CRT] failed to list user presets", e);
             }
         }
         user.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
@@ -228,6 +403,40 @@ public final class Presets {
         out.addAll(bundled);
         out.addAll(user);
         return out;
+    }
+
+    // Loading
+    static PresetData parse(Reader reader) throws IOException {
+        StringBuilder text = new StringBuilder();
+        char[] buffer = new char[8192];
+        for (int read = reader.read(buffer); read >= 0; read = reader.read(buffer)) {
+            text.append(buffer, 0, read);
+        }
+        String json = text.toString();
+        PresetData data = decode(json);
+        if (data == null) {
+            return null;
+        }
+        if (data.studio() == null) {
+            String migrated = LegacyIds.remapText(json);
+            if (!migrated.equals(json)) {
+                data = decode(migrated);
+            }
+        } else if (data.barebones() || data.images()) {
+            throw new IOException("A Tab Studio preset cannot use a built-in preset mode");
+        }
+        PresetImages.validateRefs(orEmpty(data.banners()));
+        PresetImages.validateRefs(orEmpty(data.boxTextures()));
+        PresetImages.validateRefs(orEmpty(data.extraBannerPool()));
+        return data;
+    }
+
+    private static PresetData decode(String json) throws IOException {
+        try {
+            return GSON.fromJson(json, PresetData.class);
+        } catch (RuntimeException e) {
+            throw new IOException("Invalid preset data", e);
+        }
     }
 
     public static PresetData load(String ref) {
@@ -241,24 +450,25 @@ public final class Presets {
             }
             try (InputStream in = Minecraft.getInstance().getResourceManager().open(res);
                     Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
-                return GSON.fromJson(reader, PresetData.class);
-            } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to load bundled preset {}", ref, e);
+                return parse(reader);
+            } catch (IOException | RuntimeException e) {
+                ReTabbed.LOGGER.warn("[CRT] failed to load bundled preset {}", ref, e);
                 return null;
             }
         }
         if (ref.startsWith("file:")) {
             Path path = PRESETS_DIR.resolve(ref.substring(5));
             try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-                return GSON.fromJson(reader, PresetData.class);
-            } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to load user preset {}", ref, e);
+                return parse(reader);
+            } catch (IOException | RuntimeException e) {
+                ReTabbed.LOGGER.warn("[CRT] failed to load user preset {}", ref, e);
                 return null;
             }
         }
         return null;
     }
 
+    // Saving and deleting
     public static String save(PresetData data) throws IOException {
         Files.createDirectories(PRESETS_DIR);
         String fileName = dedupedName(sanitizeStem(data.name()));
@@ -292,14 +502,16 @@ public final class Presets {
                 data.twoToneSplit(), data.textSplits(),
                 data.sectionOrder(), data.sectionNames(),
                 data.forceInclude(), data.forceExclude(), data.routes(), data.extraMainSections(),
-                data.highlightColors(), data.showAllBanners(), data.extraBannerPool(), data.rainbow(), data.images());
+                data.highlightColors(), data.showAllBanners(), data.extraBannerPool(), data.images(),
+                data.barebones(), data.textOutlineShapes(), data.textShadowOffsets(), data.hubMoves(), data.studio());
         try {
             overwrite(ref, renamed);
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to rename preset {}", ref, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to rename preset {}", ref, e);
         }
     }
 
+    // Developer writes
     public static final class DevWriteException extends Exception {
         public DevWriteException(String message) {
             super(message);
@@ -337,16 +549,15 @@ public final class Presets {
         try {
             Files.deleteIfExists(PRESETS_DIR.resolve(ref.substring(5)));
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to delete preset {}", ref, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to delete preset {}", ref, e);
         }
     }
 
     private static void writeFile(Path path, PresetData data) throws IOException {
-        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
-            GSON.toJson(data, writer);
-        }
+        AtomicFiles.writeString(path, GSON.toJson(data));
     }
 
+    // File dialogs and external files
     public static Optional<Path> chooseImportFile() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             PointerBuffer filters = stack.mallocPointer(1);
@@ -359,7 +570,7 @@ public final class Presets {
             }
             return Optional.of(Path.of(result));
         } catch (Throwable t) {
-            ReTabbed.LOGGER.warn("[CAO] native file dialog unavailable", t);
+            ReTabbed.LOGGER.warn("[CRT] native file dialog unavailable", t);
             return Optional.empty();
         }
     }
@@ -377,7 +588,7 @@ public final class Presets {
             String path = result.toLowerCase(Locale.ROOT).endsWith(".json") ? result : result + ".json";
             return Optional.of(Path.of(path));
         } catch (Throwable t) {
-            ReTabbed.LOGGER.warn("[CAO] native file dialog unavailable", t);
+            ReTabbed.LOGGER.warn("[CRT] native file dialog unavailable", t);
             return Optional.empty();
         }
     }
@@ -388,12 +599,12 @@ public final class Presets {
 
     public static PresetData loadExternal(Path path) {
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            return GSON.fromJson(reader, PresetData.class);
+            return parse(reader);
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to load external preset {}", path, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to load external preset {}", path, e);
             return null;
         } catch (RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] malformed external preset {}", path, e);
+            ReTabbed.LOGGER.warn("[CRT] malformed external preset {}", path, e);
             return null;
         }
     }
@@ -402,6 +613,7 @@ public final class Presets {
         writeFile(destination, data);
     }
 
+    // File names
     private static String sanitizeStem(String rawName) {
         String stem = rawName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
         return stem.isEmpty() ? "preset" : stem;

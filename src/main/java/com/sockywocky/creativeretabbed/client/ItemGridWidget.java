@@ -1,6 +1,6 @@
 package com.sockywocky.creativeretabbed.client;
-import com.sockywocky.creativeretabbed.Config;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -19,18 +19,25 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
+import com.sockywocky.creativeretabbed.Config;
+
 public class ItemGridWidget extends AbstractWidget {
 
+    // Constants
     public static final int CELL = 18;
     private static final int INSET = 1;
     private static final int EDGE_FADE = 12;
     private static final long SLIDE_MS = 130;
     private static final long FADE_MS = 150;
-    private static final int HOVER = (0x55 << 24) | (GlassSkin.DEFAULT_ACCENT_LIT & 0x00FFFFFF);
-    private static final int BADGE = 0xFFFFD86B;
+    static final int HOVER = (0x55 << 24) | (GlassSkin.DEFAULT_ACCENT_LIT & 0x00FFFFFF);
     private static final float BADGE_Z = 300f;
+    private static final String HEADER_KEY = "\u0000header:";
 
+    // State
     private List<ItemLibrary.Entry> entries = List.of();
+    private final HoverFade hoverFade = new HoverFade();
+    private final List<Row> rows = new ArrayList<>();
+    private int builtCols = -1;
     private Consumer<ItemLibrary.Entry> onClick = e -> {};
     private ToIntFunction<ItemLibrary.Entry> placedCount = e -> 0;
     private int scrollRow;
@@ -41,6 +48,9 @@ public class ItemGridWidget extends AbstractWidget {
     private boolean justEnabled;
     private final Map<String, Cell> anims = new HashMap<>();
 
+    // Row and cell types
+    private record Row(Component header, int from, int to) {}
+
     private static final class Cell {
         float fromX;
         float fromY;
@@ -50,12 +60,15 @@ public class ItemGridWidget extends AbstractWidget {
         long appearStart;
     }
 
+    // Construction
     public ItemGridWidget(int x, int y, int width, int height) {
         super(x, y, width, height, Component.empty());
     }
 
+    // Setters
     public void setEntries(List<ItemLibrary.Entry> list) {
         this.entries = list == null ? List.of() : list;
+        this.builtCols = -1;
         this.scrollRow = 0;
         rowGlide.jumpTo(0);
         anims.clear();
@@ -69,6 +82,7 @@ public class ItemGridWidget extends AbstractWidget {
         this.placedCount = counter == null ? e -> 0 : counter;
     }
 
+    // Placed count badge
     private void drawPlacedBadge(GuiGraphics g, ItemLibrary.Entry entry, int x, int y) {
         int count = placedCount.applyAsInt(entry);
         if (count <= 0) {
@@ -79,10 +93,11 @@ public class ItemGridWidget extends AbstractWidget {
         g.pose().pushPose();
         g.pose().translate(0f, 0f, BADGE_Z);
         g.drawString(font, text, x + CELL - 1 - font.width(text), y + CELL - 9,
-                MenuSkin.accent(BADGE), true);
+                GlassSkin.accentBright(), true);
         g.pose().popPose();
     }
 
+    // Animation toggle
     public void setAnimate(boolean value) {
         if (value && !animate) {
             justEnabled = true;
@@ -93,6 +108,7 @@ public class ItemGridWidget extends AbstractWidget {
         animate = value;
     }
 
+    // Layout queries
     public int columns() {
         return Math.max(1, (this.width - 8) / CELL);
     }
@@ -106,36 +122,81 @@ public class ItemGridWidget extends AbstractWidget {
     }
 
     public int totalRows() {
-        return (entries.size() + columns() - 1) / columns();
+        return rows().size();
+    }
+
+    // Row building
+    private List<Row> rows() {
+        int cols = columns();
+        if (cols != builtCols) {
+            builtCols = cols;
+            rows.clear();
+            List<ItemLibrary.Group> groups = Config.libraryGroupByMod()
+                    ? ItemLibrary.grouped(entries) : List.of();
+            if (groups.size() > 1) {
+                int start = 0;
+                for (ItemLibrary.Group group : groups) {
+                    rows.add(new Row(Component.literal(group.displayName()), start, start));
+                    addItemRows(start, start + group.entries().size(), cols);
+                    start += group.entries().size();
+                }
+            } else {
+                addItemRows(0, entries.size(), cols);
+            }
+        }
+        return rows;
+    }
+
+    private void addItemRows(int from, int to, int cols) {
+        for (int i = from; i < to; i += cols) {
+            rows.add(new Row(null, i, Math.min(to, i + cols)));
+        }
     }
 
     private int maxScrollRow() {
         return Math.max(0, totalRows() - visibleRows());
     }
 
+    // Hit testing
     public ItemLibrary.Entry entryAt(double mouseX, double mouseY) {
         if (!isMouseOver(mouseX, mouseY)) {
             return null;
         }
         int col = (int) ((mouseX - this.getX() - INSET) / CELL);
-        int row = (int) Math.floor((mouseY - this.getY() + glideTopPx) / CELL);
-        if (col < 0 || col >= columns() || row < 0) {
+        float top = animate ? scrollRow * (float) CELL : glideTopPx;
+        int row = (int) Math.floor((mouseY - this.getY() + top) / CELL);
+        List<Row> layout = rows();
+        if (col < 0 || col >= columns() || row < 0 || row >= layout.size()) {
             return null;
         }
-        int index = row * columns() + col;
-        return index >= 0 && index < entries.size() ? entries.get(index) : null;
+        Row r = layout.get(row);
+        int index = r.from() + col;
+        return r.header() == null && index < r.to() ? entries.get(index) : null;
     }
 
+    public int[] firstItemCell() {
+        float top = animate ? scrollRow * (float) CELL : glideTopPx;
+        List<Row> layout = rows();
+        for (int i = 0; i < layout.size(); i++) {
+            Row r = layout.get(i);
+            if (r.header() == null && r.from() < r.to()) {
+                int y = Math.round(this.getY() + i * CELL - top);
+                if (y < this.getY() || y + CELL > this.getY() + this.height) {
+                    return null;
+                }
+                return new int[] {this.getX() + INSET, y};
+            }
+        }
+        return null;
+    }
+
+    // Rendering
     @Override
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        RenderProfiler.begin(RenderProfiler.LIB);
-        try {
-            renderGrid(g, mouseX, mouseY);
-        } finally {
-            RenderProfiler.end(RenderProfiler.LIB);
-        }
+        renderGrid(g, mouseX, mouseY);
     }
 
+    // Grid frame
     @SuppressWarnings("deprecation")
     private void renderGrid(GuiGraphics g, int mouseX, int mouseY) {
         this.scrollRow = Mth.clamp(this.scrollRow, 0, maxScrollRow());
@@ -146,6 +207,7 @@ public class ItemGridWidget extends AbstractWidget {
         IconAtlas.uploadPending(g);
         g.enableScissor(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height);
         if (animate) {
+            hoverFade.frame(null);
             g.drawManaged(() -> renderAnimated(g, cols, drawnRows()));
         } else {
             g.drawManaged(() -> renderStatic(g, cols, mouseX, mouseY));
@@ -158,19 +220,21 @@ public class ItemGridWidget extends AbstractWidget {
         });
     }
 
+    // Static rendering
     private void renderStatic(GuiGraphics g, int cols, int mouseX, int mouseY) {
+        List<Row> layout = rows();
         int firstRow = Math.max(0, (int) Math.floor(glideTopPx / CELL));
-        int lastRow = Math.min(totalRows() - 1, (int) Math.floor((glideTopPx + this.height) / CELL));
+        int lastRow = Math.min(layout.size() - 1, (int) Math.floor((glideTopPx + this.height) / CELL));
 
         SafeIcon.beginBatch();
         for (int row = firstRow; row <= lastRow; row++) {
-            for (int col = 0; col < cols; col++) {
-                int index = row * cols + col;
-                if (index >= entries.size()) {
-                    break;
-                }
-                int x = this.getX() + INSET + col * CELL;
-                int y = this.getY() + Math.round(row * CELL - glideTopPx);
+            Row r = layout.get(row);
+            if (r.header() != null) {
+                continue;
+            }
+            int y = this.getY() + Math.round(row * CELL - glideTopPx);
+            for (int index = r.from(); index < r.to(); index++) {
+                int x = this.getX() + INSET + (index - r.from()) * CELL;
                 TabEditorScreen.drawCell(g, x, y);
                 ItemStack stack = entries.get(index).stack();
                 if (!IconAtlas.queue(stack, x + 1, y + 1, Config.IconSurface.TAB_STUDIO)) {
@@ -182,83 +246,125 @@ public class ItemGridWidget extends AbstractWidget {
         IconAtlas.flushQuads(g);
 
         boolean inside = isMouseOver(mouseX, mouseY);
-        for (int row = firstRow; row <= lastRow; row++) {
-            for (int col = 0; col < cols; col++) {
-                int index = row * cols + col;
-                if (index >= entries.size()) {
-                    break;
-                }
-                int x = this.getX() + INSET + col * CELL;
-                int y = this.getY() + Math.round(row * CELL - glideTopPx);
-                if (inside && mouseX >= x && mouseX < x + CELL && mouseY >= y && mouseY < y + CELL) {
-                    fillOverIcon(g, x + 1, y + 1, x + CELL - 1, y + CELL - 1, MenuSkin.accent(HOVER));
-                }
-                drawPlacedBadge(g, entries.get(index), x, y);
+        ItemLibrary.Entry hovered = null;
+        for (int row = firstRow; inside && hovered == null && row <= lastRow; row++) {
+            Row r = layout.get(row);
+            int y = this.getY() + Math.round(row * CELL - glideTopPx);
+            if (r.header() != null || mouseY < y || mouseY >= y + CELL) {
+                continue;
+            }
+            int index = r.from() + Math.floorDiv(mouseX - this.getX() - INSET, CELL);
+            if (mouseX >= this.getX() + INSET && index < r.to()) {
+                hovered = entries.get(index);
             }
         }
+        hoverFade.frame(hovered);
+        int hover = MenuSkin.accent(HOVER);
+        for (int row = firstRow; row <= lastRow; row++) {
+            Row r = layout.get(row);
+            int y = this.getY() + Math.round(row * CELL - glideTopPx);
+            if (r.header() != null) {
+                drawHeader(g, r, y, cols);
+                continue;
+            }
+            for (int index = r.from(); index < r.to(); index++) {
+                int x = this.getX() + INSET + (index - r.from()) * CELL;
+                ItemLibrary.Entry entry = entries.get(index);
+                int wash = hoverFade.tint(hover, entry);
+                if (wash != 0) {
+                    fillOverIcon(g, x + 1, y + 1, x + CELL - 1, y + CELL - 1, wash);
+                }
+                drawPlacedBadge(g, entry, x, y);
+            }
+        }
+    }
+
+    // Drawing helpers
+    private void drawHeader(GuiGraphics g, Row r, int y, int cols) {
+        Font font = Minecraft.getInstance().font;
+        GlassSkin.header(g, font, r.header(), this.getX() + INSET, y + (CELL - 8) / 2, cols * CELL, 1f);
     }
 
     private static void fillOverIcon(GuiGraphics g, int x1, int y1, int x2, int y2, int color) {
         g.fill(RenderType.guiOverlay(), x1, y1, x2, y2, color);
     }
 
-    private void renderAnimated(GuiGraphics g, int cols, int rows) {
+    // Animated rendering
+    private void renderAnimated(GuiGraphics g, int cols, int drawn) {
         long now = System.currentTimeMillis();
-        int base = scrollRow * cols;
-        int visible = Math.min(entries.size(), base + rows * cols);
+        List<Row> layout = rows();
+        int last = Math.min(layout.size(), scrollRow + drawn);
         Set<String> live = new HashSet<>();
-        for (int index = base; index < visible; index++) {
-            ItemLibrary.Entry entry = entries.get(index);
-            String id = entry.id();
-            live.add(id);
-            int slot = index - base;
-            int tx = INSET + (slot % cols) * CELL;
-            int ty = (slot / cols) * CELL;
-
-            Cell cell = anims.get(id);
-            if (cell == null) {
-                cell = new Cell();
-                cell.fromX = tx;
-                cell.fromY = ty;
-                cell.toX = tx;
-                cell.toY = ty;
-                cell.moveStart = now - SLIDE_MS;
-                cell.appearStart = justEnabled ? now - FADE_MS : now;
-                anims.put(id, cell);
-            } else if (cell.toX != tx || cell.toY != ty) {
-                float moved = ease(cell.moveStart, now, SLIDE_MS);
-                cell.fromX = Mth.lerp(moved, cell.fromX, cell.toX);
-                cell.fromY = Mth.lerp(moved, cell.fromY, cell.toY);
-                cell.toX = tx;
-                cell.toY = ty;
-                cell.moveStart = now;
+        for (int row = scrollRow; row < last; row++) {
+            Row r = layout.get(row);
+            int ty = (row - scrollRow) * CELL;
+            if (r.header() != null) {
+                String key = HEADER_KEY + r.header().getString();
+                live.add(key);
+                Cell cell = slide(key, cols * CELL, ty, now);
+                float t = ease(cell.moveStart, now, SLIDE_MS);
+                int width = Math.round(Mth.lerp(t, cell.fromX, cell.toX));
+                int dy = this.getY() + Math.round(Mth.lerp(t, cell.fromY, cell.toY));
+                Font font = Minecraft.getInstance().font;
+                GlassSkin.header(g, font, r.header(), this.getX() + INSET, dy + (CELL - 8) / 2, width, 1f);
+                continue;
             }
+            for (int index = r.from(); index < r.to(); index++) {
+                ItemLibrary.Entry entry = entries.get(index);
+                String id = entry.id();
+                live.add(id);
+                int tx = INSET + (index - r.from()) * CELL;
 
-            float t = ease(cell.moveStart, now, SLIDE_MS);
-            int dx = this.getX() + Math.round(Mth.lerp(t, cell.fromX, cell.toX));
-            int dy = this.getY() + Math.round(Mth.lerp(t, cell.fromY, cell.toY));
+                Cell cell = slide(id, tx, ty, now);
 
-            TabEditorScreen.drawCell(g, dx, dy);
-            SafeIcon.render(g, entry.stack(), dx + 1, dy + 1);
-            drawPlacedBadge(g, entry, dx, dy);
-            float fade = Mth.clamp((now - cell.appearStart) / (float) FADE_MS, 0f, 1f);
-            if (fade < 1f) {
-                int a = Math.round((1f - fade) * 0xDD);
-                fillOverIcon(g, dx + 1, dy + 1, dx + CELL - 1, dy + CELL - 1, a << 24);
+                float t = ease(cell.moveStart, now, SLIDE_MS);
+                int dx = this.getX() + Math.round(Mth.lerp(t, cell.fromX, cell.toX));
+                int dy = this.getY() + Math.round(Mth.lerp(t, cell.fromY, cell.toY));
+
+                TabEditorScreen.drawCell(g, dx, dy);
+                SafeIcon.render(g, entry.stack(), dx + 1, dy + 1);
+                drawPlacedBadge(g, entry, dx, dy);
+                float fade = Mth.clamp((now - cell.appearStart) / (float) FADE_MS, 0f, 1f);
+                if (fade < 1f) {
+                    int a = Math.round((1f - fade) * 0xDD);
+                    fillOverIcon(g, dx + 1, dy + 1, dx + CELL - 1, dy + CELL - 1, a << 24);
+                }
             }
         }
+        // Drop animations for cells no longer shown
         anims.keySet().retainAll(live);
         justEnabled = false;
     }
 
+    // Slide tracking
+    private Cell slide(String key, int tx, int ty, long now) {
+        Cell cell = anims.get(key);
+        if (cell == null) {
+            cell = new Cell();
+            cell.fromX = tx;
+            cell.fromY = ty;
+            cell.toX = tx;
+            cell.toY = ty;
+            cell.moveStart = now - SLIDE_MS;
+            cell.appearStart = justEnabled ? now - FADE_MS : now;
+            anims.put(key, cell);
+        } else if (cell.toX != tx || cell.toY != ty) {
+            float moved = ease(cell.moveStart, now, SLIDE_MS);
+            cell.fromX = Mth.lerp(moved, cell.fromX, cell.toX);
+            cell.fromY = Mth.lerp(moved, cell.fromY, cell.toY);
+            cell.toX = tx;
+            cell.toY = ty;
+            cell.moveStart = now;
+        }
+        return cell;
+    }
+
+    // Edge fades and scrollbar
     private void renderEdgeFades(GuiGraphics g) {
         int x1 = this.getX();
         int x2 = this.getX() + this.width;
         int top = this.getY();
         int bottom = this.getY() + this.height;
-        if (MenuSkin.active()) {
-            return;
-        }
         if (scrollRow > 0) {
             g.fillGradient(RenderType.guiOverlay(), x1, top, x2, top + EDGE_FADE, 0x90000000, 0x00000000, 0);
         }
@@ -267,6 +373,7 @@ public class ItemGridWidget extends AbstractWidget {
         }
     }
 
+    // Scrollbar
     public boolean overScrollbar(double mouseX, double mouseY) {
         int max = maxScrollRow();
         if (max <= 0) {
@@ -285,11 +392,7 @@ public class ItemGridWidget extends AbstractWidget {
         int thumbH = Math.max(8, this.height * visibleRows() / Math.max(1, totalRows()));
         float usable = Math.max(1, this.height - thumbH);
         float frac = (float) (mouseY - this.getY() - thumbH / 2.0) / usable;
-        int before = scrollRow;
         scrollRow = Mth.clamp(Math.round(frac * max), 0, max);
-        if (before != scrollRow) {
-            Sfx.scroll();
-        }
         rowGlide.setTarget(scrollRow * (double) CELL);
     }
 
@@ -306,17 +409,20 @@ public class ItemGridWidget extends AbstractWidget {
                 overScrollbar(mouseX, mouseY));
     }
 
+    // Easing
     private static float ease(long start, long now, long dur) {
         float t = Mth.clamp((now - start) / (float) dur, 0f, 1f);
         float inv = 1f - t;
         return 1f - inv * inv * inv;
     }
 
+    // Tooltip
     public Component tooltipAt(double mouseX, double mouseY) {
         ItemLibrary.Entry entry = entryAt(mouseX, mouseY);
         return entry == null ? null : entry.stack().getHoverName();
     }
 
+    // Clicks and wheel
     @Override
     public void onClick(double mouseX, double mouseY) {
         ItemLibrary.Entry entry = entryAt(mouseX, mouseY);
@@ -330,13 +436,12 @@ public class ItemGridWidget extends AbstractWidget {
         if (!isMouseOver(mouseX, mouseY)) {
             return false;
         }
-        int before = scrollRow;
         int max = maxScrollRow();
         scrollRow = Mth.clamp(scrollRow - (int) Math.signum(scrollY), 0, max);
-        Sfx.scrolled(before, scrollRow, max > 0);
         return true;
     }
 
+    // Narration
     @Override
     protected void updateWidgetNarration(NarrationElementOutput output) {
     }

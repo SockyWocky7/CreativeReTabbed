@@ -2,8 +2,6 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.util.function.Consumer;
 
-import com.sockywocky.creativeretabbed.Config;
-
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -12,17 +10,18 @@ import net.minecraft.network.chat.Component;
 
 public class ItemPickerScreen extends Screen {
 
-    private final Screen returnTo;
+    // State
     private final Consumer<String> onPicked;
     private EditBox search;
     private ItemGridWidget grid;
 
-    public ItemPickerScreen(Screen returnTo, Consumer<String> onPicked) {
+    // Construction
+    public ItemPickerScreen(Consumer<String> onPicked) {
         super(Component.translatable("creativeretabbed.tabs.pickItem"));
-        this.returnTo = returnTo;
         this.onPicked = onPicked;
     }
 
+    // Layout
     @Override
     protected void init() {
         int w = MenuLayout.panelWidth(this.width);
@@ -30,7 +29,7 @@ public class ItemPickerScreen extends Screen {
 
         search = new EditBox(this.font, x, MenuLayout.ROW_1, w, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.tabs.searchItems"));
-        search.setHint(Component.translatable("creativeretabbed.tabs.searchItems"));
+        search.setHint(ItemLibrary.searchHint());
         search.setResponder(s -> grid.setEntries(ItemLibrary.search(s)));
         addRenderableWidget(search);
 
@@ -39,21 +38,22 @@ public class ItemPickerScreen extends Screen {
         grid = new ItemGridWidget(x, top, w, bottom - top);
         grid.setEntries(ItemLibrary.search(""));
         grid.setOnClick(entry -> {
-            Sfx.snap();
             onPicked.accept(entry.id());
             onClose();
         });
         addRenderableWidget(grid);
 
-        addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
+        addRenderableWidget(GlassButton.of(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(x, MenuLayout.doneY(this.height), w, MenuLayout.ROW_H).build());
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> returnTo, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 
+    // Rendering
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);

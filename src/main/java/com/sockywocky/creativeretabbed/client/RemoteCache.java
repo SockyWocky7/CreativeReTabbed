@@ -12,8 +12,10 @@ import net.minecraft.network.chat.Component;
 
 public final class RemoteCache {
 
+    // Construction
     private RemoteCache() {}
 
+    // Cache wiping
     public static int wipe(Path dir) {
         if (!Files.isDirectory(dir)) {
             return 0;
@@ -28,42 +30,47 @@ public final class RemoteCache {
                     Files.delete(file);
                     removed++;
                 } catch (IOException e) {
-                    ReTabbed.LOGGER.warn("[CAO] could not delete cached file {}", file, e);
+                    ReTabbed.LOGGER.warn("[CRT] could not delete cached file {}", file, e);
                 }
             }
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] could not list the cache at {}", dir, e);
+            ReTabbed.LOGGER.warn("[CRT] could not list the cache at {}", dir, e);
         }
         return removed;
     }
 
+    // Clear button handling
     public static void clearAllReporting() {
         if (RemoteBanners.isLocalTesting()) {
-            Notice.show(Component.translatable("creativeretabbed.colors.credits.clearCache.localTesting"), Notice.RED);
+            Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.localTesting"));
             return;
         }
         if (!ClearCacheCooldown.ready()) {
-            Notice.show(Component.translatable("creativeretabbed.colors.credits.clearCache.cooldown",
-                    ClearCacheCooldown.remainingLabel()), Notice.RED);
+            Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.cooldown",
+                    ClearCacheCooldown.remainingLabel()));
             return;
         }
         int removed = clearAll();
         ClearCacheCooldown.markUsed();
         if (!Config.fetchOnlineBanners()) {
-            Notice.show(Component.translatable("creativeretabbed.colors.credits.clearCache.offline", removed), Notice.RED);
+            Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.offline", removed));
             return;
         }
-        Notice.show(Component.translatable("creativeretabbed.colors.credits.clearCache.done", removed), Notice.GREEN);
+        Feedback.info(Component.translatable("creativeretabbed.colors.credits.clearCache.done", removed));
     }
 
+    // Clearing and resync
     public static int clearAll() {
-        int removed = RemoteBanners.clearCache() + RemoteBannerPools.clearCache() + RemoteBoxTextures.clearCache();
+        int removed = RemoteBanners.clearCache() + RemoteBannerPools.clearCache() + RemoteBoxTextures.clearCache()
+                + RemoteShoutouts.clearCache() + TitleThemes.clearCache();
         BannerTextures.invalidateRemoteCache();
         BoxTextures.invalidateRemoteCache();
-        ReTabbed.LOGGER.info("[CAO] cleared {} cached remote file(s); fetching them again", removed);
+        ReTabbed.LOGGER.info("[CRT] cleared {} cached remote file(s); fetching them again", removed);
         RemoteBanners.syncAsync();
         RemoteBannerPools.syncAsync();
         RemoteBoxTextures.syncAsync();
+        RemoteShoutouts.syncAsync();
+        TitleThemes.syncAsync();
         return removed;
     }
 }

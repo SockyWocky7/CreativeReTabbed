@@ -18,7 +18,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.Config;
-import com.sockywocky.creativeretabbed.CondensedCreativeSupport;
 import com.sockywocky.creativeretabbed.TabOrder;
 import com.sockywocky.creativeretabbed.client.CollapseSync;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
@@ -314,7 +313,6 @@ public abstract class CreativeModeInventoryScreenMixin {
     private void creativeretabbed$afterCreativeRender(GuiGraphics guiGraphics, int mouseX, int mouseY,
             float partialTick, CallbackInfo ci) {
         CollapseSync.tick();
-        CondensedCreativeSupport.consumeResync(this);
 
         ResourceLocation tabId = selectedTab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selectedTab);
         if (ReTabbed.reconcileOnTabView(tabId)) {

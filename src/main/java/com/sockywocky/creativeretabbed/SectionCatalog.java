@@ -10,8 +10,8 @@ import java.util.Set;
 
 import com.sockywocky.creativeretabbed.client.CrtSection;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeTabDisplayNameAccessor;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedHub;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
+import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 
 import net.mcexpanded.fancytabsections.FancyTabSections;
 import net.mcexpanded.fancytabsections.Section.Section;
@@ -26,32 +26,43 @@ import net.neoforged.neoforge.common.CreativeModeTabRegistry;
 public final class SectionCatalog {
     private SectionCatalog() {}
 
-    public record Entry(ResourceLocation id, Component name, boolean parent, boolean readOnly,
-            Integer nativeTextColor, Integer nativeSecondaryTextColor, boolean tabOwned) {
+    // Data types
+    public enum HostGroup { CREATE, OTHER }
+
+    public record Entry(ResourceLocation id, Component name, boolean parent, boolean tabOwned, HostGroup group) {
         public Entry(ResourceLocation id, Component name, boolean parent) {
-            this(id, name, parent, false, null, null, false);
+            this(id, name, parent, false, HostGroup.CREATE);
+        }
+
+        public Entry withName(Component newName) {
+            return new Entry(id, newName, parent, tabOwned, group);
         }
     }
 
+    // Known hubs
     public static Set<ResourceLocation> knownHubs() {
+        Set<ResourceLocation> raw = new HashSet<>();
+        raw.add(ReTabbed.CREATE_BASE);
+        raw.addAll(ReTabbed.MANAGED_PARENTS);
+        raw.addAll(Config.allRouteTargets());
+        raw.addAll(Config.extraMainSections());
+        raw.addAll(AddonGroups.hubs());
+        ResourceLocation simulatedHub = NativeRegistry.simulatedHubId();
+        if (simulatedHub != null) {
+            raw.add(simulatedHub);
+        }
         Set<ResourceLocation> hubs = new HashSet<>();
-        hubs.add(ReTabbed.CREATE_BASE);
-        hubs.addAll(ReTabbed.MANAGED_PARENTS);
-        hubs.addAll(Config.allRouteTargets());
-        hubs.addAll(Config.extraMainSections());
-        hubs.addAll(AddonGroups.hubs());
-        if (SimulatedSupport.isLoaded()) {
-            hubs.add(SimulatedSupport.MAIN_TAB);
+        for (ResourceLocation id : raw) {
+            hubs.add(HubHosts.resolve(id));
         }
         hubs.removeIf(Config::isForceExcluded);
-        hubs.removeIf(id -> !SimulatedSupport.isMainTab(id) && !BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id));
+        hubs.removeIf(AddonDetection::foldsOnRequest);
+        hubs.removeIf(NativeRegistry::captureFailed);
+        hubs.removeIf(id -> !BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id));
         return hubs;
     }
 
-    public static boolean isModDrawn(ResourceLocation id) {
-        return SimulatedSupport.isLoaded() && SimulatedHub.isAdopted(id);
-    }
-
+    // Building the catalog entries
     public static List<Entry> colorables() {
         Map<ResourceLocation, Component> names = new HashMap<>();
         Map<ResourceLocation, List<ResourceLocation>> addonsByParent = new LinkedHashMap<>();
@@ -64,10 +75,10 @@ public final class SectionCatalog {
             ResourceLocation id = e.getKey().location();
             String nameOverride = Config.sectionNameOverride(id);
             names.put(id, nameOverride != null && !nameOverride.isBlank()
-                    ? Component.literal(nameOverride) : e.getValue().getDisplayName());
+                    ? Component.literal(nameOverride) : ReTabbed.baseTitle(e.getValue(), id));
             if (AddonDetection.isOffered(id)) {
                 ResourceLocation parent = Config.parentFor(id);
-                if (parent != null) {
+                if (parent != null && !parent.equals(id)) {
                     addonsByParent.computeIfAbsent(parent, k -> new ArrayList<>()).add(id);
                 }
             }
@@ -75,36 +86,38 @@ public final class SectionCatalog {
 
         Set<ResourceLocation> managed = addonsByParent.keySet();
 
+        // Add Create-hosted sections
         List<Entry> out = new ArrayList<>();
         for (ResourceLocation parent : orderedParents(managed)) {
-            List<Row> rows = sectionOrder(parent, addonsByParent.getOrDefault(parent, List.of()), names);
-            boolean firstRow = true;
-            for (Row row : rows) {
-                out.add(new Entry(row.id(), row.name(), row.id().equals(parent), false, null, null, row.tabOwned()));
-                if (firstRow && SimulatedSupport.isLoaded() && SimulatedSupport.isMainTab(parent)) {
-                    out.addAll(hostDrawnRows());
+            out.add(new Entry(parent, tabName(parent), true, false, HostGroup.CREATE));
+            for (Row row : sectionOrder(parent, addonsByParent.getOrDefault(parent, List.of()), names)) {
+                out.add(new Entry(row.id(), row.name(), false, row.tabOwned(), HostGroup.CREATE));
+            }
+        }
+
+        // Add sections from other hosts
+        for (ResourceLocation host : ForeignSections.foreignHosts()) {
+            if (managed.contains(host)) {
+                continue;
+            }
+            out.add(new Entry(host, hubName(host), true, false, HostGroup.OTHER));
+            for (Section<?> section : ForeignSections.sectionsOf(host)) {
+                if (section.id() == null || section.id().equals(host)) {
+                    continue;
                 }
-                firstRow = false;
+                String override = Config.sectionNameOverride(section.id());
+                Component name = override != null && !override.isBlank() ? Component.literal(override)
+                        : labelFor(section.id(), CrtSection.titleOf(section));
+                out.add(new Entry(section.id(), name, false, false, HostGroup.OTHER));
             }
         }
         return out;
     }
 
-    private static List<Entry> hostDrawnRows() {
-        List<Entry> out = new ArrayList<>();
-        for (ResourceLocation id : SimulatedHub.adoptedInDrawOrder()) {
-            Component title = SimulatedHub.adoptedTitle(id);
-            out.add(new Entry(id, labelFor(id, title), false, false, null, null, false));
-        }
-        for (SimulatedHub.NativeSection section : SimulatedHub.nativeSections()) {
-            out.add(new Entry(section.id(), labelFor(section.id(), section.title()), false, true,
-                    section.textColor(), section.secondaryTextColor(), false));
-        }
-        return out;
-    }
-
+    // Row type
     private record Row(ResourceLocation id, Component name, boolean tabOwned) {}
 
+    // Ordering parents and sections
     private static List<ResourceLocation> orderedParents(Set<ResourceLocation> managed) {
         List<ResourceLocation> order = new ArrayList<>();
         for (CreativeModeTab tab : CreativeModeTabRegistry.getSortedCreativeModeTabs()) {
@@ -133,13 +146,27 @@ public final class SectionCatalog {
             }
             return rows;
         }
-        List<Row> rows = new ArrayList<>(predictedAddons.size() + 1);
-        rows.add(new Row(parent, hubName(parent), false));
-        for (ResourceLocation id : Config.applyOrder(predictedAddons,
+        List<ResourceLocation> ids = new ArrayList<>(predictedAddons);
+        if (hasOwnSection(parent)) {
+            ids.add(parent);
+        }
+        List<Row> rows = new ArrayList<>(ids.size());
+        for (ResourceLocation id : HubHosts.order(parent, ids,
                 id -> names.getOrDefault(id, Component.literal(id.toString())).getString())) {
-            rows.add(new Row(id, nameOf(id, null, names), false));
+            rows.add(new Row(id, id.equals(parent) ? hubName(parent) : nameOf(id, null, names), false));
         }
         return rows;
+    }
+
+    // Hub and tab names
+    private static boolean hasOwnSection(ResourceLocation parent) {
+        return BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(parent) && NativeRegistry.host(parent) == null
+                && TabLayout.slotOf(parent) < 0 && !ForeignSections.hasSnapshot(parent);
+    }
+
+    public static Component tabName(ResourceLocation parent) {
+        CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(parent);
+        return tab != null ? tab.getDisplayName() : hubName(parent);
     }
 
     private static Component hubName(ResourceLocation parent) {
@@ -170,8 +197,10 @@ public final class SectionCatalog {
         return Component.literal(id.toString());
     }
 
+    // Section name lookup
     private static Component nameOf(ResourceLocation id, Section<?> section, Map<ResourceLocation, Component> names) {
-        if (section != null && TabLayout.ownerOfSectionId(id) != null) {
+        if (section != null && (TabLayout.ownerOfSectionId(id) != null
+                || !BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id))) {
             return labelFor(id, CrtSection.titleOf(section));
         }
         Component registered = names.get(id);

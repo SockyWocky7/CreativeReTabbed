@@ -1,30 +1,49 @@
 package com.sockywocky.creativeretabbed;
 
-import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
-import java.util.Arrays;
-import com.sockywocky.creativeretabbed.client.GradientSpec;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-import com.sockywocky.creativeretabbed.client.BannerTextures;
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 import com.sockywocky.creativeretabbed.client.ColorSpec;
+import com.sockywocky.creativeretabbed.client.GradientSpec;
 import com.sockywocky.creativeretabbed.client.ColorUtil;
+import com.sockywocky.creativeretabbed.client.SectionArt;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
+import com.sockywocky.creativeretabbed.nativesections.NativeSeedCleanup;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class Config {
+    // Spec builder
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
+    public static final int GALLERY_COLUMNS_MAX = 2;
+    public static final int MENU_SATURATION_DEFAULT = 100;
+    public static final int MENU_SATURATION_MAX = 200;
+    public static final int AUTO_NOTICE_MAX = 3;
+    public static final int SHADOW_OFFSET_DEFAULT = 1;
+    public static final int SHADOW_OFFSET_MAX = 3;
+
+    // Built-in tab rules
     private static final Set<String> BUILTIN_INCLUDE = Set.of(
             "bits_n_bobs:bnb_based",
             "bits_n_bobs:bnb_palettes",
@@ -38,6 +57,7 @@ public class Config {
 
     private static final Set<String> BUILTIN_EXCLUDE = Set.of();
 
+    // Config group: absorption
     static {
         BUILDER.comment("Which addon tabs get absorbed into Create, and where.")
                 .push("absorption");
@@ -61,9 +81,17 @@ public class Config {
                     "pointing at them yet. Managed via shift+\"+\" in the creative menu.")
             .defineListAllowEmpty("extraMainSections", List.of(), () -> "somemod:main", Config::isValidTabId);
 
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> HUB_MOVES = BUILDER
+            .comment("Tabs whose group moved to another tab because a different section was put on top.",
+                    "Format: \"<oldTabId> > <newTabId>\".")
+            .defineListAllowEmpty("hubMoves", List.of(), () -> "create:base > somemod:main", Config::isValidRoute);
+
+    // Config group: auto combines
     static {
         BUILDER.pop();
-        BUILDER.push("autoCombines");
+        BUILDER.comment("Combining other mods' tabs: a mod's extra tabs fold into its main tab, and add-ons fold",
+                        "into the mod they extend. Create add-ons are handled by the absorption section above.")
+                .push("autoCombines");
     }
 
     public static final ModConfigSpec.BooleanValue SAME_MOD_DETECTION = BUILDER
@@ -74,18 +102,19 @@ public class Config {
             .comment("Turns off every combine in this section. Create add-ons still combine as in older versions.")
             .define("classicCreateOnlyCombines", false);
 
-    public static final ModConfigSpec.ConfigValue<List<? extends String>> HUBS_ON = BUILDER
-            .comment("Mod ids whose combine is turned on even though the pack turned it off.")
-            .defineListAllowEmpty("hubsOn", List.of(), () -> "farmersdelight", Config::isValidModId);
-
     public static final ModConfigSpec.ConfigValue<List<? extends String>> HUBS_OFF = BUILDER
             .comment("Mod ids whose combine is turned off, overriding the pack's default.")
             .defineListAllowEmpty("hubsOff", List.of(), () -> "farmersdelight", Config::isValidModId);
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> HUBS_ON = BUILDER
+            .comment("Mod ids whose combine is turned on even though the pack turned it off.")
+            .defineListAllowEmpty("hubsOn", List.of(), () -> "farmersdelight", Config::isValidModId);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> HUB_PICKS = BUILDER
             .comment("Which tab a mod's other tabs fold into. Format: \"<modId> > <tabId>\".")
             .defineListAllowEmpty("hubPicks", List.of(), () -> "somemod > somemod:main", Config::isValidRoute);
 
+    // Config group: appearance
     static {
         BUILDER.pop();
         BUILDER.comment("Default look of section banners, their contrast boxes, and their title text.",
@@ -93,30 +122,35 @@ public class Config {
                 .push("appearance");
     }
 
-    public static final ModConfigSpec.BooleanValue RAINBOW_MODE = BUILDER
-            .comment("Compute banner/text colours live as a red-to-violet gradient by tab position, instead",
-                    "of using the manual colour lists. Enabled by the Rainbow preset.")
-            .define("rainbowMode", false);
-
+    // Config group: banner defaults
     static {
-        BUILDER.comment("The coloured bar drawn at the top of each section.")
+        BUILDER.comment("The colored bar drawn at the top of each section.")
                 .push("banner");
     }
 
+    public static final String DEFAULT_GRAY_GRADIENT = "#FF484848|HORIZONTAL|DITHER_4X4|"
+            + "v2:s:L;a:0,0.5;b:1,0.5;p:BAYER_4;n:4;f:0;m:RGB;c:FF262626@0,FF484848@1";
+
     public static final ModConfigSpec.IntValue DEFAULT_BANNER_COLOR = BUILDER
-            .comment("Default section banner colour (ARGB int).")
+            .comment("Default section banner color (ARGB int).")
             .defineInRange("defaultBannerColor", 0xFF262626, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.ConfigValue<String> DEFAULT_BANNER_GRADIENT = BUILDER
             .comment("Optional gradient for the default banner, as \"<secondHex>|<DIRECTION>|<STYLE>\"",
                     "(DIRECTION: VERTICAL/HORIZONTAL/DIAGONAL_UP/DIAGONAL_DOWN, STYLE: SMOOTH/DITHER_2X2/",
-                    "DITHER_4X4/DITHER_TRICOLOR/DITHER_QUADCOLOR). Empty (default) means a flat colour.")
-            .define("defaultBannerGradient", "");
+                    "DITHER_4X4/DITHER_TRICOLOR/DITHER_QUADCOLOR), optionally followed by a \"v2:\" layer token.",
+                    "The default is a gray that lightens to the right in four dithered steps. Empty means a flat color.")
+            .define("defaultBannerGradient", DEFAULT_GRAY_GRADIENT);
 
     public static final ModConfigSpec.BooleanValue SHOW_ALL_BANNERS = BUILDER
             .comment("Ignore curated banner pools and always show the full gallery.")
             .define("showAllBanners", false);
 
+    public static final ModConfigSpec.IntValue BANNER_GALLERY_COLUMNS = BUILDER
+            .comment("How many banners sit side by side in the banner picker (1 or 2).")
+            .defineInRange("bannerGalleryColumns", GALLERY_COLUMNS_MAX, 1, GALLERY_COLUMNS_MAX);
+
+    // Config group: box defaults
     static {
         BUILDER.pop();
         BUILDER.comment("The contrast box drawn behind a section's title text.")
@@ -128,7 +162,7 @@ public class Config {
             .define("tintedTextBox", true);
 
     public static final ModConfigSpec.IntValue DEFAULT_BOX_COLOR = BUILDER
-            .comment("Default tinted-box colour (ARGB int).")
+            .comment("Default tinted-box color (ARGB int).")
             .defineInRange("defaultBoxColor", 0x64000000, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.DoubleValue DEFAULT_BOX_DARKEN = BUILDER
@@ -141,31 +175,32 @@ public class Config {
                     "1 = fully opaque). Only applies while a box texture is set.")
             .defineInRange("defaultBoxOpacity", 1.0, 0.0, 1.0);
 
+    // Config group: text defaults
     static {
         BUILDER.pop();
-        BUILDER.comment("Section title text: colour, shading, outline and shadow.")
+        BUILDER.comment("Section title text: color, shading, outline and shadow.")
                 .push("text");
     }
 
     public static final ModConfigSpec.IntValue DEFAULT_TEXT_COLOR = BUILDER
-            .comment("Default section title text colour (ARGB int).")
+            .comment("Default section title text color (ARGB int).")
             .defineInRange("defaultTextColor", 0xFFFFFFFF, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.ConfigValue<String> DEFAULT_TEXT_GRADIENT = BUILDER
-            .comment("Optional gradient for the default text colour, as \"<secondHex>|<DIRECTION>\".",
+            .comment("Optional gradient for the default text color, as \"<secondHex>|<DIRECTION>\".",
                     "Text gradients always render smooth.")
             .define("defaultTextGradient", "");
 
     public static final ModConfigSpec.BooleanValue TWO_TONE_TEXT = BUILDER
-            .comment("Shade title text two-tone: primary colour on top, secondary on bottom of each glyph.")
+            .comment("Shade title text two-tone: primary color on top, secondary on bottom of each glyph.")
             .define("twoToneText", true);
 
     public static final ModConfigSpec.IntValue DEFAULT_TEXT_SECONDARY_COLOR = BUILDER
-            .comment("Default secondary text colour (ARGB int).")
+            .comment("Default secondary text color (ARGB int).")
             .defineInRange("defaultTextSecondaryColor", 0xFFCCCCCC, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.ConfigValue<String> DEFAULT_TEXT_SECONDARY_GRADIENT = BUILDER
-            .comment("Optional gradient for the default secondary text colour, as \"<secondHex>|<DIRECTION>\".")
+            .comment("Optional gradient for the default secondary text color, as \"<secondHex>|<DIRECTION>\".")
             .define("defaultTextSecondaryGradient", "");
 
     public static final ModConfigSpec.DoubleValue DEFAULT_TWO_TONE_SPLIT = BUILDER
@@ -184,19 +219,20 @@ public class Config {
             .define("titleTextShadow", true);
 
     public static final ModConfigSpec.IntValue DEFAULT_TEXT_SHADOW_COLOR = BUILDER
-            .comment("Default custom drop-shadow colour (ARGB int), used once a section's shadow is",
-                    "unlinked from its text colour.")
+            .comment("Default custom drop-shadow color (ARGB int), used once a section's shadow is",
+                    "unlinked from its text color.")
             .defineInRange("defaultTextShadowColor", 0xFF000000, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.IntValue DEFAULT_TEXT_OUTLINE_COLOR = BUILDER
-            .comment("Default title text outline colour (ARGB int). Starting colour in the banner editor's",
+            .comment("Default title text outline color (ARGB int). Starting color in the banner editor's",
                     "Outline panel.")
             .defineInRange("defaultTextOutlineColor", 0xFF000000, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.ConfigValue<String> DEFAULT_TEXT_OUTLINE_GRADIENT = BUILDER
-            .comment("Optional gradient for the default outline colour, as \"<secondHex>|<DIRECTION>\".")
+            .comment("Optional gradient for the default outline color, as \"<secondHex>|<DIRECTION>\".")
             .define("defaultTextOutlineGradient", "");
 
+    // Config group: creative menu
     static {
         BUILDER.pop();
         BUILDER.pop();
@@ -204,19 +240,18 @@ public class Config {
                 .push("creative");
     }
 
-    public enum IndexPanelStyle { VANILLA, DARK, REFURBISHED, BACKPORT, UNIQUE_DARK, ADAPTIVE }
+    public enum IndexPanelStyle { INTEGRATED, CLASSIC }
 
     public static final ModConfigSpec.EnumValue<IndexPanelStyle> INDEX_PANEL_STYLE = BUILDER
-            .comment("Visual style of the section-index panel: VANILLA (light",
-                    "raised panel, default), DARK (flat dark panel), REFURBISHED (beveled side tabs),",
-                    "BACKPORT (compact textured panel), UNIQUE_DARK (flat near-black panel after the",
-                    "Unique Dark resource pack), ADAPTIVE (takes its colours from whatever creative-menu",
-                    "texture the loaded resource pack provides).")
-            .defineEnum("indexPanelStyle", IndexPanelStyle.VANILLA);
+            .comment("Where the creative menu lists a tab's sections: INTEGRATED (default) swaps the scrollbar",
+                    "for the section list, opened from a title bar button; CLASSIC opens the 1.5 sidebar on",
+                    "the left of the menu from a button in its top-left corner. Always matches",
+                    "classicSectionSidebar. Takes effect the next time the creative menu opens.")
+            .defineEnum("indexPanelStyle", IndexPanelStyle.INTEGRATED);
 
     public static final ModConfigSpec.BooleanValue GRID_BRIDGE = BUILDER
             .comment("Draw the one-pixel lines that bridge the gaps the item grid leaves along the top and",
-                    "bottom of a section banner. Their colours are taken from the creative menu's own",
+                    "bottom of a section banner. Their colors are taken from the creative menu's own",
                     "texture, so they follow a resource pack; turn this off to leave the grid untouched.")
             .define("gridBridge", true);
 
@@ -224,29 +259,18 @@ public class Config {
             .comment("Show Fancy Tab Sections' collapse/expand button on each banner. Off by default.")
             .define("showCollapseToggle", false);
 
-    public static final ModConfigSpec.BooleanValue ITEM_GROUP_MARKERS = BUILDER
-            .comment("Draw a small +/- marker on the slot of an item group, so a closed group reads as one",
-                    "you can open rather than an ordinary item.")
-            .define("itemGroupMarkers", true);
-
     public static final ModConfigSpec.BooleanValue STICKY_SECTION_BANNERS = BUILDER
             .comment("Keep each section's banner pinned to the top while scrolling its items, instead of scrolling away.")
             .define("stickySectionBanners", false);
-
-    public static final ModConfigSpec.BooleanValue RECIPE_VIEWER_SMOOTH_SCROLL = BUILDER
-            .comment("Scroll EMI's item lists by rows with a glide instead of flipping whole pages. Off gives EMI its",
-                    "own paging back. Follows the Smooth Scrolling animation toggle too.")
-            .define("recipeViewerSmoothScroll", true);
-
-    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_COLOR = BUILDER
-            .comment("Color of the highlight on a hovered slot in the creative menu and in JEI, EMI and REI, as",
-                    "ARGB. The alpha sets its strength. The default matches vanilla.")
-            .defineInRange("itemHighlightColor", 0x80FFFFFF, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
     public static final ModConfigSpec.BooleanValue CREATIVE_SEARCH_BUTTON = BUILDER
             .comment("Show a search button in the creative menu's title bar. It opens a search box over the title",
                     "bar buttons that filters the open tab and the section index.")
             .define("creativeSearchButton", true);
+
+    public static final ModConfigSpec.BooleanValue CREATIVE_EDIT_BUTTON = BUILDER
+            .comment("Show an edit button in the creative menu's title bar. It lets you edit the open tab or rearrange banners.")
+            .define("creativeEditButton", true);
 
     public static final ModConfigSpec.BooleanValue CREATIVE_SECTION_BUTTON = BUILDER
             .comment("Show the button in the creative menu's title bar that swaps the scrollbar for the section list.",
@@ -258,6 +282,8 @@ public class Config {
                     "style. Off keeps NeoForge's stock arrows above the menu. Takes effect the next time the creative",
                     "menu opens.")
             .define("fabricPageArrows", true);
+
+    public enum ToolsLook { NORMAL, ALTERNATE }
 
     public static final ModConfigSpec.EnumValue<ToolsLook> CREATIVE_TOOLS_LOOK = BUILDER
             .comment("Icon set of the creative menu's search, edit and section list buttons: NORMAL (default) or",
@@ -271,12 +297,23 @@ public class Config {
                     "Scrolling animation toggle too.")
             .define("smoothCreativeGrid", true);
 
+    public static final ModConfigSpec.BooleanValue RECIPE_VIEWER_SMOOTH_SCROLL = BUILDER
+            .comment("Scroll EMI's item lists by rows with a glide instead of flipping whole pages. Off gives EMI its",
+                    "own paging back. Follows the Smooth Scrolling animation toggle too.")
+            .define("recipeViewerSmoothScroll", true);
+
     public static final ModConfigSpec.BooleanValue CLASSIC_SECTION_SIDEBAR = BUILDER
             .comment("Use the 1.5 section sidebar on the left of the creative menu instead of the section rail,",
                     "which widens the scrollbar and swaps it for the section list on button press.",
                     "Always matches indexPanelStyle. Takes effect the next time the creative menu opens.")
             .define("classicSectionSidebar", false);
 
+    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_COLOR = BUILDER
+            .comment("Color of the highlight on a hovered slot in the creative menu and in JEI, EMI and REI, as",
+                    "ARGB. The alpha sets its strength. The default matches vanilla.")
+            .defineInRange("itemHighlightColor", 0x80FFFFFF, Integer.MIN_VALUE, Integer.MAX_VALUE);
+
+    // Config group: menus
     static {
         BUILDER.pop();
         BUILDER.comment("This mod's own screens: the section list, tab studio, arranger and editors.")
@@ -287,6 +324,39 @@ public class Config {
             .comment("Use the classic (pre-1.3) organizer menu: centered column, per-row Edit button, no search or sidebar.")
             .define("classicOrganizerLayout", false);
 
+    public static final ModConfigSpec.BooleanValue CLASSIC_COLOR_EDITOR = BUILDER
+            .comment("Use the classic banner color editor (two-stop gradients, cycle buttons) instead of the",
+                    "layered editor. Layered gradients saved by the new editor are kept but shown as their",
+                    "nearest classic equivalent while this is on.")
+            .define("classicColorEditor", false);
+
+    public static final ModConfigSpec.BooleanValue CLASSIC_TAB_EDITOR = BUILDER
+            .comment("Use the classic tab editor (header and footer rows) instead of the top bar or side bar",
+                    "layouts.")
+            .define("classicTabEditor", false);
+
+    public enum TabEditorLayout { TOP_BAR, SIDE_BAR }
+
+    public static final ModConfigSpec.EnumValue<TabEditorLayout> TAB_EDITOR_LAYOUT = BUILDER
+            .comment("How the tab editor arranges its tools: TOP_BAR (every tool in one toolbar above framed",
+                    "panes) or SIDE_BAR (a column of tools on the left edge). classicTabEditor overrides this.")
+            .defineEnum("tabEditorLayout", TabEditorLayout.TOP_BAR);
+
+    public static final ModConfigSpec.BooleanValue TAB_EDITOR_TIPS = BUILDER
+            .comment("Show the control tips in the top bar and side bar tab editor layouts. They play through",
+                    "once and then switch this off; the editor's ... menu turns them back on.")
+            .define("tabEditorTips", true);
+
+    public static final ModConfigSpec.BooleanValue LIBRARY_GROUP_BY_MOD = BUILDER
+            .comment("Group the item library in tab studio by mod, in creative menu order, with a divider",
+                    "per mod. Off lists every item alphabetically.")
+            .define("libraryGroupByMod", true);
+
+    public static final ModConfigSpec.BooleanValue MUSIC_BUTTON = BUILDER
+            .comment("Show the music disc button in All Settings and the tab editor when Music Notification",
+                    "is installed. It opens Music Notification's track list beside your work.")
+            .define("musicButton", true);
+
     public enum SidebarSide { LEFT, RIGHT }
 
     public static final ModConfigSpec.EnumValue<SidebarSide> COLORS_SIDEBAR_SIDE = BUILDER
@@ -295,86 +365,39 @@ public class Config {
                     "RIGHT. Ignored by the classic organizer layout, which has no sidebar.")
             .defineEnum("colorsSidebarSide", SidebarSide.LEFT);
 
-    public enum MenuStyle { DEFAULT, DEFAULT_MODERN, CREATE, ESSENTIAL }
-
-    public static final ModConfigSpec.EnumValue<MenuStyle> MENU_STYLE = BUILDER
-            .comment("Visual style of this mod's own config screens: DEFAULT (stock Minecraft widgets),",
-                    "DEFAULT_MODERN (the settings menu's flat cards and gold accent, everywhere),",
-                    "CREATE (flat dark panels with light outlines, after Create's config editor) or",
-                    "ESSENTIAL (flat grey cards with a blue accent). Layout is identical for all.")
-            .defineEnum("menuStyle", MenuStyle.DEFAULT);
-
-    public static final ModConfigSpec.BooleanValue MENU_STYLE_TRANSPARENT = BUILDER
-            .comment("Only used by the CREATE menu style. When true the panorama shows through a dark",
-                    "tint; when false the background is a flat opaque slate, which reads closer to",
-                    "Create's own config editor.")
-            .define("menuStyleTransparent", true);
-
     public static final ModConfigSpec.IntValue MENU_ACCENT_HUE = BUILDER
-            .comment("Hue in degrees for every accent -- button",
+            .comment("Hue in degrees for every accent: button",
                     "outlines, text, rules, scrollbars and highlights. 205 is Create's own blue;",
                     "raise it toward 280 for purple, drop it toward 120 for green. Use -1 for a",
-                    "neutral greyscale theme with no colour at all.")
+                    "neutral grayscale theme with no color at all.")
             .defineInRange("menuAccentHue", 205, -1, 360);
 
-    public static final ModConfigSpec.IntValue MENU_ACCENT_SATURATION_CREATE = BUILDER
-            .comment("Saturation of every accent in the CREATE menu style, as a percentage of the",
-                    "palette's own colours. 100 leaves them exactly as authored, 0 is greyscale and",
-                    "200 doubles the intensity.")
-            .defineInRange("menuAccentSaturationCreate", 100, 0, 200);
-
-    public static final ModConfigSpec.IntValue MENU_ACCENT_SATURATION_ESSENTIAL = BUILDER
-            .comment("Saturation of every accent in the ESSENTIAL menu style, as a percentage of the",
-                    "palette's own colours. Defaults higher than the Create style because Essential's",
-                    "palette is built around a much more vivid blue.")
-            .defineInRange("menuAccentSaturationEssential", 145, 0, 200);
-
     public static final ModConfigSpec.IntValue MENU_ACCENT_SATURATION_DEFAULT = BUILDER
-            .comment("Saturation of every accent in the DEFAULT menu style, as a percentage of the",
-                    "accent colour. 100 leaves it exactly as authored, 0 is greyscale and 200",
-                    "doubles the intensity.")
-            .defineInRange("menuAccentSaturationDefault", 100, 0, 200);
-
-    public static final ModConfigSpec.IntValue MENU_ACCENT_SATURATION_MODERN = BUILDER
-            .comment("Saturation of every accent in the DEFAULT_MODERN menu style, as a percentage of",
-                    "the palette's own colours. 100 leaves the gold exactly as authored.")
-            .defineInRange("menuAccentSaturationModern", 100, 0, 200);
-
-    public enum ArrangerStyle { OUTLINE, DARK, VANILLA }
-
-    public static final ModConfigSpec.EnumValue<ArrangerStyle> ARRANGER_STYLE = BUILDER
-            .comment("Visual style of the Tab Arranger screen: OUTLINE (black panels with white",
-                    "outlines, default), DARK (dark bevelled panels), VANILLA (the stock creative",
-                    "menu look).")
-            .defineEnum("arrangerStyle", ArrangerStyle.OUTLINE);
-
-    public enum ArrangerLayout { SCREEN, PAGES }
-
-    public static final ModConfigSpec.EnumValue<ArrangerLayout> ARRANGER_LAYOUT = BUILDER
-            .comment("Tab Arranger layout: SCREEN (a replica of the creative menu, one page at a",
-                    "time, default) or PAGES (a scrolling grid of page cards, more pages at once).")
-            .defineEnum("arrangerLayout", ArrangerLayout.SCREEN);
+            .comment("Saturation of every accent, as a percentage of the accent color. 100 leaves it",
+                    "exactly as authored, 0 is grayscale and 200 doubles the intensity.")
+            .defineInRange("menuAccentSaturationDefault", MENU_SATURATION_DEFAULT, 0, MENU_SATURATION_MAX);
 
     public static final ModConfigSpec.BooleanValue BANNER_EDITOR_PREVIEW_TOP = BUILDER
             .comment("Where the banner preview sits in the editor: true = under the title, false = above",
                     "the OK/Cancel buttons.")
             .define("bannerEditorPreviewTop", false);
 
+    public static final ModConfigSpec.BooleanValue ORGANIZER_BANNER_ROWS = BUILDER
+            .comment("Show each section in the section list as its full banner, the way it looks in the",
+                    "creative menu, instead of a small preview with the name beside it.")
+            .define("organizerBannerRows", false);
+
+    public static final ModConfigSpec.BooleanValue SEASONAL_TITLES = BUILDER
+            .comment("Holiday and event colors on the menu titles, set from the mod's GitHub. Clicking any",
+                    "menu title also turns this on or off.")
+            .define("seasonalTitles", true);
+
     public static final ModConfigSpec.IntValue GRADIENT_CELL_SIZE = BUILDER
             .comment("Pixel chunkiness of the hue/saturation/value gradients in the banner editor. 1 =",
                     "smooth, higher = blockier.")
             .defineInRange("gradientCellSize", 5, 1, 20);
 
-    public static final ModConfigSpec.BooleanValue LIBRARY_GROUP_BY_MOD = BUILDER
-            .comment("Group the item library in tab studio by mod, in creative menu order, with a divider",
-                    "per mod. Off lists every item alphabetically.")
-            .define("libraryGroupByMod", true);
-
-    public static final ModConfigSpec.EnumValue<TabEditorLayout> TAB_EDITOR_LAYOUT = BUILDER
-            .comment("How the tab editor arranges its tools: TOP_BAR (every tool in one toolbar above framed",
-                    "panes) or SIDE_BAR (a column of tools on the left edge).")
-            .defineEnum("tabEditorLayout", TabEditorLayout.TOP_BAR);
-
+    // Config group: performance
     static {
         BUILDER.pop();
         BUILDER.comment("Rendering cost of this mod's screens. Lower these first if a menu feels slow.")
@@ -385,14 +408,6 @@ public class Config {
             .comment("Render each item icon once into a cached texture instead of rebuilding its model every",
                     "frame. Large item grids get much faster. Turn this off if icons look wrong.")
             .define("cacheItemIcons", true);
-
-    public static final ModConfigSpec.IntValue MENU_FRAMERATE = BUILDER
-            .comment("Frame rate cap while a menu is open outside a world. Vanilla hard-codes this to 60,",
-                    "which makes menu scrolling and animations feel choppy. Raise it for smoother menus --",
-                    "but if your display uses V-Sync, a cap that does not divide your refresh rate can make",
-                    "menus beat or flicker, so this is left at vanilla's 60 unless you opt in. Your video",
-                    "settings' Max Framerate still applies as the upper bound.")
-            .defineInRange("menuFramerate", 60, 60, 1000);
 
     public static final ModConfigSpec.BooleanValue CACHE_ICONS_CREATIVE = BUILDER
             .comment("Use the icon cache for the item grid in the creative menu.")
@@ -418,6 +433,7 @@ public class Config {
             .comment("Use the icon cache for item icons in Roughly Enough Items.")
             .define("cacheIconsRei", true);
 
+    // Config group: online
     static {
         BUILDER.pop();
         BUILDER.comment("Community banners and text banners fetched from the internet. Turn the two fetch",
@@ -433,21 +449,21 @@ public class Config {
     public static final ModConfigSpec.ConfigValue<String> BANNER_MANIFEST_URL = BUILDER
             .comment("URL of the remote banner manifest (JSON). Used only when fetchOnlineBanners is true.")
             .define("bannerManifestUrl",
-                    "https://cdn.jsdelivr.net/gh/SockyWocky7/creativeretabbed@master/banners/index.json",
+                    Links.CDN + "banners/index.json",
                     Config::isValidUrl);
 
     public static final ModConfigSpec.ConfigValue<String> BANNER_POOLS_MANIFEST_URL = BUILDER
-            .comment("URL of the remote banner-pool manifest (JSON) -- curated banners per tab. Used only",
+            .comment("URL of the remote banner-pool manifest (JSON) listing curated banners per tab. Used only",
                     "when fetchOnlineBanners is true; edit the file at this URL to update pools without a",
                     "mod update.")
             .define("bannerPoolsManifestUrl",
-                    "https://cdn.jsdelivr.net/gh/SockyWocky7/creativeretabbed@master/banners/pools.json",
+                    Links.CDN + "banners/pools.json",
                     Config::isValidUrl);
 
     public static final ModConfigSpec.BooleanValue CHECK_FOR_UPDATES = BUILDER
             .comment("Ask Modrinth once per launch whether a newer build of this mod exists for your",
                     "Minecraft version, and show a notice in the settings menu if so. Nothing is",
-                    "downloaded or installed -- the notice just opens the mod page.")
+                    "downloaded or installed. The notice just opens the mod page.")
             .define("checkForUpdates", true);
 
     public static final ModConfigSpec.BooleanValue FETCH_ONLINE_BOX_TEXTURES = BUILDER
@@ -459,75 +475,51 @@ public class Config {
             .comment("URL of the remote text-banner manifest (JSON). Used only when fetchOnlineBoxTextures",
                     "is true.")
             .define("boxManifestUrl",
-                    "https://cdn.jsdelivr.net/gh/SockyWocky7/creativeretabbed@master/text_banners/index.json",
+                    Links.CDN + "text_banners/index.json",
                     Config::isValidUrl);
 
-    static {
+        static {
         BUILDER.pop();
+    }
+
+    // Config group: sounds
+    static {
         BUILDER.comment("Sound effects played by this mod's own screens. Nothing here affects the game.")
                 .push("sounds");
     }
 
-    public enum SfxStyle { CLICKY, THOCKY }
-
     public static final ModConfigSpec.BooleanValue SFX_ENABLED = BUILDER
-            .comment("Master switch for every sound below -- turn off for silent menus.")
+            .comment("Master switch for every sound below. Off keeps this mod's menus silent.")
             .define("allSounds", true);
-
-    public static final ModConfigSpec.EnumValue<SfxStyle> SFX_STYLE = BUILDER
-            .comment("Voicing for all of the sounds below: CLICKY (sharp, high-pitched clicks) or",
-                    "THOCKY (deeper, muted wooden knocks).")
-            .defineEnum("sfxStyle", SfxStyle.CLICKY);
-
-    public static final ModConfigSpec.BooleanValue SFX_GRAB = BUILDER
-            .comment("Click when picking up an item, section or tab to drag it.")
-            .define("grab", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_RELEASE = BUILDER
-            .comment("Click when dropping whatever was being dragged.")
-            .define("release", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_PICKUP = BUILDER
-            .comment("Rising pops as a shift-drag sweeps extra items into the carried stack.")
-            .define("pickup", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_GRID_STEP = BUILDER
-            .comment("Tick as a dragged item moves from one grid slot to the next.")
-            .define("gridStep", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_SNAP = BUILDER
-            .comment("Click when the tab editor's split bar snaps to a new column count.")
-            .define("snap", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_SCROLL = BUILDER
-            .comment("Faint tick per notch while scrolling a list or grid, or dragging a scrollbar.")
-            .define("scroll", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_BLOCKED = BUILDER
-            .comment("Refusal sounds: a two-note \"no\" for undo/redo with an empty history, and a soft low",
-                    "thud for scrolling past the end of a list. The thud also needs scroll to be on.")
-            .define("blocked", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_BIN_HOVER = BUILDER
-            .comment("Lid creak as a dragged item enters the tab editor's bin.")
-            .define("binHover", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_BIN_ITEM = BUILDER
-            .comment("One clunk per item as it lands in the bin.")
-            .define("binItem", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_BIN_CLOSE = BUILDER
-            .comment("Lid slam once everything has landed in the bin.")
-            .define("binClose", true);
 
     public static final ModConfigSpec.BooleanValue SFX_SLIDERS = BUILDER
             .comment("A soft tick as a slider or color picker moves.")
             .define("sliderSounds", true);
 
+    public static final ModConfigSpec.BooleanValue SFX_DRAG = BUILDER
+            .comment("Clicks when you pick something up to drag, move it past each slot, and drop it.")
+            .define("dragSounds", true);
+
+    public static final ModConfigSpec.BooleanValue SFX_SNAP = BUILDER
+            .comment("A click when the tab editor's split bar settles on a column, or an item enters the bin.")
+            .define("snapSounds", true);
+
+    public static final ModConfigSpec.BooleanValue SFX_PICKUP = BUILDER
+            .comment("A pop for each item you add or sweep up in the tab editor, rising in pitch.")
+            .define("pickupSounds", true);
+
+    public static final ModConfigSpec.BooleanValue SFX_DELETE = BUILDER
+            .comment("A thunk when you delete a page in the Tab Arranger or bin something in the tab editor.")
+            .define("deleteSounds", true);
+
     static {
         BUILDER.pop();
+    }
+
+    // Config group: animations
+    static {
         BUILDER.comment("Motion in this mod's own screens. Turning one off makes that effect snap straight",
-                        "to its finished state -- nothing is hidden, it just stops moving.")
+                        "to its finished state. Nothing is hidden, it just stops moving.")
                 .push("animations");
     }
 
@@ -535,13 +527,18 @@ public class Config {
             .comment("Master switch for every animation below.")
             .define("allAnimations", true);
 
+    public static final ModConfigSpec.BooleanValue ANIM_MENU_SLIDE = BUILDER
+            .comment("Menus sliding out the way you are heading and the next one arriving from behind it. Off",
+                    "switches screens instantly.")
+            .define("menuSlide", true);
+
     public static final ModConfigSpec.BooleanValue ANIM_MENU_ENTRANCE = BUILDER
             .comment("The section list's opening sequence: the title sliding down, then buttons, rules and",
                     "rows fading in.")
             .define("menuEntrance", true);
 
     public static final ModConfigSpec.BooleanValue ANIM_TITLE_GLINT = BUILDER
-            .comment("The shine that sweeps across the section list's title every few seconds.")
+            .comment("The shine that sweeps across the menu titles every few seconds.")
             .define("titleGlint", true);
 
     public static final ModConfigSpec.BooleanValue ANIM_SMOOTH_SCROLL = BUILDER
@@ -558,10 +555,6 @@ public class Config {
             .comment("The brief pop an item makes when it lands in the tab editor's contents.")
             .define("itemPop", true);
 
-    public static final ModConfigSpec.BooleanValue ANIM_BIN = BUILDER
-            .comment("The tab editor's bin: the lid, items falling in, and the landing squash.")
-            .define("bin", true);
-
     public static final ModConfigSpec.BooleanValue ANIM_PANE_RESIZE = BUILDER
             .comment("The tab editor's split bar easing into place after a resize instead of snapping.")
             .define("paneResize", true);
@@ -571,13 +564,10 @@ public class Config {
                     "screen; clicking it still moves to the next.")
             .define("controlTips", true);
 
-    public static final ModConfigSpec.BooleanValue ANIM_STYLE_BLEND = BUILDER
-            .comment("The crossfade when switching between menu styles.")
-            .define("styleBlend", true);
-
-    public static final ModConfigSpec.BooleanValue ANIM_BUTTON_HOVER = BUILDER
-            .comment("Skinned buttons easing their outline colour on hover and click.")
-            .define("buttonHover", true);
+    public static final ModConfigSpec.BooleanValue ANIM_TAB_MOTION = BUILDER
+            .comment("Creative menu and recipe book tabs rising when selected and sinking back when another is",
+                    "picked.")
+            .define("tabMotion", true);
 
     public static final ModConfigSpec.BooleanValue ANIM_ITEM_HIGHLIGHT = BUILDER
             .comment("Fades the slot highlight in the creative menu, JEI, EMI and REI in on hover, and out when the",
@@ -593,126 +583,26 @@ public class Config {
             .comment("How long the slot highlight takes to fade out, in milliseconds.")
             .defineInRange("itemHighlightFadeOutMs", 180, 0, 10000);
 
-    public static final ModConfigSpec.BooleanValue ANIM_TAB_MOTION = BUILDER
-            .comment("Creative menu and recipe book tabs rising when selected and sinking back when another is",
-                    "picked.")
-            .define("tabMotion", true);
-
     static {
         BUILDER.pop();
     }
 
+    // Config group: saved values written by the editors
     static {
-        BUILDER.comment("The slide between menus: one leaves the way you are heading and the next arrives",
-                        "from behind it. Timings are in milliseconds, travel is in GUI pixels.")
-                .push("slide");
-    }
-
-    public enum SwooshExit { ACCELERATE, SMOOTH, LINEAR, WINDUP }
-
-    public enum SwooshEnter { DECELERATE, OVERSHOOT, SPRING, LINEAR }
-
-    public enum SwooshDirection { SIDEWAYS, UP, DOWN }
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_ENABLED = BUILDER
-            .comment("Menus sliding out the way you are heading and the next one arriving from behind it.")
-            .define("screenSwoosh", true);
-
-    public static final ModConfigSpec.IntValue SWOOSH_OUT_MS = BUILDER
-            .comment("How long the outgoing menu takes to leave, in milliseconds.")
-            .defineInRange("swooshExitMillis", 160, 40, 600);
-
-    public static final ModConfigSpec.IntValue SWOOSH_HOLD_MS = BUILDER
-            .comment("The pause on an empty background between the two menus. Zero makes the swap land on",
-                    "the same frame as the fade, which reads as a flicker.")
-            .defineInRange("swooshHoldMillis", 40, 0, 300);
-
-    public static final ModConfigSpec.IntValue SWOOSH_IN_MS = BUILDER
-            .comment("How long the incoming menu takes to settle, in milliseconds.")
-            .defineInRange("swooshEnterMillis", 220, 40, 800);
-
-    public static final ModConfigSpec.IntValue SWOOSH_TRAVEL = BUILDER
-            .comment("How far a menu travels, in GUI pixels, so it scales with the GUI scale.")
-            .defineInRange("swooshTravel", 52, 4, 320);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_FADE = BUILDER
-            .comment("Fade the menu out as it leaves. Off slides it without fading.")
-            .define("swooshFade", true);
-
-    public static final ModConfigSpec.EnumValue<SwooshExit> SWOOSH_EXIT_CURVE = BUILDER
-            .comment("How the outgoing menu picks up speed.")
-            .defineEnum("swooshExitCurve", SwooshExit.ACCELERATE);
-
-    public static final ModConfigSpec.EnumValue<SwooshEnter> SWOOSH_ENTER_CURVE = BUILDER
-            .comment("How the incoming menu settles. The overshoot options carry it a few pixels past rest",
-                    "and back.")
-            .defineEnum("swooshEnterCurve", SwooshEnter.DECELERATE);
-
-    public static final ModConfigSpec.EnumValue<SwooshDirection> SWOOSH_DEPTH_DIRECTION = BUILDER
-            .comment("Which way screens reached without the arrows travel -- a section's editor, add section,",
-                    "presets. UP sends the old screen upward and brings the new one from below, DOWN is the",
-                    "reverse, SIDEWAYS makes them page like the arrows do.")
-            .defineEnum("swooshDepthDirection", SwooshDirection.UP);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_CONFIG_MENU = BUILDER
-            .comment("The organizer menu sliding in when you open it. Leaving it never slides -- the menu",
-                    "closes on the frame you press Done.")
-            .define("swooshConfigMenu", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_ARROW_LEFT = BUILDER
-            .comment("The left arrow, between the section list and the settings menu.")
-            .define("swooshArrowLeft", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_ARROW_RIGHT = BUILDER
-            .comment("The right arrow, to the Creative Tab Studio.")
-            .define("swooshArrowRight", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_BANNER_EDITOR = BUILDER
-            .comment("Opening a section's banner and colour editor.")
-            .define("swooshBannerEditor", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_PRESETS = BUILDER
-            .comment("The presets browser and its edit screens.")
-            .define("swooshPresets", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_MENU_STYLE = BUILDER
-            .comment("The menu style screen.")
-            .define("swooshMenuStyle", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_CREDITS = BUILDER
-            .comment("The banner credits and bug report screens.")
-            .define("swooshCredits", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_ADD_SECTION = BUILDER
-            .comment("The add-section picker.")
-            .define("swooshAddSection", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_TAB_STUDIO = BUILDER
-            .comment("Tab Studio's own screens: the arranger, the tab editor and the tab picker.")
-            .define("swooshTabStudio", true);
-
-    public static final ModConfigSpec.BooleanValue SWOOSH_BACK = BUILDER
-            .comment("Going back out of a screen, which plays the same motion in reverse.")
-            .define("swooshBack", true);
-
-    static {
-        BUILDER.pop();
-    }
-
-    static {
-        BUILDER.comment("Written by the in-game editors -- banner colours, images, names, orders and the",
+        BUILDER.comment("Written by the in-game editors: banner colors, images, names, orders and the",
                         "like, keyed by tab ID. Editing these by hand works, but the editors are easier.")
                 .push("saved");
     }
 
+    // Saved banner looks
     public static final ModConfigSpec.ConfigValue<List<? extends String>> SECTION_COLORS = BUILDER
-            .comment("Per-section banner colours, keyed by tab ID. Format: \"<tabId> = <hex>\", optionally a",
+            .comment("Per-section banner colors, keyed by tab ID. Format: \"<tabId> = <hex>\", optionally a",
                     "gradient: \"<tabId> = <hex1>|<hex2>|<DIRECTION>|<STYLE>\". Accepts #RRGGBB, #AARRGGBB, or",
                     "0x-prefixed hex.")
             .defineListAllowEmpty("sectionColors", List.of(), () -> "somemod:main = #4A4A4A", Config::isValidBannerColorSpecEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> BANNERS = BUILDER
-            .comment("Per-section banner IMAGES, keyed by tab ID; overrides the colour. Format:",
+            .comment("Per-section banner IMAGES, keyed by tab ID; overrides the color. Format:",
                     "\"<tabId> = <ref>\" (\"res:ns:path\", \"file:name.png\", or \"remote:name.png\").",
                     "Managed by the in-game banner editor; banners are 160x17.")
             .defineListAllowEmpty("banners", List.of(),
@@ -737,8 +627,9 @@ public class Config {
             .defineListAllowEmpty("extraBannerPool", List.of(),
                     () -> "somemod:main = file:example.png", Config::isValidBanner);
 
+    // Saved box looks
     public static final ModConfigSpec.ConfigValue<List<? extends String>> BOX_COLORS = BUILDER
-            .comment("Per-section tinted-box colours, keyed by tab ID. Same format as sectionColors; alpha",
+            .comment("Per-section tinted-box colors, keyed by tab ID. Same format as sectionColors; alpha",
                     "controls opacity.")
             .defineListAllowEmpty("boxColors", List.of(), () -> "somemod:main = #64000000", Config::isValidSectionColor);
 
@@ -757,15 +648,16 @@ public class Config {
             .comment("Per-section contrast-box image opacity overrides, keyed by tab ID.")
             .defineListAllowEmpty("boxOpacities", List.of(), () -> "somemod:main = 1.0", Config::isValidSectionFraction);
 
+    // Saved text looks
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_COLORS = BUILDER
-            .comment("Per-section title text colours, keyed by tab ID. Same format as sectionColors, minus",
+            .comment("Per-section title text colors, keyed by tab ID. Same format as sectionColors, minus",
                     "the STYLE token.")
             .defineListAllowEmpty("textColors", List.of(), () -> "somemod:main = #FFFFFFFF", Config::isValidTextColorSpecEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SECONDARY_COLORS = BUILDER
-            .comment("Per-section secondary text colour overrides, keyed by tab ID. Only used while",
+            .comment("Per-section secondary text color overrides, keyed by tab ID. Only used while",
                     "twoToneText is on.")
-            .defineListAllowEmpty("textSecondaryColors", List.of(), () -> "somemod:main = #FFCEA05A", Config::isValidTextColorSpecEntry);
+            .defineListAllowEmpty("textSecondaryColors", List.of(), () -> "somemod:main = #FFCEA05A", Config::isValidTextSecondaryEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SPLITS = BUILDER
             .comment("Per-section two-tone split overrides, keyed by tab ID. Format: \"<tabId> = <fraction>\".",
@@ -788,17 +680,28 @@ public class Config {
             .defineListAllowEmpty("textBoxSections", List.of(), () -> "somemod:main = true", Config::isValidSectionBoolean);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_OUTLINE_COLORS = BUILDER
-            .comment("Per-section text outline colours, keyed by tab ID. An entry's presence enables the",
+            .comment("Per-section text outline colors, keyed by tab ID. An entry's presence enables the",
                     "outline for that section. Managed from the banner editor's Outline panel.")
             .defineListAllowEmpty("textOutlineColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidTextColorSpecEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SHADOW_COLORS = BUILDER
-            .comment("Per-section custom drop-shadow colours, keyed by tab ID. An entry unlinks that shadow",
-                    "from the primary text colour. Only drawn while titleTextShadow is on.")
-            .defineListAllowEmpty("textShadowColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidSectionColor);
+            .comment("Per-section custom drop-shadow colors, keyed by tab ID. An entry unlinks that shadow",
+                    "from the primary text color. Only drawn while titleTextShadow is on.")
+            .defineListAllowEmpty("textShadowColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidTextColorSpecEntry);
 
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_OUTLINE_SHAPES = BUILDER
+            .comment("Per-section outline shape, keyed by tab ID. Format: \"<tabId> = square\" also fills the",
+                    "diagonal corners; sections without an entry use the four-sided outline.")
+            .defineListAllowEmpty("textOutlineShapes", List.of(), () -> "somemod:main = square", Config::isValidOutlineShape);
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SHADOW_OFFSETS = BUILDER
+            .comment("Per-section drop-shadow offset in pixels, keyed by tab ID. Format: \"<tabId> = <dx>,<dy>\".",
+                    "Sections without an entry use 1,1.")
+            .defineListAllowEmpty("textShadowOffsets", List.of(), () -> "somemod:main = 2,2", Config::isValidShadowOffset);
+
+    // Saved highlights, section order and names
     public static final ModConfigSpec.ConfigValue<List<? extends String>> HIGHLIGHT_COLORS = BUILDER
-            .comment("Accent colour for MAIN tabs only, keyed by tab ID. Config-screen only -- tints that",
+            .comment("Accent color for MAIN tabs only, keyed by tab ID. Config-screen only. Tints that",
                     "tab's row in the section list, no effect in-game.")
             .defineListAllowEmpty("highlightColors", List.of(), () -> "create:base = #4A90D9", Config::isValidSectionColor);
 
@@ -818,50 +721,94 @@ public class Config {
                     "showCollapseToggle is on.")
             .defineListAllowEmpty("collapsedSections", List.of(), () -> "somemod:main", Config::isValidTabId);
 
-    public static final ModConfigSpec.ConfigValue<List<? extends String>> OPEN_ITEM_GROUPS = BUILDER
-            .comment("Item groups currently opened out in the creative menu, as \"<sectionId>#<groupId>\".",
-                    "Groups start closed, so only the ones you have opened are listed. Managed by clicking",
-                    "a group's slot in the creative menu.")
-            .defineListAllowEmpty("openItemGroups", List.of(), () -> "somemod:main#g0", Config::isValidGroupKey);
-
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TAB_ORDER = BUILDER
             .comment("Manual order of creative tabs, as tab IDs. Unlisted tabs keep their registry",
                     "order and are appended after. Managed by the Tab Arranger.")
             .defineListAllowEmpty("tabOrder", List.of(), () -> "somemod:main", Config::isValidTabId);
 
-    public static final ModConfigSpec.ConfigValue<List<? extends String>> NATIVE_SEEDED = BUILDER
-            .comment("Sections whose look was copied in from the mod that drew them itself (Simulated-style",
-                    "banners). Listed once the copy is made so a later launch never overwrites your edits.",
-                    "Remove an ID to have its original banner, colours and title copied in again.")
-            .defineListAllowEmpty("nativeSeededSections", List.of(), () -> "somemod:main", Config::isValidTabId);
-
-    public static final ModConfigSpec.IntValue NATIVE_SEED_VERSION = BUILDER
-            .comment("How the copy above was made. Raised when a fix changes what a faithful copy looks like,",
-                    "which re-copies every section listed above once. Lower it by hand to force that re-copy.")
-            .defineInRange("nativeSeedVersion", 0, 0, Integer.MAX_VALUE);
-
+    // Saved flags and hints
     public static final ModConfigSpec.BooleanValue BANNER_DRAW_DIAGNOSTICS = BUILDER
             .comment("Logs one line per section the first time its banner is drawn: which texture was bound,",
-                    "how many frames it has, and the colours in play. For chasing a banner that will not show.")
+                    "how many frames it has, and the colors in play. For chasing a banner that will not show.")
             .define("bannerDrawDiagnostics", false);
 
     public static final ModConfigSpec.BooleanValue EDITOR_HINT_SEEN = BUILDER
             .comment("Set once the banner editor's preview hint is dismissed. Turn off to show it again.")
             .define("editorHintSeen", false);
 
+    public static final ModConfigSpec.BooleanValue TAB_GROUPS_MIGRATED = BUILDER
+            .comment("Set once each tab has its own section on top.")
+            .define("tabGroupsMigrated", false);
+
+    public static final ModConfigSpec.BooleanValue TAB_HINT_SEEN = BUILDER
+            .comment("Set once the creative-menu hint pointing at the tab editor has been shown. Turn off to",
+                    "see it again on the next tab you open.")
+            .define("tabHintSeen", false);
+
+    public static final ModConfigSpec.BooleanValue SECTION_HINT_SEEN = BUILDER
+            .comment("Set once the creative-menu hint for a tab with sections has been shown. Turn off to see",
+                    "it again on the next sectioned tab you open.")
+            .define("sectionHintSeen", false);
+
+    // Tour progress
+    public enum TourState { NEW, YES, NO }
+
+    public enum Tour { MENU, STUDIO, EDITOR, ARRANGER, BANNER, BANNER_IMAGE, BANNER_COLOR, ADD_SECTION }
+
+    public static final ModConfigSpec.EnumValue<TourState> MENU_TOUR = BUILDER
+            .comment("First-run demo of the main menu. NEW plays it on the next open, YES and NO record the",
+                    "answer to its welcome. Set back to NEW to see it again.")
+            .defineEnum("menuTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> STUDIO_TOUR = BUILDER
+            .comment("First-run demo of the Creative Tab Studio, same values as menuTour.")
+            .defineEnum("studioTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> EDITOR_TOUR = BUILDER
+            .comment("First-run demo of the tab editor, same values as menuTour. It stays quiet while",
+                    "studioTour is NO.")
+            .defineEnum("editorTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> ARRANGER_TOUR = BUILDER
+            .comment("First-run demo of the Tab Arranger, same values as menuTour. It stays quiet while",
+                    "studioTour is NO.")
+            .defineEnum("arrangerTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> BANNER_TOUR = BUILDER
+            .comment("First-run demo of the banner editor, same values as menuTour. It skips its welcome",
+                    "question when menuTour is YES.")
+            .defineEnum("bannerTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> BANNER_IMAGE_TOUR = BUILDER
+            .comment("Banner editor tip for the image list, shown the first time it opens. Same values as",
+                    "menuTour. It waits until bannerTour is YES.")
+            .defineEnum("bannerImageTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> BANNER_COLOR_TOUR = BUILDER
+            .comment("Banner editor tips for colors and gradients, shown the first time the color picker opens.",
+                    "Same values as menuTour. They wait until bannerTour is YES.")
+            .defineEnum("bannerColorTour", TourState.NEW);
+
+    public static final ModConfigSpec.EnumValue<TourState> ADD_SECTION_TOUR = BUILDER
+            .comment("First-run demo of Add Section, same values as menuTour. It skips its welcome question",
+                    "when menuTour is YES.")
+            .defineEnum("addSectionTour", TourState.NEW);
+
+    // Auto-combine notice counter
+    public static final ModConfigSpec.IntValue AUTO_NOTICE_SHOWS = BUILDER
+            .comment("How many times the creative-menu notice about combined tabs has been shown. It stops at 3.")
+            .defineInRange("autoNoticeShows", 0, 0, AUTO_NOTICE_MAX);
+
     static {
         BUILDER.pop();
     }
 
+    // Config group: dev mode
     static {
         BUILDER.comment("Switches only the dev-mode overlay exposes. They stay in the file when dev mode is",
                         "off, but nothing reads them until it is unlocked.")
                 .push("devmode");
     }
-
-    public static final ModConfigSpec.BooleanValue DEV_FPS_DISPLAY = BUILDER
-            .comment("The frame-time panel in the corner: current and worst frame, and where the time went.")
-            .define("fpsDisplay", true);
 
     public static final ModConfigSpec.BooleanValue DEV_FAKE_UPDATE = BUILDER
             .comment("Pretend a newer version is on Modrinth, so the update prompt can be checked without",
@@ -872,11 +819,7 @@ public class Config {
             .comment("Show every shipped banner in the picker instead of only the ones a section is allowed.")
             .define("unrestrictedBannerPools", false);
 
-    public static final ModConfigSpec.BooleanValue DEV_TEXT_EDITOR = BUILDER
-            .comment("Edit any on-screen wording in place. Hover a line and press the Edit Hovered Text key to",
-                    "rewrite it; the overlay key outlines everything the editor can reach. Edits land in the",
-                    "mod's own lang file when the game is running from source, otherwise in a config override.")
-            .define("textEditor", true);
+    public enum DevShoutouts { REAL, SAMPLE, DISABLED }
 
     public static final ModConfigSpec.EnumValue<DevShoutouts> DEV_SHOUTOUTS = BUILDER
             .comment("What the credits shoutout strip shows: REAL (the fetched or bundled list), SAMPLE (a",
@@ -884,30 +827,73 @@ public class Config {
                     "\"enabled\": false).")
             .defineEnum("shoutoutPreview", DevShoutouts.REAL);
 
+    public static final ModConfigSpec.BooleanValue DEV_TEXT_EDITOR = BUILDER
+            .comment("Edit any on-screen wording in place. Hover a line and press the Edit Hovered Text key to",
+                    "rewrite it; the overlay key outlines everything the editor can reach. Edits land in the",
+                    "mod's own lang file when the game is running from source, otherwise in a config override.")
+            .define("textEditor", true);
+
+    public static final ModConfigSpec.BooleanValue DEV_HIDE_ELEMENTS = BUILDER
+            .comment("Hide the dev buttons, trays and overlays while keeping dev mode on. This section stays",
+                    "visible in All Settings so it can be switched back.")
+            .define("hideDevElements", false);
+
+    public static final ModConfigSpec.BooleanValue DEV_LOCAL_TESTING = BUILDER
+            .comment("Load community banners, pools, text boxes and shoutouts from the project folder instead of",
+                    "the downloaded cache. Only works when the game runs from source.")
+            .define("localTesting", false);
+
+    public static final ModConfigSpec.BooleanValue DEV_UNLOCKED = BUILDER
+            .comment("Remembers that dev mode was unlocked, so it stays on after a restart.")
+            .define("unlocked", false);
+
     static {
         BUILDER.pop();
     }
 
+    // Config spec
     static final ModConfigSpec SPEC = BUILDER.build();
 
     public static ModConfigSpec spec() {
         return SPEC;
     }
 
+    // Batched saving
+    private static int batchDepth;
+    private static boolean batchDirty;
+
+    public static void batch(Runnable work) {
+        batchDepth++;
+        try {
+            work.run();
+        } finally {
+            batchDepth--;
+            if (batchDepth == 0 && batchDirty) {
+                batchDirty = false;
+                SPEC.save();
+            }
+        }
+    }
+
     public static void save() {
+        if (batchDepth > 0) {
+            batchDirty = true;
+            return;
+        }
         SPEC.save();
     }
 
+    // Update and dev mode accessors
     public static boolean checkForUpdates() {
         return CHECK_FOR_UPDATES.get();
     }
 
-    public static boolean devFpsDisplay() {
-        return DEV_FPS_DISPLAY.get();
-    }
-
     public static boolean devFakeUpdate() {
         return DEV_FAKE_UPDATE.get();
+    }
+
+    public static DevShoutouts devShoutouts() {
+        return DEV_SHOUTOUTS.get();
     }
 
     public static boolean devAllBannerPools() {
@@ -918,8 +904,29 @@ public class Config {
         return DEV_TEXT_EDITOR.get();
     }
 
+    public static boolean devHideElements() {
+        return DEV_HIDE_ELEMENTS.get();
+    }
+
+    public static boolean devLocalTesting() {
+        return DEV_LOCAL_TESTING.get();
+    }
+
+    public static boolean devUnlocked() {
+        return DEV_UNLOCKED.get();
+    }
+
+    public static void setDevUnlocked(boolean unlocked) {
+        DEV_UNLOCKED.set(unlocked);
+        save();
+    }
+
+    // Reset to defaults
     public static void resetAllToDefault() {
-        Map<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> modDrawn = modDrawnEntries();
+        batch(Config::resetAllToDefaultNow);
+    }
+
+    private static void resetAllToDefaultNow() {
         applyAppearance(DEFAULT_BANNER_COLOR.getDefault(), DEFAULT_BANNER_GRADIENT.getDefault(), SECTION_COLORS.getDefault(),
                 BANNERS.getDefault(), ANIMATED_BANNERS.getDefault(), TINTED_TEXT_BOX.getDefault(), DEFAULT_BOX_COLOR.getDefault(),
                 BOX_COLORS.getDefault(), BOX_TEXTURES.getDefault(), DEFAULT_TEXT_COLOR.getDefault(), DEFAULT_TEXT_GRADIENT.getDefault(),
@@ -929,7 +936,10 @@ public class Config {
         applyOrganization(SECTION_ORDER.getDefault(), SECTION_NAMES.getDefault());
         applyAbsorption(FORCE_INCLUDE.getDefault(), FORCE_EXCLUDE.getDefault(), ROUTES.getDefault(),
                 EXTRA_MAIN_SECTIONS.getDefault());
-        setRainbowMode(RAINBOW_MODE.getDefault());
+        HUB_MOVES.set(HUB_MOVES.getDefault());
+        HUBS_OFF.set(HUBS_OFF.getDefault());
+        HUBS_ON.set(HUBS_ON.getDefault());
+        HUB_PICKS.set(HUB_PICKS.getDefault());
         COLLAPSED_SECTIONS.set(COLLAPSED_SECTIONS.getDefault());
         DEFAULT_TEXT_OUTLINE_COLOR.set(DEFAULT_TEXT_OUTLINE_COLOR.getDefault());
         DEFAULT_TEXT_OUTLINE_GRADIENT.set(DEFAULT_TEXT_OUTLINE_GRADIENT.getDefault());
@@ -943,16 +953,23 @@ public class Config {
         DEFAULT_BOX_OPACITY.set(DEFAULT_BOX_OPACITY.getDefault());
         BOX_OPACITIES.set(BOX_OPACITIES.getDefault());
         TEXT_BOX_SECTIONS.set(TEXT_BOX_SECTIONS.getDefault());
-        restoreEntries(modDrawn);
-        SPEC.save();
+        TEXT_OUTLINE_SHAPES.set(TEXT_OUTLINE_SHAPES.getDefault());
+        TEXT_SHADOW_OFFSETS.set(TEXT_SHADOW_OFFSETS.getDefault());
+        save();
     }
 
+    // Title extras
+    public static void applyTitleExtras(List<? extends String> outlineShapes, List<? extends String> shadowOffsets) {
+        TEXT_OUTLINE_SHAPES.set(outlineShapes);
+        TEXT_SHADOW_OFFSETS.set(shadowOffsets);
+        save();
+    }
+
+    // Resetting to pack defaults
     public static boolean resetToPackDefaults() {
         Set<String> keys = new HashSet<>();
         for (ResourceLocation id : PackDefaults.touchedSections()) {
-            if (!isNativeSeeded(id)) {
-                keys.add(id.toString());
-            }
+            keys.add(id.toString());
         }
         boolean changed = false;
         if (!keys.isEmpty()) {
@@ -999,87 +1016,29 @@ public class Config {
             SECTION_ORDER.set(List.of());
             changed = true;
         }
+        for (ModConfigSpec.ConfigValue<List<? extends String>> value : List.of(HUBS_OFF, HUBS_ON)) {
+            List<String> kept = new ArrayList<>();
+            for (String modId : value.get()) {
+                if (!PackDefaults.setsAutoCombine(modId)) {
+                    kept.add(modId);
+                }
+            }
+            if (kept.size() != value.get().size()) {
+                value.set(kept);
+                changed = true;
+            }
+        }
         if (changed) {
-            SPEC.save();
+            save();
         }
         return changed;
     }
 
-    private static Map<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> modDrawnEntries() {
-        Set<String> keys = new HashSet<>();
-        for (String id : NATIVE_SEEDED.get()) {
-            keys.add(id);
-        }
-        Map<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> out = new IdentityHashMap<>();
-        List<ModConfigSpec.ConfigValue<List<? extends String>>> keyed = new ArrayList<>(keyedSectionValues());
-        keyed.add(EXTRA_BANNER_POOL);
-        for (ModConfigSpec.ConfigValue<List<? extends String>> value : keyed) {
-            List<String> kept = new ArrayList<>();
-            for (String entry : value.get()) {
-                String[] parts = entry.split("=", 2);
-                if (parts.length == 2 && keys.contains(parts[0].trim())) {
-                    kept.add(entry);
-                }
-            }
-            if (!kept.isEmpty()) {
-                out.put(value, kept);
-            }
-        }
-        keepAnimationOf(keys, out);
-        return out;
-    }
-
-    private static void keepAnimationOf(Set<String> keys,
-            Map<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> out) {
-        Set<String> textures = new HashSet<>();
-        for (String entry : BANNERS.get()) {
-            String[] parts = entry.split("=", 2);
-            if (parts.length != 2 || !keys.contains(parts[0].trim())) {
-                continue;
-            }
-            ResourceLocation texture = BannerTextures.resolve(parts[1].trim());
-            if (texture != null) {
-                textures.add(texture.toString());
-            }
-        }
-        if (textures.isEmpty()) {
-            return;
-        }
-        for (ModConfigSpec.ConfigValue<List<? extends String>> value : List.of(ANIMATED_BANNERS, ALWAYS_ANIMATED_BANNERS)) {
-            List<String> kept = new ArrayList<>();
-            for (String entry : value.get()) {
-                String[] parts = entry.split("=", 2);
-                if (parts.length == 2 && textures.contains(parts[0].trim())) {
-                    kept.add(entry);
-                }
-            }
-            if (!kept.isEmpty()) {
-                out.put(value, kept);
-            }
-        }
-    }
-
-    private static void restoreEntries(Map<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> saved) {
-        for (Map.Entry<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> e : saved.entrySet()) {
-            Set<String> restored = new HashSet<>();
-            for (String entry : e.getValue()) {
-                restored.add(entry.split("=", 2)[0].trim());
-            }
-            List<String> merged = new ArrayList<>();
-            for (String entry : e.getKey().get()) {
-                if (!restored.contains(entry.split("=", 2)[0].trim())) {
-                    merged.add(entry);
-                }
-            }
-            merged.addAll(e.getValue());
-            e.getKey().set(merged);
-        }
-    }
-
+    // Bulk setters for config groups
     public static void applyOrganization(List<? extends String> sectionOrder, List<? extends String> sectionNames) {
         SECTION_ORDER.set(sectionOrder);
         SECTION_NAMES.set(sectionNames);
-        SPEC.save();
+        save();
     }
 
     public static void applyAbsorption(List<? extends String> forceInclude, List<? extends String> forceExclude,
@@ -1088,7 +1047,12 @@ public class Config {
         FORCE_EXCLUDE.set(forceExclude);
         ROUTES.set(routes);
         EXTRA_MAIN_SECTIONS.set(extraMainSections);
-        SPEC.save();
+        save();
+    }
+
+    public static void applyHubMoves(List<? extends String> moves) {
+        HUB_MOVES.set(moves);
+        save();
     }
 
     public static void applyAppearance(int bannerColor, String bannerGradient, List<? extends String> sectionColors,
@@ -1116,7 +1080,7 @@ public class Config {
         HIGHLIGHT_COLORS.set(highlightColors);
         SHOW_ALL_BANNERS.set(showAllBanners);
         EXTRA_BANNER_POOL.set(extraBannerPool);
-        SPEC.save();
+        save();
     }
 
     public static void applyTextOutlineDefaults(int textOutlineColor, String textOutlineGradient,
@@ -1124,7 +1088,7 @@ public class Config {
         DEFAULT_TEXT_OUTLINE_COLOR.set(textOutlineColor);
         DEFAULT_TEXT_OUTLINE_GRADIENT.set(textOutlineGradient);
         TEXT_OUTLINE_COLORS.set(textOutlineColors);
-        SPEC.save();
+        save();
     }
 
     public static void applyAppearanceExtras(boolean titleTextShadow, List<? extends String> titleTextShadowSections,
@@ -1139,9 +1103,10 @@ public class Config {
         SCROLL_CUTOFFS.set(scrollCutoffs);
         DEFAULT_TWO_TONE_SPLIT.set(twoToneSplit);
         TEXT_SPLITS.set(textSplits);
-        SPEC.save();
+        save();
     }
 
+    // Section names
     public static String sectionNameOverride(ResourceLocation id) {
         String player = lookupValue(SECTION_NAMES.get(), id);
         return player != null ? player : PackDefaults.nameFor(id);
@@ -1155,7 +1120,7 @@ public class Config {
         List<String> updated = withoutEntry(SECTION_NAMES.get(), id);
         updated.add(id + " = " + name);
         SECTION_NAMES.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearSectionName(ResourceLocation id) {
@@ -1163,9 +1128,10 @@ public class Config {
             return;
         }
         SECTION_NAMES.set(withoutEntry(SECTION_NAMES.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Validators
     private static boolean isValidSectionName(final Object obj) {
         if (!(obj instanceof String s)) {
             return false;
@@ -1178,15 +1144,6 @@ public class Config {
         return obj instanceof String s && ResourceLocation.tryParse(s) != null;
     }
 
-    private static boolean isValidGroupKey(final Object obj) {
-        if (!(obj instanceof String s)) {
-            return false;
-        }
-        int split = s.lastIndexOf('#');
-        return split > 0 && split < s.length() - 1
-                && ResourceLocation.tryParse(s.substring(0, split)) != null;
-    }
-
     private static boolean isValidRoute(final Object obj) {
         if (!(obj instanceof String s)) {
             return false;
@@ -1197,6 +1154,7 @@ public class Config {
                 && ResourceLocation.tryParse(parts[1].trim()) != null;
     }
 
+    // Include, exclude and route lookups
     public static boolean isForceIncluded(ResourceLocation id) {
         if (BUILTIN_INCLUDE.contains(id.toString()) || contains(FORCE_INCLUDE.get(), id)) {
             return true;
@@ -1204,9 +1162,26 @@ public class Config {
         return PackDefaults.includes(id) && !contains(FORCE_EXCLUDE.get(), id);
     }
 
+    public static ResourceLocation explicitRouteFor(ResourceLocation id) {
+        ResourceLocation route = lookupRoute(ROUTES.get(), id);
+        return route == null || route.equals(id) ? null : route;
+    }
+
+    public static boolean userAskedFor(ResourceLocation id) {
+        return contains(FORCE_INCLUDE.get(), id) || explicitRouteFor(id) != null || HubHosts.isAttachedKey(id);
+    }
+
     public static boolean isAskedForByName(ResourceLocation id) {
+        return isAskedForByNameRaw(id) || HubHosts.isAttachedKey(id);
+    }
+
+    public static boolean isAskedForByNameRaw(ResourceLocation id) {
         return isForceIncluded(id) || lookupRoute(ROUTES.get(), id) != null
                 || PackDefaults.routeFor(id) != null || AddonGroups.isMember(id);
+    }
+
+    public static boolean hasUserRoute(ResourceLocation id) {
+        return lookupRoute(ROUTES.get(), id) != null;
     }
 
     public static boolean isForceExcluded(ResourceLocation id) {
@@ -1220,69 +1195,340 @@ public class Config {
         return BUILTIN_EXCLUDE.contains(id.toString());
     }
 
+    public static boolean isBuiltinRouted(ResourceLocation id) {
+        return BUILTIN_ROUTES.containsKey(id.toString());
+    }
+
+    public static boolean isBuiltinIncluded(ResourceLocation id) {
+        return BUILTIN_INCLUDE.contains(id.toString());
+    }
+
+    // Inbound route counts
+    public static Map<ResourceLocation, Integer> inboundRouteCounts() {
+        Map<ResourceLocation, Integer> out = new HashMap<>();
+        for (String entry : ROUTES.get()) {
+            String[] parts = entry.split(">", 2);
+            ResourceLocation target = parts.length == 2 ? ResourceLocation.tryParse(parts[1].trim()) : null;
+            if (target != null) {
+                out.merge(target, 1, Integer::sum);
+            }
+        }
+        for (ResourceLocation member : PackDefaults.routedTabs()) {
+            ResourceLocation target = PackDefaults.routeFor(member);
+            if (target != null) {
+                out.merge(target, 1, Integer::sum);
+            }
+        }
+        for (ResourceLocation hub : AddonGroups.hubs()) {
+            out.merge(hub, 1, Integer::sum);
+        }
+        for (String parent : BUILTIN_ROUTES.values()) {
+            out.merge(ResourceLocation.parse(parent), 1, Integer::sum);
+        }
+        return out;
+    }
+
+    public static int userRoutesInto(ResourceLocation hub) {
+        return subSectionsRoutedTo(hub).size();
+    }
+
+    // Validators
+    private static boolean isValidModId(final Object obj) {
+        return obj instanceof String s && !s.isBlank() && s.trim().matches("[a-z0-9_.-]+");
+    }
+
+    // Auto-combine settings
+    public static boolean sameModDetection() {
+        return SAME_MOD_DETECTION.get();
+    }
+
+    public static boolean classicCreateOnlyCombines() {
+        return CLASSIC_CREATE_ONLY_COMBINES.get();
+    }
+
+    public static Boolean hubOverride(String modId) {
+        if (HUBS_ON.get().contains(modId)) {
+            return Boolean.TRUE;
+        }
+        return HUBS_OFF.get().contains(modId) ? Boolean.FALSE : null;
+    }
+
+    public static boolean packOn(String modId) {
+        if (PackDefaults.familyOff(modId)) {
+            return false;
+        }
+        if (PackDefaults.familyOn(modId)) {
+            return true;
+        }
+        return !PackDefaults.autoCombineOff();
+    }
+
+    public static boolean hubOn(String modId) {
+        Boolean override = hubOverride(modId);
+        return override != null ? override : packOn(modId);
+    }
+
+    public static void setHubOn(String modId, boolean on) {
+        List<String> off = new ArrayList<>(HUBS_OFF.get());
+        List<String> onList = new ArrayList<>(HUBS_ON.get());
+        off.remove(modId);
+        onList.remove(modId);
+        if (on != packOn(modId)) {
+            (on ? onList : off).add(modId);
+        }
+        HUBS_OFF.set(off);
+        HUBS_ON.set(onList);
+        save();
+    }
+
+    public static ResourceLocation hubPick(String modId) {
+        for (String entry : HUB_PICKS.get()) {
+            String[] parts = entry.split(">", 2);
+            if (parts.length == 2 && parts[0].trim().equals(modId)) {
+                return ResourceLocation.tryParse(parts[1].trim());
+            }
+        }
+        return null;
+    }
+
+    public static void setHubPick(String modId, ResourceLocation tab, ResourceLocation defaultPick) {
+        List<String> kept = new ArrayList<>();
+        for (String entry : HUB_PICKS.get()) {
+            String[] parts = entry.split(">", 2);
+            if (parts.length != 2 || !parts[0].trim().equals(modId)) {
+                kept.add(entry);
+            }
+        }
+        if (tab != null && !tab.equals(defaultPick)) {
+            kept.add(modId + " > " + tab);
+        }
+        HUB_PICKS.set(kept);
+        save();
+    }
+
+    public static List<String> hubPickEntries() {
+        return List.copyOf(HUB_PICKS.get());
+    }
+
+    public static List<String> hubsOffEntries() {
+        return List.copyOf(HUBS_OFF.get());
+    }
+
+    public static List<String> hubsOnEntries() {
+        return List.copyOf(HUBS_ON.get());
+    }
+
+    public static void turnOffHubs(Collection<String> modIds) {
+        List<String> off = new ArrayList<>(HUBS_OFF.get());
+        List<String> on = new ArrayList<>(HUBS_ON.get());
+        for (String modId : modIds) {
+            on.remove(modId);
+            if (!off.contains(modId) && packOn(modId)) {
+                off.add(modId);
+            }
+        }
+        HUBS_OFF.set(off);
+        HUBS_ON.set(on);
+        save();
+    }
+
+    public static void setSameModDetection(boolean value) {
+        SAME_MOD_DETECTION.set(value);
+        save();
+    }
+
+    public static int autoNoticeShows() {
+        return AUTO_NOTICE_SHOWS.get();
+    }
+
+    public static void setAutoNoticeShows(int value) {
+        AUTO_NOTICE_SHOWS.set(Math.clamp(value, 0, AUTO_NOTICE_MAX));
+        save();
+    }
+
+    // Auto-combine fingerprint
+    public static long autoFingerprint(Set<String> namespaces, Set<String> hubCandidates) {
+        long hash = 17;
+        hash = hash * 31 + (SAME_MOD_DETECTION.get() ? 1 : 2);
+        hash = hash * 31 + (CLASSIC_CREATE_ONLY_COMBINES.get() ? 1 : 2);
+        hash = hash * 31 + HUBS_OFF.get().hashCode();
+        hash = hash * 31 + HUBS_ON.get().hashCode();
+        hash = hash * 31 + HUB_PICKS.get().hashCode();
+        hash = hash * 31 + PackDefaults.autoFingerprint();
+        hash = hash * 31 + FamilyProfiles.version();
+        hash = hash * 31 + AddonGroups.hubs().hashCode();
+        if (namespaces.isEmpty()) {
+            return hash;
+        }
+        for (TabLayout layout : TabLayoutStore.all()) {
+            if (namespaces.contains(layout.id().getNamespace()) || touchesNamespace(layout, namespaces)) {
+                hash = hash * 31 + layoutShape(layout).hashCode();
+            }
+        }
+        for (List<? extends String> list : List.of(ROUTES.get(), FORCE_INCLUDE.get())) {
+            for (String entry : list) {
+                for (String part : entry.split(">", 2)) {
+                    ResourceLocation id = ResourceLocation.tryParse(part.trim());
+                    if (id != null && namespaces.contains(id.getNamespace())) {
+                        hash = hash * 31 + entry.hashCode();
+                        break;
+                    }
+                }
+            }
+        }
+        hash = hash * 31 + EXTRA_MAIN_SECTIONS.get().hashCode();
+        for (String entry : FORCE_EXCLUDE.get()) {
+            if (hubCandidates.contains(entry.trim())) {
+                hash = hash * 31 + entry.hashCode();
+            }
+        }
+        return hash;
+    }
+
+    private static List<String> layoutShape(TabLayout layout) {
+        List<String> shape = new ArrayList<>();
+        shape.add(layout.id().toString());
+        shape.add(String.valueOf(isMeaningful(layout)));
+        shape.add(String.valueOf(layout.safeEntries().isEmpty()));
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            if (entry.isSection()) {
+                ResourceLocation source = entry.sourceId();
+                shape.add(source == null ? "-" : source.toString());
+            }
+        }
+        return shape;
+    }
+
+    // Layout checks
+    public static boolean isMeaningful(TabLayout layout) {
+        return layout != null && (layout.isCustom() || !layout.safeEntries().isEmpty()
+                || (layout.name() != null && !layout.name().isBlank()));
+    }
+
+    private static boolean touchesNamespace(TabLayout layout, Set<String> namespaces) {
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            ResourceLocation source = entry.isSection() ? entry.sourceId() : null;
+            if (source != null && namespaces.contains(source.getNamespace())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Hubs and parent lookup
     public static boolean isBuiltinHub(ResourceLocation id) {
         return ReTabbed.CREATE_BASE.equals(id) || BUILTIN_ROUTES.containsValue(id.toString())
-                || SimulatedSupport.isMainTab(id);
+                || (id != null && id.equals(NativeRegistry.simulatedHubId()));
     }
 
     public static ResourceLocation parentFor(ResourceLocation id) {
-        ResourceLocation userRoute = lookupRoute(ROUTES.get(), id);
-        if (userRoute != null && !isForceExcluded(userRoute)) {
+        if (HubHosts.isMovedKey(id) && !hasUserRoute(id)) {
+            if (isForceExcluded(id)) {
+                return null;
+            }
+            ResourceLocation host = HubHosts.resolve(id);
+            return usableHub(host) ? host : null;
+        }
+        ResourceLocation userRoute = HubHosts.resolve(lookupRoute(ROUTES.get(), id));
+        if (usableHub(userRoute)) {
             return userRoute;
         }
-        ResourceLocation packRoute = PackDefaults.routeFor(id);
-        if (packRoute != null && !isForceExcluded(packRoute)) {
+        ResourceLocation packRoute = HubHosts.resolve(PackDefaults.routeFor(id));
+        if (usableHub(packRoute)) {
             return packRoute;
         }
-        ResourceLocation groupHub = AddonGroups.hubFor(id);
-        if (groupHub != null && !isForceExcluded(groupHub)) {
+        ResourceLocation groupHub = HubHosts.resolve(AddonGroups.hubFor(id));
+        if (usableHub(groupHub)) {
             return groupHub;
         }
         String builtin = BUILTIN_ROUTES.get(id.toString());
         if (builtin != null) {
-            ResourceLocation builtinParent = ResourceLocation.parse(builtin);
-            if (!isForceExcluded(builtinParent)) {
+            ResourceLocation builtinParent = HubHosts.resolve(ResourceLocation.parse(builtin));
+            if (usableHub(builtinParent)) {
                 return builtinParent;
             }
         }
-        if (SimulatedSupport.isLoaded() && !isForceExcluded(SimulatedSupport.MAIN_TAB)
-                && AddonDetection.dependsOn(id, SimulatedSupport.MOD_ID)
-                && !AddonDetection.dependsOn(id, AddonDetection.CREATE)) {
-            return SimulatedSupport.MAIN_TAB;
+        AutoPlan.Verdict verdict = isAskedForByName(id) || LegacyLane.owns(id) ? null : AutoCombines.verdict(id);
+        if (verdict != null) {
+            if (isForceExcluded(id) || !verdict.isFold()) {
+                return null;
+            }
+            ResourceLocation hub = HubHosts.resolve(ResourceLocation.tryParse(verdict.hub()));
+            return hub != null && usableHub(hub) && BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(hub) ? hub : null;
         }
-        AutoPlan.Verdict verdict = AutoCombines.verdict(id);
-        if (verdict != null && verdict.isFold()) {
-            return ResourceLocation.tryParse(verdict.hub());
-        }
-        ResourceLocation fallback = ReTabbed.defaultHub();
-        return fallback == null || isForceExcluded(fallback) ? null : fallback;
+        return legacyParentFor(id);
     }
 
+    private static ResourceLocation legacyParentFor(ResourceLocation id) {
+        ResourceLocation simulatedHub = NativeRegistry.simulatedHubId();
+        if (simulatedHub != null && !simulatedHub.equals(id)
+                && AddonDetection.dependsOn(id, SimulatedSupport.MOD_ID)
+                && !AddonDetection.dependsOn(id, AddonDetection.CREATE)) {
+            ResourceLocation simulatedTarget = HubHosts.resolve(simulatedHubTarget(simulatedHub));
+            if (simulatedTarget != null) {
+                return simulatedTarget;
+            }
+        }
+        ResourceLocation fallback = ReTabbed.defaultHub();
+        return usableHub(fallback) ? fallback : null;
+    }
+
+    private static boolean usableHub(ResourceLocation hub) {
+        return hub != null && !isForceExcluded(hub) && !NativeRegistry.captureFailed(hub);
+    }
+
+    private static ResourceLocation simulatedHubTarget(ResourceLocation simulatedHub) {
+        if (!usableHub(simulatedHub)) {
+            return null;
+        }
+        if (!AddonDetection.foldsOnRequest(simulatedHub)) {
+            return simulatedHub;
+        }
+        ResourceLocation moved = parentFor(simulatedHub);
+        return moved != null && !moved.equals(simulatedHub) && usableHub(moved) ? moved : null;
+    }
+
+    // Route targets
     public static Set<ResourceLocation> allRouteTargets() {
         Set<ResourceLocation> targets = new HashSet<>();
-        for (String entry : ROUTES.get()) {
-            String[] parts = entry.split(">", 2);
-            if (parts.length == 2) {
-                ResourceLocation parent = ResourceLocation.tryParse(parts[1].trim());
-                if (parent != null && !isForceExcluded(parent)) {
-                    targets.add(parent);
-                }
-            }
-        }
-        for (ResourceLocation packTarget : PackDefaults.routeTargets()) {
-            if (!isForceExcluded(packTarget)) {
-                targets.add(packTarget);
-            }
-        }
-        for (String parent : BUILTIN_ROUTES.values()) {
-            ResourceLocation p = ResourceLocation.parse(parent);
-            if (!isForceExcluded(p)) {
-                targets.add(p);
+        for (ResourceLocation raw : rawRouteTargets()) {
+            ResourceLocation target = HubHosts.resolve(raw);
+            if (!isForceExcluded(target)) {
+                targets.add(target);
             }
         }
         return targets;
     }
 
+    public static Set<ResourceLocation> allRouteTargetsRaw() {
+        Set<ResourceLocation> targets = new HashSet<>();
+        for (ResourceLocation raw : rawRouteTargets()) {
+            if (!isForceExcluded(raw)) {
+                targets.add(raw);
+            }
+        }
+        return targets;
+    }
+
+    private static Set<ResourceLocation> rawRouteTargets() {
+        Set<ResourceLocation> targets = new LinkedHashSet<>();
+        for (String entry : ROUTES.get()) {
+            String[] parts = entry.split(">", 2);
+            if (parts.length == 2) {
+                ResourceLocation parent = ResourceLocation.tryParse(parts[1].trim());
+                if (parent != null) {
+                    targets.add(parent);
+                }
+            }
+        }
+        targets.addAll(PackDefaults.routeTargets());
+        for (String parent : BUILTIN_ROUTES.values()) {
+            targets.add(ResourceLocation.parse(parent));
+        }
+        return targets;
+    }
+
+    // Force include and exclude edits
     public static void addForceInclude(ResourceLocation id) {
         if (contains(FORCE_INCLUDE.get(), id)) {
             return;
@@ -1290,7 +1536,7 @@ public class Config {
         List<String> updated = new ArrayList<>(FORCE_INCLUDE.get());
         updated.add(id.toString());
         FORCE_INCLUDE.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void removeForceInclude(ResourceLocation id) {
@@ -1298,7 +1544,7 @@ public class Config {
             return;
         }
         FORCE_INCLUDE.set(withoutValue(FORCE_INCLUDE.get(), id));
-        SPEC.save();
+        save();
     }
 
     public static void addForceExclude(ResourceLocation id) {
@@ -1308,7 +1554,7 @@ public class Config {
         List<String> updated = new ArrayList<>(FORCE_EXCLUDE.get());
         updated.add(id.toString());
         FORCE_EXCLUDE.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void removeForceExclude(ResourceLocation id) {
@@ -1316,18 +1562,38 @@ public class Config {
             return;
         }
         FORCE_EXCLUDE.set(withoutValue(FORCE_EXCLUDE.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Route edits
     public static void setRoute(ResourceLocation id, ResourceLocation newParent) {
         List<String> updated = withoutRoute(ROUTES.get(), id);
         updated.add(id + " > " + newParent);
         ROUTES.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void routeTo(ResourceLocation id, ResourceLocation hub) {
-        if (hub != null && hub.equals(ReTabbed.defaultHub()) && PackDefaults.routeFor(id) == null) {
+        if (hub == null) {
+            return;
+        }
+        AutoPlan.Verdict verdict = LegacyLane.owns(id) ? null : AutoCombines.current().verdict(id.toString());
+        if (verdict != null) {
+            ResourceLocation claimed = verdict.isFold() ? HubHosts.resolve(ResourceLocation.tryParse(verdict.hub()))
+                    : null;
+            if (hub.equals(claimed) && PackDefaults.routeFor(id) == null && !HubHosts.isMovedKey(id)
+                    && !contains(FORCE_INCLUDE.get(), id)) {
+                clearRoute(id);
+                if (contains(FORCE_EXCLUDE.get(), id)) {
+                    removeForceExclude(id);
+                }
+            } else {
+                setRoute(id, hub);
+            }
+            return;
+        }
+        if (hub.equals(ReTabbed.defaultHub()) && PackDefaults.routeFor(id) == null
+                && !HubHosts.isMovedKey(id)) {
             clearRoute(id);
         } else if (hub != null) {
             setRoute(id, hub);
@@ -1339,9 +1605,10 @@ public class Config {
             return;
         }
         ROUTES.set(withoutRoute(ROUTES.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Routes into a parent
     public static List<ResourceLocation> subSectionsRoutedTo(ResourceLocation parent) {
         String target = parent.toString();
         List<ResourceLocation> out = new ArrayList<>();
@@ -1371,10 +1638,11 @@ public class Config {
         }
         if (changed) {
             ROUTES.set(updated);
-            SPEC.save();
+            save();
         }
     }
 
+    // Extra main sections
     public static void addExtraMainSection(ResourceLocation id) {
         if (contains(EXTRA_MAIN_SECTIONS.get(), id)) {
             return;
@@ -1382,7 +1650,7 @@ public class Config {
         List<String> updated = new ArrayList<>(EXTRA_MAIN_SECTIONS.get());
         updated.add(id.toString());
         EXTRA_MAIN_SECTIONS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void removeExtraMainSection(ResourceLocation id) {
@@ -1390,7 +1658,7 @@ public class Config {
             return;
         }
         EXTRA_MAIN_SECTIONS.set(withoutValue(EXTRA_MAIN_SECTIONS.get(), id));
-        SPEC.save();
+        save();
     }
 
     public static Set<ResourceLocation> extraMainSections() {
@@ -1404,13 +1672,14 @@ public class Config {
         return out;
     }
 
+    // Section order
     public static void setSectionOrder(List<ResourceLocation> ids) {
         List<String> updated = new ArrayList<>();
         for (ResourceLocation id : ids) {
             updated.add(id.toString());
         }
         SECTION_ORDER.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static List<ResourceLocation> applyOrderStable(List<ResourceLocation> ids) {
@@ -1424,44 +1693,8 @@ public class Config {
         return out;
     }
 
-    public static boolean isNativeSeeded(ResourceLocation id) {
-        return contains(NATIVE_SEEDED.get(), id);
-    }
-
-    public static void markNativeSeeded(ResourceLocation id) {
-        if (contains(NATIVE_SEEDED.get(), id)) {
-            return;
-        }
-        List<String> updated = new ArrayList<>(NATIVE_SEEDED.get());
-        updated.add(id.toString());
-        NATIVE_SEEDED.set(updated);
-        SPEC.save();
-    }
-
-    public static void clearNativeSeeded(ResourceLocation id) {
-        if (!contains(NATIVE_SEEDED.get(), id)) {
-            return;
-        }
-        NATIVE_SEEDED.set(withoutValue(NATIVE_SEEDED.get(), id));
-        SPEC.save();
-    }
-
     public static boolean bannerDrawDiagnostics() {
         return BANNER_DRAW_DIAGNOSTICS.get();
-    }
-
-    public static final int NATIVE_SEED_CURRENT = 3;
-
-    public static boolean nativeSeedOutdated() {
-        return NATIVE_SEED_VERSION.get() < NATIVE_SEED_CURRENT;
-    }
-
-    public static void finishNativeSeed() {
-        if (!nativeSeedOutdated()) {
-            return;
-        }
-        NATIVE_SEED_VERSION.set(NATIVE_SEED_CURRENT);
-        SPEC.save();
     }
 
     private static List<? extends String> effectiveSectionOrder() {
@@ -1485,26 +1718,22 @@ public class Config {
         return out;
     }
 
-    public static boolean rainbowMode() {
-        return RAINBOW_MODE.get();
-    }
-
-    public static void setRainbowMode(boolean value) {
-        RAINBOW_MODE.set(value);
-        SPEC.save();
-    }
-
+    // Banner colors
     public static ColorSpec bannerColorFor(ResourceLocation id) {
-        if (rainbowMode()) {
-            List<ResourceLocation> ordered = rainbowOrder();
-            return ColorSpec.solid(rainbowBannerColor(ordered.indexOf(id), ordered.size()));
-        }
         ColorSpec override = lookupColorSpec(SECTION_COLORS.get(), id, true);
-        if (override != null) {
-            return override;
-        }
+        return override != null ? override : bannerColorBaseline(id);
+    }
+
+    public static ColorSpec bannerColorBaseline(ResourceLocation id) {
         ColorSpec pack = packColorSpec(id);
-        return pack != null ? pack : defaultBannerSpec();
+        if (pack != null) {
+            return pack;
+        }
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.bannerColor() != null) {
+            return ColorSpec.solid(declared.bannerColor());
+        }
+        return defaultBannerSpec();
     }
 
     private static ColorSpec packColorSpec(ResourceLocation id) {
@@ -1524,13 +1753,14 @@ public class Config {
         List<String> updated = withoutEntry(SECTION_COLORS.get(), id);
         updated.add(id + " = " + formatColorSpec(spec, true));
         SECTION_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static String formatHex(int argb) {
         return String.format(Locale.ROOT, "#%08X", argb);
     }
 
+    // Banner images
     private static final String BANNER_NONE = "none";
 
     public static String bannerRefFor(ResourceLocation id) {
@@ -1538,7 +1768,29 @@ public class Config {
         if (player != null) {
             return BANNER_NONE.equals(player) ? null : player;
         }
-        return PackDefaults.bannerFor(id);
+        String declared = declaredBannerRef(id);
+        if (declared != null) {
+            return declared;
+        }
+        return hasColorOverride(id) ? null : SectionArt.curatedRef(id);
+    }
+
+    public static String bannerRefBaseline(ResourceLocation id) {
+        String declared = declaredBannerRef(id);
+        return declared != null ? declared : SectionArt.curatedRef(id);
+    }
+
+    private static String declaredBannerRef(ResourceLocation id) {
+        String pack = PackDefaults.bannerFor(id);
+        if (pack != null) {
+            return pack;
+        }
+        DeclaredLook declared = DeclaredLooks.of(id);
+        return declared != null ? declared.bannerRef() : null;
+    }
+
+    public static String bannerRefOverride(ResourceLocation id) {
+        return lookupValue(BANNERS.get(), id);
     }
 
     public static boolean hasOwnBanner(ResourceLocation id) {
@@ -1549,16 +1801,25 @@ public class Config {
         return bannerRefFor(id) != null;
     }
 
+    // Tinted text boxes
     public static boolean tintedTextBoxFor(ResourceLocation id) {
         Boolean override = lookupBoolean(TEXT_BOX_SECTIONS.get(), id);
-        return override != null ? override : TINTED_TEXT_BOX.get();
+        return override != null ? override : tintedTextBoxBaseline(id);
+    }
+
+    public static boolean tintedTextBoxBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.boxColor() != null) {
+            return (declared.boxColor() >>> 24) != 0;
+        }
+        return TINTED_TEXT_BOX.get();
     }
 
     public static void setTintedTextBoxFor(ResourceLocation id, boolean value) {
         List<String> updated = withoutEntry(TEXT_BOX_SECTIONS.get(), id);
         updated.add(id + " = " + value);
         TEXT_BOX_SECTIONS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearTintedTextBoxFor(ResourceLocation id) {
@@ -1566,13 +1827,14 @@ public class Config {
             return;
         }
         TEXT_BOX_SECTIONS.set(withoutEntry(TEXT_BOX_SECTIONS.get(), id));
-        SPEC.save();
+        save();
     }
 
     public static boolean tintedTextBox() {
         return TINTED_TEXT_BOX.get();
     }
 
+    // Creative menu toggles
     public static boolean showCollapseToggle() {
         return SHOW_COLLAPSE_TOGGLE.get();
     }
@@ -1585,6 +1847,9 @@ public class Config {
         return STICKY_SECTION_BANNERS.get();
     }
 
+    // Icon cache
+    public enum IconSurface { CREATIVE_GRID, CREATIVE_TABS, TAB_STUDIO, JEI, EMI, REI }
+
     public static boolean cacheItemIcons() {
         try {
             return !SPEC.isLoaded() || CACHE_ITEM_ICONS.get();
@@ -1593,44 +1858,25 @@ public class Config {
         }
     }
 
-    public static int menuFramerate() {
+    public static boolean cacheIcons(IconSurface surface) {
         try {
-            return SPEC.isLoaded() ? MENU_FRAMERATE.get() : 60;
-        } catch (Throwable t) {
-            return 60;
-        }
-    }
-
-    public static boolean showItemGroupMarkers() {
-        return ITEM_GROUP_MARKERS.get();
-    }
-
-    public static boolean isItemGroupOpen(String key) {
-        if (key == null) {
-            return false;
-        }
-        for (String entry : OPEN_ITEM_GROUPS.get()) {
-            if (key.equals(entry)) {
+            if (!SPEC.isLoaded()) {
                 return true;
             }
+            return CACHE_ITEM_ICONS.get() && switch (surface) {
+                case CREATIVE_GRID -> CACHE_ICONS_CREATIVE.get();
+                case CREATIVE_TABS -> CACHE_ICONS_TABS.get();
+                case TAB_STUDIO -> CACHE_ICONS_STUDIO.get();
+                case JEI -> CACHE_ICONS_JEI.get();
+                case EMI -> CACHE_ICONS_EMI.get();
+                case REI -> CACHE_ICONS_REI.get();
+            };
+        } catch (Throwable t) {
+            return true;
         }
-        return false;
     }
 
-    public static void setItemGroupOpen(String key, boolean open) {
-        if (key == null || open == isItemGroupOpen(key)) {
-            return;
-        }
-        List<String> updated = new ArrayList<>(OPEN_ITEM_GROUPS.get());
-        if (open) {
-            updated.add(key);
-        } else {
-            updated.remove(key);
-        }
-        OPEN_ITEM_GROUPS.set(updated);
-        SPEC.save();
-    }
-
+    // Collapsed sections
     public static boolean isSectionCollapsed(ResourceLocation id) {
         return contains(COLLAPSED_SECTIONS.get(), id);
     }
@@ -1647,30 +1893,77 @@ public class Config {
             updated = withoutValue(COLLAPSED_SECTIONS.get(), id);
         }
         COLLAPSED_SECTIONS.set(updated);
-        SPEC.save();
+        save();
     }
 
+    // Menu toggles
     public static boolean classicOrganizerLayout() {
         return CLASSIC_ORGANIZER_LAYOUT.get();
     }
 
-    public static void setTintedTextBox(boolean value) {
-        TINTED_TEXT_BOX.set(value);
-        SPEC.save();
+    public static boolean classicColorEditor() {
+        return CLASSIC_COLOR_EDITOR.get();
     }
 
+    public static TabEditorLayout tabEditorLayout() {
+        try {
+            return SPEC.isLoaded() ? TAB_EDITOR_LAYOUT.get() : TabEditorLayout.TOP_BAR;
+        } catch (Throwable t) {
+            return TabEditorLayout.TOP_BAR;
+        }
+    }
+
+    public static boolean classicTabEditor() {
+        try {
+            return SPEC.isLoaded() && CLASSIC_TAB_EDITOR.get();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static boolean musicButton() {
+        try {
+            return !SPEC.isLoaded() || MUSIC_BUTTON.get();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static boolean libraryGroupByMod() {
+        try {
+            return !SPEC.isLoaded() || LIBRARY_GROUP_BY_MOD.get();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static void setTintedTextBox(boolean value) {
+        TINTED_TEXT_BOX.set(value);
+        save();
+    }
+
+    // Box colors
     public static int boxColorFor(ResourceLocation id) {
         Integer override = lookupColor(BOX_COLORS.get(), id);
-        return override != null ? override : DEFAULT_BOX_COLOR.get();
+        return override != null ? override : boxColorBaseline(id);
+    }
+
+    public static int boxColorBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.boxColor() != null) {
+            return declared.boxColor();
+        }
+        return DEFAULT_BOX_COLOR.get();
     }
 
     public static void setBoxColor(ResourceLocation id, int argb) {
         List<String> updated = withoutEntry(BOX_COLORS.get(), id);
         updated.add(id + " = " + formatHex(argb));
         BOX_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
+    // Box textures
     public static String boxTextureRefFor(ResourceLocation id) {
         return lookupValue(BOX_TEXTURES.get(), id);
     }
@@ -1683,7 +1976,7 @@ public class Config {
         List<String> updated = withoutEntry(BOX_TEXTURES.get(), id);
         updated.add(id + " = " + ref);
         BOX_TEXTURES.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearSectionBoxTexture(ResourceLocation id) {
@@ -1691,16 +1984,22 @@ public class Config {
             return;
         }
         BOX_TEXTURES.set(withoutEntry(BOX_TEXTURES.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Text colors
     public static ColorSpec textColorFor(ResourceLocation id) {
-        if (rainbowMode()) {
-            List<ResourceLocation> ordered = rainbowOrder();
-            return ColorSpec.solid(rainbowTextColor(ordered.indexOf(id), ordered.size()));
-        }
         ColorSpec override = lookupColorSpec(TEXT_COLORS.get(), id, false);
-        return override != null ? override : defaultTextSpec();
+        return override != null ? override : textColorBaseline(id);
+    }
+
+    public static ColorSpec textColorBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.textColor() != null) {
+            return ColorSpec.solid(declared.textColor());
+        }
+        ColorSpec builtin = BuiltinLooks.textColor(id);
+        return builtin != null ? builtin : defaultTextSpec();
     }
 
     public static ColorSpec defaultTextSpec() {
@@ -1711,54 +2010,43 @@ public class Config {
         List<String> updated = withoutEntry(TEXT_COLORS.get(), id);
         updated.add(id + " = " + formatColorSpec(spec, false));
         TEXT_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
-    public static IndexPanelStyle indexPanelStyle() {
-        return INDEX_PANEL_STYLE.get();
+    // Mirrored settings
+    public static void mirror(ModConfigSpec.ConfigValue<?> changed) {
+        if (changed == INDEX_PANEL_STYLE) {
+            CLASSIC_SECTION_SIDEBAR.set(INDEX_PANEL_STYLE.get() == IndexPanelStyle.CLASSIC);
+        } else if (changed == CLASSIC_SECTION_SIDEBAR) {
+            INDEX_PANEL_STYLE.set(CLASSIC_SECTION_SIDEBAR.get() ? IndexPanelStyle.CLASSIC : IndexPanelStyle.INTEGRATED);
+        }
     }
 
-    public static void setIndexPanelStyle(IndexPanelStyle style) {
-        INDEX_PANEL_STYLE.set(style);
-        SPEC.save();
-    }
-
+    // Sidebar side
     public static SidebarSide colorsSidebarSide() {
         return COLORS_SIDEBAR_SIDE.get();
     }
 
     public static void setColorsSidebarSide(SidebarSide side) {
         COLORS_SIDEBAR_SIDE.set(side);
-        SPEC.save();
+        save();
     }
 
-    public static ArrangerStyle arrangerStyle() {
-        return ARRANGER_STYLE.get();
+    // Tab editor tips
+    public static boolean tabEditorTips() {
+        try {
+            return !SPEC.isLoaded() || TAB_EDITOR_TIPS.get();
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
-    public static void setArrangerStyle(ArrangerStyle style) {
-        ARRANGER_STYLE.set(style);
-        SPEC.save();
+    public static void setTabEditorTips(boolean show) {
+        TAB_EDITOR_TIPS.set(show);
+        save();
     }
 
-    public static MenuStyle menuStyle() {
-        return MENU_STYLE.get();
-    }
-
-    public static void setMenuStyle(MenuStyle style) {
-        MENU_STYLE.set(style);
-        SPEC.save();
-    }
-
-    public static boolean menuStyleTransparent() {
-        return MENU_STYLE_TRANSPARENT.get();
-    }
-
-    public static void setMenuStyleTransparent(boolean transparent) {
-        MENU_STYLE_TRANSPARENT.set(transparent);
-        SPEC.save();
-    }
-
+    // Menu accent
     public static final int MENU_ACCENT_NEUTRAL = -1;
     public static final int MENU_ACCENT_DEFAULT = 205;
 
@@ -1768,142 +2056,41 @@ public class Config {
 
     public static void setMenuAccentHue(int hue) {
         MENU_ACCENT_HUE.set(hue);
-        SPEC.save();
+        save();
     }
 
     public static void setMenuAccentHueLive(int hue) {
         MENU_ACCENT_HUE.set(hue);
     }
 
-    public static final int MENU_SATURATION_DEFAULT = 100;
-    public static final int MENU_SATURATION_MAX = 200;
-
-    private static ModConfigSpec.IntValue accentSaturationFor(MenuStyle style) {
-        return switch (style) {
-            case ESSENTIAL -> MENU_ACCENT_SATURATION_ESSENTIAL;
-            case DEFAULT_MODERN -> MENU_ACCENT_SATURATION_MODERN;
-            case DEFAULT -> MENU_ACCENT_SATURATION_DEFAULT;
-            default -> MENU_ACCENT_SATURATION_CREATE;
-        };
-    }
-
     public static int menuAccentSaturation() {
-        return accentSaturationFor(menuStyle()).get();
+        return MENU_ACCENT_SATURATION_DEFAULT.get();
     }
 
     public static void setMenuAccentSaturation(int percent) {
-        accentSaturationFor(menuStyle()).set(Math.clamp(percent, 0, MENU_SATURATION_MAX));
-        SPEC.save();
+        MENU_ACCENT_SATURATION_DEFAULT.set(Math.clamp(percent, 0, MENU_SATURATION_MAX));
+        save();
     }
 
     public static void setMenuAccentSaturationLive(int percent) {
-        accentSaturationFor(menuStyle()).set(Math.clamp(percent, 0, MENU_SATURATION_MAX));
+        MENU_ACCENT_SATURATION_DEFAULT.set(Math.clamp(percent, 0, MENU_SATURATION_MAX));
     }
 
     public static void resetMenuAccentSaturation() {
-        ModConfigSpec.IntValue value = accentSaturationFor(menuStyle());
-        value.set(value.getDefault());
-        SPEC.save();
+        MENU_ACCENT_SATURATION_DEFAULT.set(MENU_ACCENT_SATURATION_DEFAULT.getDefault());
+        save();
     }
 
-    public static SfxStyle sfxStyle() {
-        return SFX_STYLE.get();
-    }
-
+    // Sound and animation switches
     public static boolean sfxOn(ModConfigSpec.BooleanValue toggle) {
         return SFX_ENABLED.get() && toggle.get();
-    }
-
-    public static boolean swooshOn(ModConfigSpec.BooleanValue route) {
-        return animOn(SWOOSH_ENABLED) && route.get();
-    }
-
-    public static int swooshOutMs() {
-        return SWOOSH_OUT_MS.get();
-    }
-
-    public static int swooshHoldMs() {
-        return SWOOSH_HOLD_MS.get();
-    }
-
-    public static int swooshInMs() {
-        return SWOOSH_IN_MS.get();
-    }
-
-    public static int swooshTravel() {
-        return SWOOSH_TRAVEL.get();
-    }
-
-    public static SwooshDirection swooshDepthDirection() {
-        return SWOOSH_DEPTH_DIRECTION.get();
-    }
-
-    public static void setSwooshDepthDirection(SwooshDirection value) {
-        SWOOSH_DEPTH_DIRECTION.set(value);
-    }
-
-    public static boolean swooshFade() {
-        return SWOOSH_FADE.get();
-    }
-
-    public static SwooshExit swooshExitCurve() {
-        return SWOOSH_EXIT_CURVE.get();
-    }
-
-    public static SwooshEnter swooshEnterCurve() {
-        return SWOOSH_ENTER_CURVE.get();
-    }
-
-    public static void setSwooshOutMs(int value) {
-        SWOOSH_OUT_MS.set(Math.clamp(value, 40, 600));
-    }
-
-    public static void setSwooshHoldMs(int value) {
-        SWOOSH_HOLD_MS.set(Math.clamp(value, 0, 300));
-    }
-
-    public static void setSwooshInMs(int value) {
-        SWOOSH_IN_MS.set(Math.clamp(value, 40, 800));
-    }
-
-    public static void setSwooshTravel(int value) {
-        SWOOSH_TRAVEL.set(Math.clamp(value, 4, 320));
-    }
-
-    public static void setSwooshFade(boolean value) {
-        SWOOSH_FADE.set(value);
-    }
-
-    public static void setSwooshExitCurve(SwooshExit value) {
-        SWOOSH_EXIT_CURVE.set(value);
-    }
-
-    public static void setSwooshEnterCurve(SwooshEnter value) {
-        SWOOSH_ENTER_CURVE.set(value);
-    }
-
-    public static void saveSwoosh() {
-        SPEC.save();
     }
 
     public static boolean animOn(ModConfigSpec.BooleanValue toggle) {
         return ANIM_ENABLED.get() && toggle.get();
     }
 
-    public static void setSfxStyle(SfxStyle style) {
-        SFX_STYLE.set(style);
-        SPEC.save();
-    }
-
-    public static ArrangerLayout arrangerLayout() {
-        return ARRANGER_LAYOUT.get();
-    }
-
-    public static void setArrangerLayout(ArrangerLayout layout) {
-        ARRANGER_LAYOUT.set(layout);
-        SPEC.save();
-    }
-
+    // Tab order
     public static List<ResourceLocation> tabOrder() {
         List<ResourceLocation> out = new ArrayList<>();
         for (String entry : TAB_ORDER.get()) {
@@ -1921,108 +2108,213 @@ public class Config {
             out.add(id.toString());
         }
         TAB_ORDER.set(out);
-        SPEC.save();
+        save();
     }
 
+    // Tour progress access
+    private static ModConfigSpec.EnumValue<TourState> tourValue(Tour tour) {
+        return switch (tour) {
+            case MENU -> MENU_TOUR;
+            case STUDIO -> STUDIO_TOUR;
+            case EDITOR -> EDITOR_TOUR;
+            case ARRANGER -> ARRANGER_TOUR;
+            case BANNER -> BANNER_TOUR;
+            case BANNER_IMAGE -> BANNER_IMAGE_TOUR;
+            case BANNER_COLOR -> BANNER_COLOR_TOUR;
+            case ADD_SECTION -> ADD_SECTION_TOUR;
+        };
+    }
+
+    public static TourState tourState(Tour tour) {
+        return tourValue(tour).get();
+    }
+
+    public static void setTourState(Tour tour, TourState value) {
+        tourValue(tour).set(value);
+        save();
+    }
+
+    public static void resetTours() {
+        for (Tour tour : Tour.values()) {
+            tourValue(tour).set(TourState.NEW);
+        }
+        save();
+    }
+
+    // Hint flags
     public static boolean editorHintSeen() {
         return EDITOR_HINT_SEEN.get();
     }
 
     public static void setEditorHintSeen(boolean value) {
         EDITOR_HINT_SEEN.set(value);
-        SPEC.save();
+        save();
     }
 
+    public static boolean tabHintSeen() {
+        return TAB_HINT_SEEN.get();
+    }
+
+    public static void setTabHintSeen(boolean value) {
+        TAB_HINT_SEEN.set(value);
+        save();
+    }
+
+    public static boolean sectionHintSeen() {
+        return SECTION_HINT_SEEN.get();
+    }
+
+    public static void setSectionHintSeen(boolean value) {
+        SECTION_HINT_SEEN.set(value);
+        save();
+    }
+
+    // Simple toggles
     public static boolean bannerEditorPreviewTop() {
         return BANNER_EDITOR_PREVIEW_TOP.get();
+    }
+
+    public static boolean creativeSearchButton() {
+        return CREATIVE_SEARCH_BUTTON.get();
+    }
+
+    public static boolean creativeEditButton() {
+        return CREATIVE_EDIT_BUTTON.get();
+    }
+
+    public static boolean creativeSectionButton() {
+        return CREATIVE_SECTION_BUTTON.get();
+    }
+
+    public static boolean smoothCreativeGrid() {
+        return SMOOTH_CREATIVE_GRID.get();
+    }
+
+    public static boolean recipeViewerSmoothScroll() {
+        try {
+            return !SPEC.isLoaded() || RECIPE_VIEWER_SMOOTH_SCROLL.get();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    public static boolean fabricPageArrows() {
+        return FABRIC_PAGE_ARROWS.get();
+    }
+
+    public static ToolsLook creativeToolsLook() {
+        return CREATIVE_TOOLS_LOOK.get();
+    }
+
+    public static boolean classicSectionSidebar() {
+        return CLASSIC_SECTION_SIDEBAR.get();
+    }
+
+    public static int itemHighlightColor() {
+        return ITEM_HIGHLIGHT_COLOR.get();
+    }
+
+    public static boolean organizerBannerRows() {
+        return ORGANIZER_BANNER_ROWS.get();
+    }
+
+    public static boolean seasonalTitles() {
+        return SEASONAL_TITLES.get();
     }
 
     public static int gradientCellSize() {
         return GRADIENT_CELL_SIZE.get();
     }
 
+    public static float itemHighlightFadeInMs() {
+        return ITEM_HIGHLIGHT_FADE_IN_MS.get();
+    }
+
+    public static float itemHighlightFadeOutMs() {
+        return ITEM_HIGHLIGHT_FADE_OUT_MS.get();
+    }
+
+    // Secondary text color
     public static ColorSpec textSecondaryColorFor(ResourceLocation id) {
+        String own = lookupValue(TEXT_SECONDARY_COLORS.get(), id);
+        if (own != null) {
+            if (TEXT_SECONDARY_NONE.equals(own.trim())) {
+                return null;
+            }
+            ColorSpec override = parseColorSpecEntry(own, false);
+            if (override != null) {
+                return override;
+            }
+        }
+        return textSecondaryColorBaseline(id);
+    }
+
+    private static final String TEXT_SECONDARY_NONE = "none";
+
+    public static void hideTextSecondaryColor(ResourceLocation id) {
+        if (textSecondaryColorBaseline(id) == null) {
+            clearTextSecondaryColor(id);
+            return;
+        }
+        List<String> updated = withoutEntry(TEXT_SECONDARY_COLORS.get(), id);
+        updated.add(id + " = " + TEXT_SECONDARY_NONE);
+        TEXT_SECONDARY_COLORS.set(updated);
+        save();
+    }
+
+    public static ColorSpec textSecondaryColorBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.textSecondaryColor() != null) {
+            return ColorSpec.solid(declared.textSecondaryColor());
+        }
         if (!TWO_TONE_TEXT.get()) {
             return null;
         }
-        if (rainbowMode()) {
-            List<ResourceLocation> ordered = rainbowOrder();
-            return ColorSpec.solid(rainbowTextSecondaryColor(ordered.indexOf(id), ordered.size()));
-        }
-        ColorSpec override = lookupColorSpec(TEXT_SECONDARY_COLORS.get(), id, false);
-        return override != null ? override : defaultTextSecondarySpec();
+        ColorSpec builtin = BuiltinLooks.textSecondaryColor(id);
+        return builtin != null ? builtin : defaultTextSecondarySpec();
     }
 
     public static ColorSpec defaultTextSecondarySpec() {
         return composeDefaultSpec(DEFAULT_TEXT_SECONDARY_COLOR.get(), DEFAULT_TEXT_SECONDARY_GRADIENT.get(), false);
     }
 
-    public static int rainbowBannerColor(int index, int total) {
-        return 0xFF000000 | ColorUtil.hsvToRgb(rainbowHue(index, total), 0.65f, 0.55f);
-    }
-
-    public static int rainbowTextColor(int index, int total) {
-        return 0xFF000000 | ColorUtil.hsvToRgb(rainbowHue(index, total), 0.25f, 1.0f);
-    }
-
-    public static int rainbowTextSecondaryColor(int index, int total) {
-        return 0xFF000000 | ColorUtil.hsvToRgb(rainbowHue(index, total), 0.75f, 0.75f);
-    }
-
-    private static float rainbowHue(int index, int total) {
-        if (index < 0 || total <= 1) {
-            return 0f;
-        }
-        return (float) index / total;
-    }
-
-    private static final long RAINBOW_ORDER_CACHE_TTL_MS = 250;
-    private static List<ResourceLocation> rainbowOrderCache = List.of();
-    private static long rainbowOrderCacheAt = -RAINBOW_ORDER_CACHE_TTL_MS;
-
-    private static List<ResourceLocation> rainbowOrder() {
-        long now = System.currentTimeMillis();
-        if (now - rainbowOrderCacheAt < RAINBOW_ORDER_CACHE_TTL_MS) {
-            return rainbowOrderCache;
-        }
-        List<ResourceLocation> ordered = new ArrayList<>();
-        for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
-            if (!entry.readOnly()) {
-                ordered.add(entry.id());
-            }
-        }
-        rainbowOrderCache = ordered;
-        rainbowOrderCacheAt = now;
-        return ordered;
-    }
-
     public static void setTextSecondaryColor(ResourceLocation id, ColorSpec spec) {
         List<String> updated = withoutEntry(TEXT_SECONDARY_COLORS.get(), id);
         updated.add(id + " = " + formatColorSpec(spec, false));
         TEXT_SECONDARY_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearTextSecondaryColor(ResourceLocation id) {
-        if (textSecondaryColorFor(id) == null) {
+        if (lookupValue(TEXT_SECONDARY_COLORS.get(), id) == null) {
             return;
         }
         TEXT_SECONDARY_COLORS.set(withoutEntry(TEXT_SECONDARY_COLORS.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Title text shadow
     public static boolean titleTextShadow(ResourceLocation id) {
         Boolean override = lookupBoolean(TITLE_TEXT_SHADOW_SECTIONS.get(), id);
-        return override != null ? override : TITLE_TEXT_SHADOW.get();
+        return override != null ? override : titleTextShadowBaseline(id);
+    }
+
+    public static boolean titleTextShadowBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.textShadow() != null) {
+            return declared.textShadow();
+        }
+        return TITLE_TEXT_SHADOW.get();
     }
 
     public static void setTitleTextShadow(ResourceLocation id, boolean shadow) {
         List<String> updated = withoutEntry(TITLE_TEXT_SHADOW_SECTIONS.get(), id);
         updated.add(id + " = " + shadow);
         TITLE_TEXT_SHADOW_SECTIONS.set(updated);
-        SPEC.save();
+        save();
     }
 
+    // Text outline color
     public static ColorSpec textOutlineColorFor(ResourceLocation id) {
         return lookupColorSpec(TEXT_OUTLINE_COLORS.get(), id, false);
     }
@@ -2035,7 +2327,7 @@ public class Config {
         List<String> updated = withoutEntry(TEXT_OUTLINE_COLORS.get(), id);
         updated.add(id + " = " + formatColorSpec(spec, false));
         TEXT_OUTLINE_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearTextOutlineColor(ResourceLocation id) {
@@ -2043,38 +2335,147 @@ public class Config {
             return;
         }
         TEXT_OUTLINE_COLORS.set(withoutEntry(TEXT_OUTLINE_COLORS.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Text shadow color
     public static Integer textShadowColorFor(ResourceLocation id) {
-        return lookupColor(TEXT_SHADOW_COLORS.get(), id);
+        ColorSpec override = lookupColorSpec(TEXT_SHADOW_COLORS.get(), id, false);
+        if (override != null) {
+            return override.color1();
+        }
+        return textShadowColorBaseline(id);
+    }
+
+    public static ColorSpec textShadowSpecFor(ResourceLocation id) {
+        ColorSpec override = lookupColorSpec(TEXT_SHADOW_COLORS.get(), id, false);
+        if (override != null) {
+            return override;
+        }
+        Integer baseline = textShadowColorBaseline(id);
+        return baseline != null ? ColorSpec.solid(baseline) : null;
+    }
+
+    public static void setTextShadowSpec(ResourceLocation id, ColorSpec spec) {
+        List<String> updated = withoutEntry(TEXT_SHADOW_COLORS.get(), id);
+        updated.add(id + " = " + formatColorSpec(spec, false));
+        TEXT_SHADOW_COLORS.set(updated);
+        save();
+    }
+
+    // Text outline shape
+    public static boolean textOutlineSquare(ResourceLocation id) {
+        return "square".equalsIgnoreCase(lookupValue(TEXT_OUTLINE_SHAPES.get(), id));
+    }
+
+    public static void setTextOutlineSquare(ResourceLocation id, boolean square) {
+        if (!square) {
+            clearKeyed(TEXT_OUTLINE_SHAPES, id);
+            return;
+        }
+        List<String> updated = withoutEntry(TEXT_OUTLINE_SHAPES.get(), id);
+        updated.add(id + " = square");
+        TEXT_OUTLINE_SHAPES.set(updated);
+        save();
+    }
+
+    // Text shadow offset
+    public static int[] textShadowOffset(ResourceLocation id) {
+        int[] parsed = parseShadowOffset(lookupValue(TEXT_SHADOW_OFFSETS.get(), id));
+        return parsed != null ? parsed : new int[] {SHADOW_OFFSET_DEFAULT, SHADOW_OFFSET_DEFAULT};
+    }
+
+    public static void setTextShadowOffset(ResourceLocation id, int dx, int dy) {
+        if (dx == SHADOW_OFFSET_DEFAULT && dy == SHADOW_OFFSET_DEFAULT) {
+            clearKeyed(TEXT_SHADOW_OFFSETS, id);
+            return;
+        }
+        List<String> updated = withoutEntry(TEXT_SHADOW_OFFSETS.get(), id);
+        updated.add(id + " = " + dx + "," + dy);
+        TEXT_SHADOW_OFFSETS.set(updated);
+        save();
+    }
+
+    // Shadow offset parsing
+    private static int[] parseShadowOffset(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String[] xy = raw.split(",");
+        if (xy.length != 2) {
+            return null;
+        }
+        try {
+            int dx = Integer.parseInt(xy[0].trim());
+            int dy = Integer.parseInt(xy[1].trim());
+            if (Math.abs(dx) > SHADOW_OFFSET_MAX || Math.abs(dy) > SHADOW_OFFSET_MAX) {
+                return null;
+            }
+            return new int[] {dx, dy};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // Validators
+    private static boolean isValidOutlineShape(final Object obj) {
+        if (!(obj instanceof String s)) {
+            return false;
+        }
+        String[] parts = s.split("=", 2);
+        return parts.length == 2 && ResourceLocation.tryParse(parts[0].trim()) != null
+                && ("square".equalsIgnoreCase(parts[1].trim()) || "plus".equalsIgnoreCase(parts[1].trim()));
+    }
+
+    private static boolean isValidShadowOffset(final Object obj) {
+        if (!(obj instanceof String s)) {
+            return false;
+        }
+        String[] parts = s.split("=", 2);
+        return parts.length == 2 && ResourceLocation.tryParse(parts[0].trim()) != null
+                && parseShadowOffset(parts[1].trim()) != null;
+    }
+
+    // Shadow color edits
+    public static Integer textShadowColorBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        return declared != null ? declared.textShadowColor() : null;
     }
 
     public static void setTextShadowColor(ResourceLocation id, int argb) {
         List<String> updated = withoutEntry(TEXT_SHADOW_COLORS.get(), id);
         updated.add(id + " = " + formatHex(argb));
         TEXT_SHADOW_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearTextShadowColor(ResourceLocation id) {
-        if (textShadowColorFor(id) == null) {
+        if (lookupValue(TEXT_SHADOW_COLORS.get(), id) == null) {
             return;
         }
         TEXT_SHADOW_COLORS.set(withoutEntry(TEXT_SHADOW_COLORS.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Two-tone split
     public static float twoToneSplitFor(ResourceLocation id) {
         Float override = lookupFraction(TEXT_SPLITS.get(), id);
-        return override != null ? override : DEFAULT_TWO_TONE_SPLIT.get().floatValue();
+        return override != null ? override : twoToneSplitBaseline(id);
+    }
+
+    public static float twoToneSplitBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.twoToneSplit() != null) {
+            return declared.twoToneSplit();
+        }
+        return DEFAULT_TWO_TONE_SPLIT.get().floatValue();
     }
 
     public static void setTwoToneSplit(ResourceLocation id, float fraction) {
         List<String> updated = withoutEntry(TEXT_SPLITS.get(), id);
         updated.add(id + " = " + fraction);
         TEXT_SPLITS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearTwoToneSplit(ResourceLocation id) {
@@ -2082,9 +2483,10 @@ public class Config {
             return;
         }
         TEXT_SPLITS.set(withoutEntry(TEXT_SPLITS.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Scroll cutoff
     public static float scrollCutoffFor(ResourceLocation id) {
         Float override = lookupFraction(SCROLL_CUTOFFS.get(), id);
         return override != null ? override : DEFAULT_SCROLL_CUTOFF.get().floatValue();
@@ -2094,33 +2496,52 @@ public class Config {
         List<String> updated = withoutEntry(SCROLL_CUTOFFS.get(), id);
         updated.add(id + " = " + fraction);
         SCROLL_CUTOFFS.set(updated);
-        SPEC.save();
+        save();
     }
 
+    // Box darken
     public static float boxDarkenFor(ResourceLocation id) {
         Float override = lookupFraction(BOX_DARKENS.get(), id);
-        return override != null ? override : DEFAULT_BOX_DARKEN.get().floatValue();
+        return override != null ? override : boxDarkenBaseline(id);
+    }
+
+    public static float boxDarkenBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.boxColor() != null) {
+            return 0f;
+        }
+        return DEFAULT_BOX_DARKEN.get().floatValue();
     }
 
     public static void setBoxDarken(ResourceLocation id, float fraction) {
         List<String> updated = withoutEntry(BOX_DARKENS.get(), id);
         updated.add(id + " = " + fraction);
         BOX_DARKENS.set(updated);
-        SPEC.save();
+        save();
     }
 
+    // Box opacity
     public static float boxOpacityFor(ResourceLocation id) {
         Float override = lookupFraction(BOX_OPACITIES.get(), id);
-        return override != null ? override : DEFAULT_BOX_OPACITY.get().floatValue();
+        return override != null ? override : boxOpacityBaseline(id);
+    }
+
+    public static float boxOpacityBaseline(ResourceLocation id) {
+        DeclaredLook declared = DeclaredLooks.of(id);
+        if (declared != null && declared.boxColor() != null) {
+            return 1f;
+        }
+        return DEFAULT_BOX_OPACITY.get().floatValue();
     }
 
     public static void setBoxOpacity(ResourceLocation id, float fraction) {
         List<String> updated = withoutEntry(BOX_OPACITIES.get(), id);
         updated.add(id + " = " + fraction);
         BOX_OPACITIES.set(updated);
-        SPEC.save();
+        save();
     }
 
+    // Highlight color
     public static Integer highlightColorFor(ResourceLocation id) {
         return lookupColor(HIGHLIGHT_COLORS.get(), id);
     }
@@ -2129,7 +2550,7 @@ public class Config {
         List<String> updated = withoutEntry(HIGHLIGHT_COLORS.get(), id);
         updated.add(id + " = " + formatHex(argb));
         HIGHLIGHT_COLORS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearHighlightColor(ResourceLocation id) {
@@ -2137,18 +2558,29 @@ public class Config {
             return;
         }
         HIGHLIGHT_COLORS.set(withoutEntry(HIGHLIGHT_COLORS.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Banner gallery settings
     public static boolean showAllBanners() {
         return SHOW_ALL_BANNERS.get();
     }
 
     public static void setShowAllBanners(boolean value) {
         SHOW_ALL_BANNERS.set(value);
-        SPEC.save();
+        save();
     }
 
+    public static int bannerGalleryColumns() {
+        return BANNER_GALLERY_COLUMNS.get();
+    }
+
+    public static void setBannerGalleryColumns(int value) {
+        BANNER_GALLERY_COLUMNS.set(Math.clamp(value, 1, GALLERY_COLUMNS_MAX));
+        save();
+    }
+
+    // Online fetch settings
     public static boolean fetchOnlineBanners() {
         return FETCH_ONLINE_BANNERS.get();
     }
@@ -2169,6 +2601,7 @@ public class Config {
         return BOX_MANIFEST_URL.get();
     }
 
+    // Extra banner pools
     public static List<String> extraPoolFor(ResourceLocation id) {
         String key = id.toString();
         List<String> out = new ArrayList<>();
@@ -2188,7 +2621,7 @@ public class Config {
         List<String> updated = new ArrayList<>(EXTRA_BANNER_POOL.get());
         updated.add(id + " = " + ref);
         EXTRA_BANNER_POOL.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void removeExtraPoolEntriesForRef(String ref) {
@@ -2204,15 +2637,16 @@ public class Config {
         }
         if (changed) {
             EXTRA_BANNER_POOL.set(updated);
-            SPEC.save();
+            save();
         }
     }
 
+    // Banner image edits
     public static void setSectionBanner(ResourceLocation id, String ref) {
         List<String> updated = withoutEntry(BANNERS.get(), id);
         updated.add(id + " = " + ref);
         BANNERS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void setSectionBanners(Map<ResourceLocation, String> refs) {
@@ -2222,28 +2656,73 @@ public class Config {
             updated.add(e.getKey() + " = " + e.getValue());
         }
         BANNERS.set(updated);
-        SPEC.save();
+        save();
+    }
+
+    public static void revealBannerBaseline(ResourceLocation id) {
+        if (declaredBannerRef(id) == null && hasColorOverride(id)) {
+            String curated = SectionArt.curatedRef(id);
+            if (curated != null) {
+                setSectionBanner(id, curated);
+                return;
+            }
+        }
+        clearKeyed(BANNERS, id);
+    }
+
+    // Clearing saved overrides
+    public static void clearSectionColor(ResourceLocation id) {
+        clearKeyed(SECTION_COLORS, id);
+    }
+
+    public static void clearTextColor(ResourceLocation id) {
+        clearKeyed(TEXT_COLORS, id);
+    }
+
+    public static void clearBoxColor(ResourceLocation id) {
+        clearKeyed(BOX_COLORS, id);
+    }
+
+    public static void clearBoxDarken(ResourceLocation id) {
+        clearKeyed(BOX_DARKENS, id);
+    }
+
+    public static void clearBoxOpacity(ResourceLocation id) {
+        clearKeyed(BOX_OPACITIES, id);
+    }
+
+    public static void clearTitleTextShadow(ResourceLocation id) {
+        clearKeyed(TITLE_TEXT_SHADOW_SECTIONS, id);
+    }
+
+    private static void clearKeyed(ModConfigSpec.ConfigValue<List<? extends String>> store, ResourceLocation id) {
+        if (lookupValue(store.get(), id) == null) {
+            return;
+        }
+        store.set(withoutEntry(store.get(), id));
+        save();
     }
 
     public static void clearSectionBanner(ResourceLocation id) {
         String own = lookupValue(BANNERS.get(), id);
-        if (PackDefaults.bannerFor(id) != null) {
+        if (bannerRefBaseline(id) != null) {
             if (BANNER_NONE.equals(own)) {
                 return;
             }
             List<String> updated = withoutEntry(BANNERS.get(), id);
             updated.add(id + " = " + BANNER_NONE);
             BANNERS.set(updated);
-            SPEC.save();
+            save();
             return;
         }
         if (own == null) {
             return;
         }
         BANNERS.set(withoutEntry(BANNERS.get(), id));
-        SPEC.save();
+        save();
     }
 
+    // Animated banners
     public static Integer animatedFrameTicks(ResourceLocation texture) {
         String raw = lookupValue(ANIMATED_BANNERS.get(), texture);
         if (raw == null) {
@@ -2260,7 +2739,7 @@ public class Config {
         List<String> updated = withoutEntry(ANIMATED_BANNERS.get(), texture);
         updated.add(texture + " = " + frameTicks);
         ANIMATED_BANNERS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static boolean bannerAlwaysAnimates(ResourceLocation texture) {
@@ -2274,7 +2753,7 @@ public class Config {
             updated.add(texture + " = true");
         }
         ALWAYS_ANIMATED_BANNERS.set(updated);
-        SPEC.save();
+        save();
     }
 
     public static void clearAnimatedBanner(ResourceLocation texture) {
@@ -2282,9 +2761,10 @@ public class Config {
             return;
         }
         ANIMATED_BANNERS.set(withoutEntry(ANIMATED_BANNERS.get(), texture));
-        SPEC.save();
+        save();
     }
 
+    // Validators
     private static boolean isValidBanner(final Object obj) {
         if (!(obj instanceof String s)) {
             return false;
@@ -2296,7 +2776,14 @@ public class Config {
     }
 
     private static boolean isValidUrl(final Object obj) {
-        return obj instanceof String s && (s.startsWith("http://") || s.startsWith("https://"));
+        if (!(obj instanceof String s) || !(s.startsWith("http://") || s.startsWith("https://"))) {
+            return false;
+        }
+        try {
+            return new URI(s).getAuthority() != null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     private static boolean isValidAnimatedBanner(final Object obj) {
@@ -2314,6 +2801,7 @@ public class Config {
         }
     }
 
+    // List entry helpers
     private static List<String> withoutEntry(List<? extends String> list, ResourceLocation id) {
         String key = id.toString();
         List<String> out = new ArrayList<>();
@@ -2327,49 +2815,264 @@ public class Config {
         return out;
     }
 
-    private static List<ModConfigSpec.ConfigValue<List<? extends String>>> keyedSectionValues() {
-        return List.of(SECTION_COLORS, BANNERS, BOX_COLORS, BOX_TEXTURES, TEXT_COLORS, TEXT_SECONDARY_COLORS,
-                TEXT_OUTLINE_COLORS, HIGHLIGHT_COLORS, SECTION_NAMES, BOX_DARKENS, BOX_OPACITIES,
-                TEXT_SPLITS, SCROLL_CUTOFFS, TEXT_SHADOW_COLORS, TITLE_TEXT_SHADOW_SECTIONS, TEXT_BOX_SECTIONS);
+    // Section store registry
+    public enum Shape { KEYED, MULTI, ROUTE, PLAIN }
+
+    public record SectionStore(ModConfigSpec.ConfigValue<List<? extends String>> value, Shape shape,
+            boolean purgeWithSection, boolean style) {
+        SectionStore(ModConfigSpec.ConfigValue<List<? extends String>> value, Shape shape, boolean purgeWithSection) {
+            this(value, shape, purgeWithSection, false);
+        }
     }
 
-    public static void purgeTabSectionConfig(ResourceLocation tabId) {
-        for (ModConfigSpec.ConfigValue<List<? extends String>> value : keyedSectionValues()) {
-            List<String> kept = new ArrayList<>();
-            for (String entry : value.get()) {
-                int at = entry.indexOf('=');
-                ResourceLocation key = at < 0 ? null : ResourceLocation.tryParse(entry.substring(0, at).trim());
-                if (key != null && tabId.equals(TabLayout.ownerOfSectionId(key))) {
-                    continue;
-                }
-                kept.add(entry);
+    private static List<SectionStore> sectionStores() {
+        return List.of(
+                new SectionStore(SECTION_COLORS, Shape.KEYED, true, true),
+                new SectionStore(BANNERS, Shape.KEYED, true, true),
+                new SectionStore(BOX_COLORS, Shape.KEYED, true, true),
+                new SectionStore(BOX_TEXTURES, Shape.KEYED, true, true),
+                new SectionStore(TEXT_COLORS, Shape.KEYED, true, true),
+                new SectionStore(TEXT_SECONDARY_COLORS, Shape.KEYED, true, true),
+                new SectionStore(TEXT_OUTLINE_COLORS, Shape.KEYED, true, true),
+                new SectionStore(HIGHLIGHT_COLORS, Shape.KEYED, true),
+                new SectionStore(SECTION_NAMES, Shape.KEYED, true, true),
+                new SectionStore(BOX_DARKENS, Shape.KEYED, true, true),
+                new SectionStore(BOX_OPACITIES, Shape.KEYED, true, true),
+                new SectionStore(TEXT_SPLITS, Shape.KEYED, true, true),
+                new SectionStore(SCROLL_CUTOFFS, Shape.KEYED, true),
+                new SectionStore(TEXT_SHADOW_COLORS, Shape.KEYED, true, true),
+                new SectionStore(TEXT_OUTLINE_SHAPES, Shape.KEYED, true, true),
+                new SectionStore(TEXT_SHADOW_OFFSETS, Shape.KEYED, true, true),
+                new SectionStore(TITLE_TEXT_SHADOW_SECTIONS, Shape.KEYED, true, true),
+                new SectionStore(TEXT_BOX_SECTIONS, Shape.KEYED, true, true),
+                new SectionStore(EXTRA_BANNER_POOL, Shape.MULTI, true),
+                new SectionStore(ROUTES, Shape.ROUTE, true),
+                new SectionStore(SECTION_ORDER, Shape.PLAIN, true),
+                new SectionStore(COLLAPSED_SECTIONS, Shape.PLAIN, true),
+                new SectionStore(TAB_ORDER, Shape.PLAIN, true),
+                new SectionStore(FORCE_INCLUDE, Shape.PLAIN, true),
+                new SectionStore(FORCE_EXCLUDE, Shape.PLAIN, true),
+                new SectionStore(EXTRA_MAIN_SECTIONS, Shape.PLAIN, true),
+                new SectionStore(HUB_MOVES, Shape.ROUTE, true),
+                new SectionStore(HUB_PICKS, Shape.ROUTE, true));
+    }
+
+    // Stored section entries
+    public static List<NativeSeedCleanup.Entry> storedSectionEntries(Collection<String> storeNames) {
+        List<NativeSeedCleanup.Entry> out = new ArrayList<>();
+        for (SectionStore store : sectionStores()) {
+            String name = storeName(store.value());
+            if (!storeNames.contains(name) || (store.shape() != Shape.KEYED && store.shape() != Shape.MULTI)) {
+                continue;
             }
-            value.set(kept);
+            for (String entry : store.value().get()) {
+                String[] parts = entry.split("=", 2);
+                if (parts.length == 2) {
+                    out.add(new NativeSeedCleanup.Entry(name, parts[0].trim(), parts[1].trim()));
+                }
+            }
         }
-        SPEC.save();
+        return out;
+    }
+
+    public static int removeSectionEntries(Collection<NativeSeedCleanup.Entry> drop) {
+        if (drop.isEmpty()) {
+            return 0;
+        }
+        Set<NativeSeedCleanup.Entry> wanted = new HashSet<>(drop);
+        int[] removed = {0};
+        batch(() -> {
+            for (SectionStore store : sectionStores()) {
+                String name = storeName(store.value());
+                List<String> kept = new ArrayList<>();
+                for (String entry : store.value().get()) {
+                    String[] parts = entry.split("=", 2);
+                    if (parts.length == 2 && wanted.contains(
+                            new NativeSeedCleanup.Entry(name, parts[0].trim(), parts[1].trim()))) {
+                        removed[0]++;
+                        continue;
+                    }
+                    kept.add(entry);
+                }
+                if (kept.size() != store.value().get().size()) {
+                    store.value().set(kept);
+                }
+            }
+            save();
+        });
+        return removed[0];
+    }
+
+    // Removing animation entries
+    public static int removeAnimationEntries(java.util.function.Predicate<String> textureKey) {
+        int[] removed = {0};
+        batch(() -> {
+            for (ModConfigSpec.ConfigValue<List<? extends String>> value : List.of(ANIMATED_BANNERS,
+                    ALWAYS_ANIMATED_BANNERS)) {
+                List<String> kept = new ArrayList<>();
+                for (String entry : value.get()) {
+                    String[] parts = entry.split("=", 2);
+                    if (parts.length == 2 && textureKey.test(parts[0].trim())) {
+                        removed[0]++;
+                        continue;
+                    }
+                    kept.add(entry);
+                }
+                if (kept.size() != value.get().size()) {
+                    value.set(kept);
+                }
+            }
+            save();
+        });
+        return removed[0];
+    }
+
+    // Store names and style checks
+    private static String storeName(ModConfigSpec.ConfigValue<?> value) {
+        List<String> path = value.getPath();
+        return path.isEmpty() ? "" : path.get(path.size() - 1);
+    }
+
+    public static boolean hasStyleOverride(ResourceLocation id) {
+        if (id == null) {
+            return false;
+        }
+        for (SectionStore store : sectionStores()) {
+            if (store.style() && lookupValue(store.value().get(), id) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Store lookups by shape
+    private static List<ModConfigSpec.ConfigValue<List<? extends String>>> storesOfShape(Shape... shapes) {
+        List<Shape> wanted = List.of(shapes);
+        List<ModConfigSpec.ConfigValue<List<? extends String>>> out = new ArrayList<>();
+        for (SectionStore store : sectionStores()) {
+            if (wanted.contains(store.shape())) {
+                out.add(store.value());
+            }
+        }
+        return out;
+    }
+
+    private static List<ModConfigSpec.ConfigValue<List<? extends String>>> keyedSectionValues() {
+        return storesOfShape(Shape.KEYED);
+    }
+
+    // Purging section config
+    public static void purgeTabSectionConfig(ResourceLocation tabId) {
+        for (ModConfigSpec.ConfigValue<List<? extends String>> value : storesOfShape(Shape.KEYED, Shape.MULTI)) {
+            value.set(withoutTabSections(value.get(), tabId, '='));
+        }
+        for (ModConfigSpec.ConfigValue<List<? extends String>> value : storesOfShape(Shape.PLAIN)) {
+            value.set(withoutTabSections(value.get(), tabId, (char) 0));
+        }
+        save();
+    }
+
+    private static List<String> withoutTabSections(List<? extends String> entries, ResourceLocation tabId,
+            char separator) {
+        List<String> kept = new ArrayList<>();
+        for (String entry : entries) {
+            int at = separator == 0 ? entry.length() : entry.indexOf(separator);
+            ResourceLocation key = at < 0 ? null : ResourceLocation.tryParse(entry.substring(0, at).trim());
+            if (key != null && tabId.equals(TabLayout.ownerOfSectionId(key))) {
+                continue;
+            }
+            kept.add(entry);
+        }
+        return kept;
     }
 
     public static void purgeSectionConfig(ResourceLocation id) {
-        for (ModConfigSpec.ConfigValue<List<? extends String>> value : keyedSectionValues()) {
-            value.set(withoutEntry(value.get(), id));
+        batch(() -> {
+            for (SectionStore store : sectionStores()) {
+                if (!store.purgeWithSection()) {
+                    continue;
+                }
+                List<? extends String> current = store.value().get();
+                switch (store.shape()) {
+                    case KEYED, MULTI -> store.value().set(withoutEntry(current, id));
+                    case ROUTE -> store.value().set(withoutRouteTouching(current, id));
+                    case PLAIN -> store.value().set(withoutValue(current, id));
+                }
+            }
+            save();
+        });
+    }
+
+    // Stale section ids
+    public static List<ResourceLocation> staleSectionIds() {
+        Set<ResourceLocation> referenced = new LinkedHashSet<>();
+        for (SectionStore store : sectionStores()) {
+            if (!store.purgeWithSection()) {
+                continue;
+            }
+            for (String entry : store.value().get()) {
+                switch (store.shape()) {
+                    case KEYED, MULTI -> addParsed(referenced, entry.split("=", 2)[0]);
+                    case ROUTE -> {
+                        for (String part : entry.split(">", 2)) {
+                            addParsed(referenced, part);
+                        }
+                    }
+                    case PLAIN -> addParsed(referenced, entry);
+                }
+            }
         }
-        List<ModConfigSpec.ConfigValue<List<? extends String>>> plain = List.of(
-                SECTION_ORDER, COLLAPSED_SECTIONS, TAB_ORDER,
-                FORCE_INCLUDE, FORCE_EXCLUDE, EXTRA_MAIN_SECTIONS);
-        for (ModConfigSpec.ConfigValue<List<? extends String>> value : plain) {
-            value.set(withoutValue(value.get(), id));
+        List<ResourceLocation> stale = new ArrayList<>();
+        for (ResourceLocation id : referenced) {
+            if (isMissingTab(id)) {
+                stale.add(id);
+            }
         }
+        return stale;
+    }
+
+    private static void addParsed(Set<ResourceLocation> into, String raw) {
+        ResourceLocation id = ResourceLocation.tryParse(raw.trim());
+        if (id != null) {
+            into.add(id);
+        }
+    }
+
+    private static boolean isMissingTab(ResourceLocation id) {
+        if (BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id)) {
+            return false;
+        }
+        if (TabLayout.ownerOfSectionId(id) != null || TabLayoutStore.byId(id) != null) {
+            return false;
+        }
+        return ModList.get().getModContainerById(id.getNamespace()).isEmpty();
+    }
+
+    public static int purgeStaleSections() {
+        List<ResourceLocation> stale = staleSectionIds();
+        if (stale.isEmpty()) {
+            return 0;
+        }
+        batch(() -> {
+            for (ResourceLocation id : stale) {
+                purgeSectionConfig(id);
+            }
+        });
+        return stale.size();
+    }
+
+    // List filtering helpers
+    private static List<String> withoutRouteTouching(List<? extends String> routes, ResourceLocation id) {
         String target = id.toString();
-        List<String> routes = new ArrayList<>();
-        for (String entry : ROUTES.get()) {
+        List<String> out = new ArrayList<>();
+        for (String entry : routes) {
             String[] parts = entry.split(">", 2);
             if (parts.length == 2 && (target.equals(parts[0].trim()) || target.equals(parts[1].trim()))) {
                 continue;
             }
-            routes.add(entry);
+            out.add(entry);
         }
-        ROUTES.set(routes);
-        SPEC.save();
+        return out;
     }
 
     private static List<String> withoutValue(List<? extends String> list, ResourceLocation id) {
@@ -2396,6 +3099,7 @@ public class Config {
         return out;
     }
 
+    // Validators
     private static boolean isValidSectionColor(final Object obj) {
         if (!(obj instanceof String s)) {
             return false;
@@ -2411,6 +3115,17 @@ public class Config {
     }
 
     private static boolean isValidTextColorSpecEntry(final Object obj) {
+        return isValidColorSpecEntry(obj, false);
+    }
+
+    private static boolean isValidTextSecondaryEntry(final Object obj) {
+        if (obj instanceof String s) {
+            String[] parts = s.split("=", 2);
+            if (parts.length == 2 && TEXT_SECONDARY_NONE.equals(parts[1].trim())
+                    && ResourceLocation.tryParse(parts[0].trim()) != null) {
+                return true;
+            }
+        }
         return isValidColorSpecEntry(obj, false);
     }
 
@@ -2450,13 +3165,18 @@ public class Config {
         }
     }
 
+    // Entry index cache
     private static final int INDEX_CACHE_LIMIT = 48;
-    private static final Map<List<? extends String>, Map<String, String>> INDEX_CACHE = new IdentityHashMap<>();
+    private static final Map<List<? extends String>, Map<Character, Map<String, String>>> INDEX_CACHE =
+            new IdentityHashMap<>();
 
     private static synchronized Map<String, String> index(List<? extends String> list, char separator) {
-        Map<String, String> cached = INDEX_CACHE.get(list);
-        if (cached != null) {
-            return cached;
+        Map<Character, Map<String, String>> bySeparator = INDEX_CACHE.get(list);
+        if (bySeparator != null) {
+            Map<String, String> cached = bySeparator.get(separator);
+            if (cached != null) {
+                return cached;
+            }
         }
         Map<String, String> built = new HashMap<>();
         for (String entry : list) {
@@ -2466,13 +3186,18 @@ public class Config {
             }
             built.putIfAbsent(entry.substring(0, at).trim(), entry.substring(at + 1).trim());
         }
-        if (INDEX_CACHE.size() >= INDEX_CACHE_LIMIT) {
-            INDEX_CACHE.clear();
+        if (bySeparator == null) {
+            if (INDEX_CACHE.size() >= INDEX_CACHE_LIMIT) {
+                INDEX_CACHE.clear();
+            }
+            bySeparator = new HashMap<>(2);
+            INDEX_CACHE.put(list, bySeparator);
         }
-        INDEX_CACHE.put(list, built);
+        bySeparator.put(separator, built);
         return built;
     }
 
+    // Value lookups
     private static String lookupValue(List<? extends String> list, ResourceLocation id) {
         return id == null ? null : index(list, '=').get(id.toString());
     }
@@ -2487,6 +3212,7 @@ public class Config {
         return raw == null ? null : parseColorSpecEntry(raw, supportsStyle);
     }
 
+    // Color spec formatting and parsing
     private static ColorSpec composeDefaultSpec(int color1, String gradientSuffix, boolean supportsStyle) {
         if (gradientSuffix == null || gradientSuffix.isEmpty()) {
             return ColorSpec.solid(color1);
@@ -2560,6 +3286,7 @@ public class Config {
         return new ColorSpec(color1, color2, direction, style, ext);
     }
 
+    // Typed lookups
     private static Boolean lookupBoolean(List<? extends String> list, ResourceLocation id) {
         String raw = lookupValue(list, id);
         return raw == null ? null : Boolean.parseBoolean(raw);
@@ -2578,26 +3305,10 @@ public class Config {
     }
 
     public static Integer parseColor(String raw) {
-        String s = raw.trim();
-        if (s.startsWith("#")) {
-            s = s.substring(1);
-        } else if (s.startsWith("0x") || s.startsWith("0X")) {
-            s = s.substring(2);
-        }
-        if (s.isEmpty() || s.length() > 8) {
-            return null;
-        }
-        try {
-            long value = Long.parseLong(s, 16);
-            if (s.length() <= 6) {
-                value |= 0xFF000000L;
-            }
-            return (int) value;
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return ColorUtil.parseHex(raw);
     }
 
+    // Route and list lookups
     private static ResourceLocation lookupRoute(List<? extends String> routes, ResourceLocation id) {
         String raw = index(routes, '>').get(id.toString());
         return raw == null ? null : ResourceLocation.tryParse(raw);
@@ -2611,242 +3322,6 @@ public class Config {
             }
         }
         return false;
-    }
-
-    public static boolean libraryGroupByMod() {
-        try {
-            return !SPEC.isLoaded() || LIBRARY_GROUP_BY_MOD.get();
-        } catch (Throwable t) {
-            return true;
-        }
-    }
-
-    public enum TabEditorLayout { TOP_BAR, SIDE_BAR }
-
-    public static TabEditorLayout tabEditorLayout() {
-        try {
-            return SPEC.isLoaded() ? TAB_EDITOR_LAYOUT.get() : TabEditorLayout.TOP_BAR;
-        } catch (Throwable t) {
-            return TabEditorLayout.TOP_BAR;
-        }
-    }
-
-    public enum DevShoutouts { REAL, SAMPLE, DISABLED }
-
-    public static DevShoutouts devShoutouts() {
-        return DEV_SHOUTOUTS.get();
-    }
-
-    private static boolean isValidModId(final Object obj) {
-        return obj instanceof String s && !s.isBlank() && s.trim().matches("[a-z0-9_.-]+");
-    }
-
-    public static boolean sameModDetection() {
-        return SAME_MOD_DETECTION.get();
-    }
-
-    public static boolean classicCreateOnlyCombines() {
-        return CLASSIC_CREATE_ONLY_COMBINES.get();
-    }
-
-    public static Boolean hubOverride(String modId) {
-        if (HUBS_ON.get().contains(modId)) {
-            return Boolean.TRUE;
-        }
-        return HUBS_OFF.get().contains(modId) ? Boolean.FALSE : null;
-    }
-
-    public static boolean packOn(String modId) {
-        if (PackDefaults.familyOff(modId)) {
-            return false;
-        }
-        if (PackDefaults.familyOn(modId)) {
-            return true;
-        }
-        return !PackDefaults.autoCombineOff();
-    }
-
-    public static ResourceLocation hubPick(String modId) {
-        for (String entry : HUB_PICKS.get()) {
-            String[] parts = entry.split(">", 2);
-            if (parts.length == 2 && parts[0].trim().equals(modId)) {
-                return ResourceLocation.tryParse(parts[1].trim());
-            }
-        }
-        return null;
-    }
-
-    public static List<String> hubPickEntries() {
-        return List.copyOf(HUB_PICKS.get());
-    }
-
-    public static List<String> hubsOffEntries() {
-        return List.copyOf(HUBS_OFF.get());
-    }
-
-    public static List<String> hubsOnEntries() {
-        return List.copyOf(HUBS_ON.get());
-    }
-
-    public static long autoFingerprint(Set<String> namespaces, Set<String> hubCandidates) {
-        long hash = 17;
-        hash = hash * 31 + (SAME_MOD_DETECTION.get() ? 1 : 2);
-        hash = hash * 31 + (CLASSIC_CREATE_ONLY_COMBINES.get() ? 1 : 2);
-        hash = hash * 31 + HUBS_OFF.get().hashCode();
-        hash = hash * 31 + HUBS_ON.get().hashCode();
-        hash = hash * 31 + HUB_PICKS.get().hashCode();
-        hash = hash * 31 + PackDefaults.autoFingerprint();
-        hash = hash * 31 + FamilyProfiles.version();
-        hash = hash * 31 + AddonGroups.hubs().hashCode();
-        if (namespaces.isEmpty()) {
-            return hash;
-        }
-        for (TabLayout layout : TabLayoutStore.all()) {
-            if (namespaces.contains(layout.id().getNamespace()) || touchesNamespace(layout, namespaces)) {
-                hash = hash * 31 + layoutShape(layout).hashCode();
-            }
-        }
-        for (List<? extends String> list : List.of(ROUTES.get(), FORCE_INCLUDE.get())) {
-            for (String entry : list) {
-                for (String part : entry.split(">", 2)) {
-                    ResourceLocation id = ResourceLocation.tryParse(part.trim());
-                    if (id != null && namespaces.contains(id.getNamespace())) {
-                        hash = hash * 31 + entry.hashCode();
-                        break;
-                    }
-                }
-            }
-        }
-        hash = hash * 31 + EXTRA_MAIN_SECTIONS.get().hashCode();
-        for (String entry : FORCE_EXCLUDE.get()) {
-            if (hubCandidates.contains(entry.trim())) {
-                hash = hash * 31 + entry.hashCode();
-            }
-        }
-        return hash;
-    }
-
-    public static Map<ResourceLocation, Integer> inboundRouteCounts() {
-        Map<ResourceLocation, Integer> out = new HashMap<>();
-        for (String entry : ROUTES.get()) {
-            String[] parts = entry.split(">", 2);
-            ResourceLocation target = parts.length == 2 ? ResourceLocation.tryParse(parts[1].trim()) : null;
-            if (target != null) {
-                out.merge(target, 1, Integer::sum);
-            }
-        }
-        for (ResourceLocation member : PackDefaults.routedTabs()) {
-            ResourceLocation target = PackDefaults.routeFor(member);
-            if (target != null) {
-                out.merge(target, 1, Integer::sum);
-            }
-        }
-        for (ResourceLocation hub : AddonGroups.hubs()) {
-            out.merge(hub, 1, Integer::sum);
-        }
-        for (String parent : BUILTIN_ROUTES.values()) {
-            out.merge(ResourceLocation.parse(parent), 1, Integer::sum);
-        }
-        return out;
-    }
-
-    public static int userRoutesInto(ResourceLocation hub) {
-        return subSectionsRoutedTo(hub).size();
-    }
-
-    public static boolean isMeaningful(TabLayout layout) {
-        return layout != null && (layout.isCustom() || !layout.safeEntries().isEmpty()
-                || (layout.name() != null && !layout.name().isBlank()));
-    }
-
-    private static List<String> layoutShape(TabLayout layout) {
-        List<String> shape = new ArrayList<>();
-        shape.add(layout.id().toString());
-        shape.add(String.valueOf(isMeaningful(layout)));
-        shape.add(String.valueOf(layout.safeEntries().isEmpty()));
-        for (TabLayout.Entry entry : layout.safeEntries()) {
-            if (entry.isSection()) {
-                ResourceLocation source = entry.sourceId();
-                shape.add(source == null ? "-" : source.toString());
-            }
-        }
-        return shape;
-    }
-
-    private static boolean touchesNamespace(TabLayout layout, Set<String> namespaces) {
-        for (TabLayout.Entry entry : layout.safeEntries()) {
-            ResourceLocation source = entry.isSection() ? entry.sourceId() : null;
-            if (source != null && namespaces.contains(source.getNamespace())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public enum IconSurface { CREATIVE_GRID, CREATIVE_TABS, TAB_STUDIO, JEI, EMI, REI }
-
-    public static boolean cacheIcons(IconSurface surface) {
-        try {
-            if (!SPEC.isLoaded()) {
-                return true;
-            }
-            return CACHE_ITEM_ICONS.get() && switch (surface) {
-                case CREATIVE_GRID -> CACHE_ICONS_CREATIVE.get();
-                case CREATIVE_TABS -> CACHE_ICONS_TABS.get();
-                case TAB_STUDIO -> CACHE_ICONS_STUDIO.get();
-                case JEI -> CACHE_ICONS_JEI.get();
-                case EMI -> CACHE_ICONS_EMI.get();
-                case REI -> CACHE_ICONS_REI.get();
-            };
-        } catch (Throwable t) {
-            return true;
-        }
-    }
-
-    public static boolean recipeViewerSmoothScroll() {
-        try {
-            return !SPEC.isLoaded() || RECIPE_VIEWER_SMOOTH_SCROLL.get();
-        } catch (Throwable t) {
-            return true;
-        }
-    }
-
-    public static int itemHighlightColor() {
-        return ITEM_HIGHLIGHT_COLOR.get();
-    }
-
-    public static float itemHighlightFadeInMs() {
-        return ITEM_HIGHLIGHT_FADE_IN_MS.get();
-    }
-
-    public static float itemHighlightFadeOutMs() {
-        return ITEM_HIGHLIGHT_FADE_OUT_MS.get();
-    }
-
-    public enum ToolsLook { NORMAL, ALTERNATE }
-
-    public static boolean creativeSearchButton() {
-        return CREATIVE_SEARCH_BUTTON.get();
-    }
-
-    public static boolean creativeSectionButton() {
-        return CREATIVE_SECTION_BUTTON.get();
-    }
-
-    public static boolean fabricPageArrows() {
-        return FABRIC_PAGE_ARROWS.get();
-    }
-
-    public static ToolsLook creativeToolsLook() {
-        return CREATIVE_TOOLS_LOOK.get();
-    }
-
-    public static boolean smoothCreativeGrid() {
-        return SMOOTH_CREATIVE_GRID.get();
-    }
-
-    public static boolean classicSectionSidebar() {
-        return CLASSIC_SECTION_SIDEBAR.get();
     }
 }
 

@@ -40,8 +40,7 @@ public final class OptionalMixinPlugin implements IMixinConfigPlugin {
     // Mixin selection
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        LoadingModList mods = LoadingModList.get();
-        return !"simulated".equals(modId) || mods != null && mods.getModFileById(modId) != null;
+        return true;
     }
 
     @Override

@@ -13,8 +13,10 @@ import net.neoforged.neoforgespi.language.IModInfo;
 @Mixin(ModListScreen.class)
 public abstract class ModListSearchMixin {
 
-    private static final String SEARCH_ALIASES = "cao creativeretabbed create addon organizer";
+    // Constants
+    private static final String SEARCH_ALIASES = "crt retabbed re-tabbed creative re-tabbed creativeretabbed cao createaddonorganizer create addon organizer";
 
+    // Add aliases to the searched mod name
     @WrapOperation(method = "lambda$reloadMods$10",
             require = 0,
             at = @At(value = "INVOKE",

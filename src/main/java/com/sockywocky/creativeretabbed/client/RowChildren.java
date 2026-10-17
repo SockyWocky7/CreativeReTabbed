@@ -6,10 +6,12 @@ import java.util.List;
 
 final class RowChildren {
 
+    // Constants
     private static final List<?> EMPTY = Collections.unmodifiableList(new ArrayList<>(0));
 
     private RowChildren() {}
 
+    // Factories
     @SuppressWarnings("unchecked")
     static <T> List<T> none() {
         return (List<T>) EMPTY;

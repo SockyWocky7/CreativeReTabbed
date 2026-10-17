@@ -2,7 +2,6 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.io.IOException;
 
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,14 +12,16 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 public class NewPresetScreen extends Screen {
+    // Constants
     private static final int PAD = 10;
     private static final int HEADER_H = 18;
     private static final int PROMPT_H = 14;
 
-    private final Screen parent;
+    // Widgets
     private EditBox nameBox;
     private GlassButton okButton;
 
+    // Layout
     private int chromeX;
     private int chromeY;
     private int chromeW;
@@ -31,11 +32,12 @@ public class NewPresetScreen extends Screen {
     private int fieldY;
     private int fieldW;
 
-    public NewPresetScreen(Screen parent) {
+    // Construction
+    public NewPresetScreen() {
         super(Component.translatable("creativeretabbed.colors.presets.saveNew"));
-        this.parent = parent;
     }
 
+    // Setup
     @Override
     protected void init() {
         int panelW = MenuLayout.panelWidth(this.width);
@@ -71,6 +73,7 @@ public class NewPresetScreen extends Screen {
                 Component.translatable("creativeretabbed.colors.cancel"), b -> onClose()));
     }
 
+    // Saving
     private void confirm() {
         String name = nameBox.getValue().trim();
         if (name.isEmpty()) {
@@ -78,13 +81,15 @@ public class NewPresetScreen extends Screen {
         }
         try {
             Presets.save(Presets.captureCurrent(name));
-            Notice.show(Component.translatable("creativeretabbed.colors.presets.created", name), Notice.GREEN);
+            Feedback.applied(Component.translatable("creativeretabbed.colors.presets.created", name));
             onClose();
-        } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to save new preset", e);
+        } catch (IOException | RuntimeException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to save new preset", e);
+            Feedback.error(Component.translatable("creativeretabbed.colors.presets.save.failed"));
         }
     }
 
+    // Input
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && okButton.active) {
@@ -94,6 +99,7 @@ public class NewPresetScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
@@ -106,15 +112,16 @@ public class NewPresetScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        GlassSkin.widgetBox(g, fieldX, fieldY, fieldW, MenuLayout.ROW_H, nameBox.isFocused());
+        GlassSkin.textField(g, fieldX, fieldY, fieldW, MenuLayout.ROW_H, nameBox.isFocused());
         g.pose().pushPose();
         g.pose().translate(0f, (MenuLayout.ROW_H - 8) / 2f, 0f);
         nameBox.render(g, mouseX, mouseY, partialTick);
         g.pose().popPose();
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 }

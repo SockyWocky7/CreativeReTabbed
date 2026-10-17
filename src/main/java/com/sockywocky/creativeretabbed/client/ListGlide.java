@@ -4,10 +4,12 @@ import net.minecraft.client.gui.components.AbstractSelectionList;
 
 public final class ListGlide {
 
+    // State
     private final SmoothScroll scroll = new SmoothScroll();
     private boolean init;
     private double displayed;
 
+    // Rendering
     public void beforeRender(AbstractSelectionList<?> list) {
         double current = list.getScrollAmount();
         if (!init || Math.abs(current - displayed) > 0.01d) {
@@ -18,6 +20,7 @@ public final class ListGlide {
         list.setScrollAmount(displayed);
     }
 
+    // Scroll target
     public double target() {
         return scroll.target();
     }

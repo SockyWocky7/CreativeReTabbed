@@ -35,11 +35,11 @@ repositories {
 }
 
 base {
-    archivesName = mod_id
+    archivesName = "CRT"
 }
 
 tasks.named('jar', Jar).configure {
-    archiveVersion = "${mod_version}___${minecraft_version}"
+    archiveVersion = "${mod_version}-${minecraft_version}"
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -105,6 +105,7 @@ dependencies {
         'maven.modrinth:emi:5sIPA1To',
         'maven.modrinth:emixx:AwvnugPB',
         'maven.modrinth:jei:Tn0dgwL0',
+        'maven.modrinth:music-notification:ZQ4seOu5',
         'maven.modrinth:veil:dzQ4eH6T'
     ].each { dependency ->
         compileOnly(dependency) {

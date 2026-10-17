@@ -16,27 +16,23 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 public record TabLayout(String tab, String name, String icon, int nextSectionId,
-        List<Entry> entries, List<String> removed, boolean seeded,
-        List<ItemGroup> itemGroups, int nextGroupId) {
+        List<Entry> entries, List<String> removed, boolean seeded) {
 
+    // Constants
     public static final String SLOT_PREFIX = "custom_";
 
-    public record Entry(Integer section, String title, String item, String source, String group) {
+    public record Entry(Integer section, String title, String item, String source) {
 
         public static Entry section(int id, String title) {
-            return new Entry(id, title, null, null, null);
+            return new Entry(id, title, null, null);
         }
 
         public static Entry section(int id, String title, String source) {
-            return new Entry(id, title, null, source, null);
+            return new Entry(id, title, null, source);
         }
 
         public static Entry item(String itemId) {
-            return new Entry(null, null, itemId, null, null);
-        }
-
-        public static Entry item(String itemId, String groupId) {
-            return new Entry(null, null, itemId, null, groupId);
+            return new Entry(null, null, itemId, null);
         }
 
         public ResourceLocation sourceId() {
@@ -50,38 +46,12 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         public boolean isItem() {
             return item != null && !item.isBlank();
         }
-
-        public String groupId() {
-            return group == null || group.isBlank() ? null : group;
-        }
-
-        public boolean isGrouped() {
-            return isItem() && groupId() != null;
-        }
-
-        public Entry withGroup(String groupId) {
-            return new Entry(section, title, item, source, groupId);
-        }
     }
 
-    public record ItemGroup(String id, String title, String icon) {
-
-        public String displayTitle() {
-            return title == null || title.isBlank() ? "Group" : title;
-        }
-
-        public ItemGroup withTitle(String newTitle) {
-            return new ItemGroup(id, newTitle, icon);
-        }
-
-        public ItemGroup withIcon(String newIcon) {
-            return new ItemGroup(id, title, newIcon);
-        }
-    }
-
+    // Factories and slot ids
     public static TabLayout empty(ResourceLocation tabId, String name, String icon) {
         boolean custom = slotOf(tabId) >= 0;
-        return new TabLayout(tabId.toString(), name, icon, 0, List.of(), List.of(), custom, List.of(), 0);
+        return new TabLayout(tabId.toString(), name, icon, 0, List.of(), List.of(), custom);
     }
 
     public static ResourceLocation idForSlot(int slot) {
@@ -103,6 +73,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         }
     }
 
+    // Identity and slot checks
     public ResourceLocation id() {
         ResourceLocation parsed = ResourceLocation.tryParse(tab);
         return parsed == null ? idForSlot(0) : parsed;
@@ -116,6 +87,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return slot() >= 0;
     }
 
+    // Section ids
     public ResourceLocation sectionId(int sectionId) {
         ResourceLocation base = id();
         int slot = slotOf(base);
@@ -148,6 +120,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return ResourceLocation.tryParse(owner.substring(0, split) + ":" + owner.substring(split + 1));
     }
 
+    // Section sources
     public boolean hasSourcedSections() {
         for (Entry entry : safeEntries()) {
             if (entry.isSection() && entry.sourceId() != null) {
@@ -162,194 +135,19 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return source != null ? source : sectionId(entry.section());
     }
 
+    // Rebuilding copies
     public TabLayout withSeeded(List<Entry> newEntries, int newNextSectionId) {
         return rebuilt(name, icon, newNextSectionId, List.copyOf(newEntries), safeRemoved(), true);
     }
 
     private TabLayout rebuilt(String newName, String newIcon, int newNextSectionId, List<Entry> newEntries,
             List<String> newRemoved, boolean newSeeded) {
-        List<ItemGroup> defined = safeItemGroups();
-        if (defined.isEmpty()) {
-            return new TabLayout(tab, newName, newIcon, newNextSectionId, newEntries, newRemoved, newSeeded,
-                    defined, nextGroupId);
-        }
-        Map<String, Integer> counts = new HashMap<>();
-        for (Entry entry : newEntries) {
-            String id = entry.isItem() ? entry.groupId() : null;
-            if (id != null) {
-                counts.merge(id, 1, Integer::sum);
-            }
-        }
-        Set<String> kept = new LinkedHashSet<>();
-        List<ItemGroup> groups = new ArrayList<>(defined.size());
-        for (ItemGroup group : defined) {
-            if (counts.getOrDefault(group.id(), 0) >= 2) {
-                kept.add(group.id());
-                groups.add(group);
-            }
-        }
-        List<Entry> cleaned = newEntries;
-        if (kept.size() != counts.size()) {
-            cleaned = new ArrayList<>(newEntries.size());
-            for (Entry entry : newEntries) {
-                String id = entry.groupId();
-                cleaned.add(id != null && !kept.contains(id) ? entry.withGroup(null) : entry);
-            }
-            cleaned = List.copyOf(cleaned);
-        }
-        return new TabLayout(tab, newName, newIcon, newNextSectionId, cleaned, newRemoved, newSeeded,
-                List.copyOf(groups), nextGroupId);
+        return new TabLayout(tab, newName, newIcon, newNextSectionId, newEntries, newRemoved, newSeeded);
     }
 
+    // Safe accessors
     public List<Entry> safeEntries() {
         return entries == null ? List.of() : entries;
-    }
-
-    public List<ItemGroup> safeItemGroups() {
-        return itemGroups == null ? List.of() : itemGroups;
-    }
-
-    public ItemGroup itemGroup(String groupId) {
-        if (groupId == null) {
-            return null;
-        }
-        for (ItemGroup group : safeItemGroups()) {
-            if (groupId.equals(group.id())) {
-                return group;
-            }
-        }
-        return null;
-    }
-
-    public int itemGroupCount() {
-        return safeItemGroups().size();
-    }
-
-    public List<String> membersOf(String groupId) {
-        if (groupId == null) {
-            return List.of();
-        }
-        List<String> out = new ArrayList<>();
-        for (Entry entry : safeEntries()) {
-            if (entry.isItem() && groupId.equals(entry.groupId())) {
-                out.add(entry.item());
-            }
-        }
-        return out;
-    }
-
-    public String iconItemOf(String groupId) {
-        ItemGroup group = itemGroup(groupId);
-        if (group != null && group.icon() != null && !group.icon().isBlank()
-                && resolveItem(group.icon()) != null) {
-            return group.icon();
-        }
-        List<String> members = membersOf(groupId);
-        return members.isEmpty() ? null : members.get(0);
-    }
-
-    public TabLayout withEntriesGrouped(List<Entry> members, String title) {
-        return withEntriesGrouped(members, title, null);
-    }
-
-    public TabLayout withEntriesGrouped(List<Entry> members, String title, String iconItem) {
-        if (members == null || members.size() < 2) {
-            return this;
-        }
-        String groupId = "g" + nextGroupId;
-        List<Entry> src = safeEntries();
-        List<Entry> moved = new ArrayList<>(members.size());
-        List<Entry> out = new ArrayList<>(src.size());
-        int insertAt = -1;
-        for (Entry entry : src) {
-            if (entry.isItem() && containsSame(members, entry)) {
-                if (insertAt < 0) {
-                    insertAt = out.size();
-                }
-                moved.add(entry.withGroup(groupId));
-                continue;
-            }
-            out.add(entry);
-        }
-        if (moved.size() < 2 || insertAt < 0) {
-            return this;
-        }
-        out.addAll(insertAt, moved);
-        List<ItemGroup> groups = new ArrayList<>(safeItemGroups());
-        groups.add(new ItemGroup(groupId, title,
-                iconItem == null || iconItem.isBlank() ? moved.get(0).item() : iconItem));
-        return new TabLayout(tab, name, icon, nextSectionId, List.copyOf(out), safeRemoved(), seeded,
-                List.copyOf(groups), nextGroupId + 1);
-    }
-
-    public TabLayout withGroupDissolved(String groupId) {
-        if (itemGroup(groupId) == null) {
-            return this;
-        }
-        List<Entry> out = new ArrayList<>(safeEntries().size());
-        for (Entry entry : safeEntries()) {
-            out.add(groupId.equals(entry.groupId()) ? entry.withGroup(null) : entry);
-        }
-        return withEntries(out);
-    }
-
-    public TabLayout withItemUngrouped(String itemId) {
-        List<Entry> out = new ArrayList<>(safeEntries().size());
-        boolean changed = false;
-        for (Entry entry : safeEntries()) {
-            if (entry.isItem() && entry.item().equals(itemId) && entry.groupId() != null) {
-                out.add(entry.withGroup(null));
-                changed = true;
-                continue;
-            }
-            out.add(entry);
-        }
-        return changed ? withEntries(out) : this;
-    }
-
-    public TabLayout withGroupChanged(ItemGroup updated) {
-        if (updated == null || itemGroup(updated.id()) == null) {
-            return this;
-        }
-        List<ItemGroup> groups = new ArrayList<>(safeItemGroups());
-        for (int i = 0; i < groups.size(); i++) {
-            if (groups.get(i).id().equals(updated.id())) {
-                groups.set(i, updated);
-            }
-        }
-        return new TabLayout(tab, name, icon, nextSectionId, safeEntries(), safeRemoved(), seeded,
-                List.copyOf(groups), nextGroupId);
-    }
-
-    public TabLayout withImportedGroup(ItemGroup group, List<String> members) {
-        if (group == null || members.size() < 2) {
-            return this;
-        }
-        TabLayout base = withGroupDissolved(group.id());
-        Set<String> wanted = new LinkedHashSet<>(members);
-        List<Entry> src = base.safeEntries();
-        List<Entry> moved = new ArrayList<>();
-        List<Entry> out = new ArrayList<>(src.size());
-        int insertAt = -1;
-        for (Entry entry : src) {
-            if (entry.isItem() && wanted.contains(entry.item())) {
-                if (insertAt < 0) {
-                    insertAt = out.size();
-                }
-                moved.add(entry.withGroup(group.id()));
-                continue;
-            }
-            out.add(entry);
-        }
-        if (moved.size() < 2 || insertAt < 0) {
-            return this;
-        }
-        out.addAll(insertAt, moved);
-        List<ItemGroup> groups = new ArrayList<>(base.safeItemGroups());
-        groups.removeIf(existing -> existing.id().equals(group.id()));
-        groups.add(group);
-        return new TabLayout(tab, name, icon, nextSectionId, List.copyOf(out), safeRemoved(), seeded,
-                List.copyOf(groups), nextGroupId);
     }
 
     public List<String> safeRemoved() {
@@ -360,6 +158,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return new LinkedHashSet<>(safeRemoved());
     }
 
+    // Names and icons
     public String nameOverride() {
         return name == null || name.isBlank() ? null : name;
     }
@@ -387,6 +186,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return isCustom() ? new ItemStack(Items.CHEST) : ItemStack.EMPTY;
     }
 
+    // Resolved items
     public List<ItemStack> resolvedItems() {
         List<ItemStack> out = new ArrayList<>();
         for (Entry entry : safeEntries()) {
@@ -401,22 +201,14 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return out;
     }
 
-    public record Group(Integer sectionId, String source, String title, List<ItemStack> items,
-            List<ItemGroupRuntime.Fold> folds) {
-
-        public Group(Integer sectionId, String source, String title, List<ItemStack> items) {
-            this(sectionId, source, title, items, List.of());
-        }
+    public record Group(Integer sectionId, String source, String title, List<ItemStack> items) {
 
         public ResourceLocation sourceId() {
             return source == null || source.isBlank() ? null : ResourceLocation.tryParse(source);
         }
-
-        public List<ItemGroupRuntime.Fold> safeFolds() {
-            return folds == null ? List.of() : folds;
-        }
     }
 
+    // Grouping entries into sections
     public ResourceLocation idForGroup(Group group) {
         ResourceLocation source = group.sourceId();
         if (source != null) {
@@ -453,6 +245,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return out;
     }
 
+    // Counts
     public int itemCount() {
         int n = 0;
         for (Entry entry : safeEntries()) {
@@ -493,6 +286,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return counts;
     }
 
+    // Entry lookups
     public static int indexOfSame(List<Entry> entries, Entry target) {
         for (int i = 0; i < entries.size(); i++) {
             if (entries.get(i) == target) {
@@ -502,6 +296,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return -1;
     }
 
+    // Copies with changes
     public boolean isEmptyOverride() {
         return safeEntries().isEmpty() && safeRemoved().isEmpty()
                 && nameOverride() == null && iconOverride() == null;
@@ -515,11 +310,14 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return rebuilt(name, newIcon, nextSectionId, safeEntries(), safeRemoved(), seeded);
     }
 
+    // Reordering sections
     public TabLayout withSectionsOrdered(List<ResourceLocation> order) {
         List<Entry> src = safeEntries();
         if (src.isEmpty() || order == null || order.size() < 2) {
             return this;
         }
+
+        // Split entries into section blocks
         List<List<Entry>> blocks = new ArrayList<>();
         List<Entry> current = null;
         for (Entry entry : src) {
@@ -535,6 +333,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
             blocks.add(current);
         }
 
+        // Rank blocks by the wanted order
         Map<ResourceLocation, Integer> rank = new HashMap<>();
         for (int i = 0; i < order.size(); i++) {
             rank.putIfAbsent(order.get(i), i);
@@ -551,10 +350,12 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         if (movable.size() < 2) {
             return this;
         }
+
         movable.sort(Comparator.comparingInt(b -> rank.get(blockSectionId(b))));
         for (int i = 0; i < slots.size(); i++) {
             blocks.set(slots.get(i), movable.get(i));
         }
+
         List<Entry> out = new ArrayList<>(src.size());
         for (List<Entry> block : blocks) {
             out.addAll(block);
@@ -567,6 +368,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return head == null || !head.isSection() ? null : sectionIdFor(head);
     }
 
+    // Replacing entries
     public TabLayout withEntries(List<Entry> newEntries) {
         return rebuilt(name, icon, nextSectionId, List.copyOf(newEntries), safeRemoved(), seeded);
     }
@@ -579,19 +381,21 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return rebuilt(name, icon, nextSectionId, List.copyOf(newEntries), safeRemoved(), true);
     }
 
+    // Section edits
     public TabLayout withSectionTitle(ResourceLocation sectionId, String title) {
         List<Entry> updated = new ArrayList<>(safeEntries());
         boolean changed = false;
         for (int i = 0; i < updated.size(); i++) {
             Entry entry = updated.get(i);
             if (entry.isSection() && sectionIdFor(entry).equals(sectionId)) {
-                updated.set(i, new Entry(entry.section(), title, null, entry.source(), null));
+                updated.set(i, new Entry(entry.section(), title, null, entry.source()));
                 changed = true;
             }
         }
         return changed ? withEntries(updated) : this;
     }
 
+    // Folding a tab in
     public TabLayout withTabFolded(ResourceLocation source, String title, List<String> itemIds) {
         String sourceKey = source.toString();
         for (Entry entry : safeEntries()) {
@@ -620,6 +424,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return rebuilt(name, icon, nextSectionId + 1, List.copyOf(updated), safeRemoved(), seeded);
     }
 
+    // Adding and inserting entries
     public TabLayout withSectionAdded(String title) {
         List<Entry> updated = new ArrayList<>(safeEntries());
         updated.add(Entry.section(nextSectionId, title));
@@ -641,6 +446,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return withEntriesAndRemoved(updated, stillRemoved);
     }
 
+    // Removing entries
     public TabLayout withEntriesRemoved(List<Entry> doomed) {
         if (doomed == null || doomed.isEmpty()) {
             return this;
@@ -682,6 +488,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return indexOfSame(entries, target) >= 0;
     }
 
+    // Reconciling with produced items
     public TabLayout reconciledWith(List<String> producedIds) {
         Set<String> known = new LinkedHashSet<>();
         for (Entry entry : safeEntries()) {
@@ -702,6 +509,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return appended == null ? this : withSeeded(appended);
     }
 
+    // Item lookup
     private static Item resolveItem(String id) {
         if (id == null || id.isBlank()) {
             return null;

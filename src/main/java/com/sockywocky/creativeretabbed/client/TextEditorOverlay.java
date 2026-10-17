@@ -20,22 +20,27 @@ import net.minecraft.network.chat.Component;
 
 public final class TextEditorOverlay {
 
+    // Constants
     private static final int BOX_IDLE = 0x40FFFFFF;
-    private static final int BOX_EDITED = 0x66FFD966;
     private static final int LABEL_BACKDROP = 0xD0101418;
 
+    // State
     private static boolean showBoxes;
+    private static boolean editing;
 
+    // Construction
     private TextEditorOverlay() {}
 
+    // Enablement
     public static boolean enabled() {
-        return DevMode.isUnlocked() && Config.devTextEditor();
+        return DevMode.showsTools() && Config.devTextEditor();
     }
 
     public static boolean showingBoxes() {
         return showBoxes && enabled();
     }
 
+    // Frame updates
     public static void tick() {
         LangEditor.ensureInstalled();
         boolean on = enabled();
@@ -45,14 +50,15 @@ public final class TextEditorOverlay {
         TextProbe.setCapturing(on);
     }
 
+    // Box overlay
     public static void toggleBoxes() {
         if (!enabled()) {
             return;
         }
         showBoxes = !showBoxes;
-        Notice.show(Component.translatable(showBoxes
+        Feedback.status(Component.translatable(showBoxes
                 ? "creativeretabbed.textEditor.overlayOn"
-                : "creativeretabbed.textEditor.overlayOff"), showBoxes ? Notice.GREEN : Notice.RED);
+                : "creativeretabbed.textEditor.overlayOff"), showBoxes);
     }
 
     public static void render(GuiGraphics g, Minecraft mc) {
@@ -74,7 +80,7 @@ public final class TextEditorOverlay {
                     continue;
                 }
                 GlassSkin.outline(g, hit.x() - 1, hit.y() - 1, hit.width() + 2, hit.height() + 2,
-                        LangEditor.isEdited(hit.key()) ? BOX_EDITED : BOX_IDLE);
+                        LangEditor.isEdited(hit.key()) ? GlassSkin.accentBright(0x66) : BOX_IDLE);
             }
             if (hovered != null) {
                 GlassSkin.outline(g, hovered.x() - 1, hovered.y() - 1, hovered.width() + 2, hovered.height() + 2,
@@ -95,9 +101,18 @@ public final class TextEditorOverlay {
         if (y < 2) {
             y = hovered.y() + hovered.height() + 3;
         }
-        g.fill(x, y, x + width, y + mc.font.lineHeight + 2, LABEL_BACKDROP);
+        g.fill(x, y, x + width, y + mc.font.lineHeight + 2, MenuSkin.tint(LABEL_BACKDROP));
         GlassSkin.outline(g, x, y, width, mc.font.lineHeight + 2, GlassSkin.accent() | 0xFF000000);
         g.drawString(mc.font, label, x + 3, y + 2, 0xFFFFFFFF, false);
+    }
+
+    // Editing
+    public static boolean editing() {
+        return editing;
+    }
+
+    static void doneEditing() {
+        editing = false;
     }
 
     public static void editHovered() {
@@ -108,12 +123,14 @@ public final class TextEditorOverlay {
         double[] mouse = mousePosition(mc);
         List<String> keys = candidates(mc, mouse[0], mouse[1]);
         if (keys.isEmpty()) {
-            Notice.show(Component.translatable("creativeretabbed.textEditor.nothingHere"), Notice.RED);
+            Feedback.error(Component.translatable("creativeretabbed.textEditor.nothingHere"));
             return;
         }
-        mc.setScreen(new TextEditScreen(mc.screen, keys, 0));
+        editing = true;
+        ScreenNav.push(mc.screen, () -> new TextEditScreen(keys, 0));
     }
 
+    // Hover lookup
     private static List<String> candidates(Minecraft mc, double mouseX, double mouseY) {
         Set<String> keys = new LinkedHashSet<>();
         List<TextProbe.Hit> under = new ArrayList<>();
@@ -156,6 +173,7 @@ public final class TextEditorOverlay {
         }
     }
 
+    // Helpers
     private static TextProbe.Hit topmostAt(double mouseX, double mouseY) {
         TextProbe.Hit best = null;
         for (TextProbe.Hit hit : TextProbe.lastFrame()) {

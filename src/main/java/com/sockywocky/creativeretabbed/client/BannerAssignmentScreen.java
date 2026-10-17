@@ -8,7 +8,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.SectionCatalog;
 
 import net.minecraft.client.Minecraft;
@@ -24,13 +23,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModList;
 
 public class BannerAssignmentScreen extends Screen {
+    // Row model
     private record TabRow(ResourceLocation id, String label) {}
 
+    // Constants
     private static final int PAD = 10;
     private static final int PREVIEW_W = 48;
     private static final float TITLE_SCALE = 1.6f;
 
-    private final Screen parent;
+    // State
     private String query = "";
     private double savedScroll;
     private int panelW = MenuLayout.PANEL_W;
@@ -46,11 +47,12 @@ public class BannerAssignmentScreen extends Screen {
     private int searchY;
     private int searchW;
 
-    public BannerAssignmentScreen(Screen parent) {
+    // Construction
+    public BannerAssignmentScreen() {
         super(Component.translatable("creativeretabbed.bannerAssign.title"));
-        this.parent = parent;
     }
 
+    // Layout and widgets
     @Override
     protected void init() {
         allTabs = groupedTabs();
@@ -88,12 +90,12 @@ public class BannerAssignmentScreen extends Screen {
                 Component.translatable("gui.done"), b -> onClose()).style(GlassButton.Style.ACCENT));
     }
 
+    // Navigation and search
     private void openPool(TabRow tab) {
         if (list != null) {
             savedScroll = list.scrollTarget();
         }
-        ScreenSwoosh.drill(() -> new BannerPoolEditScreen(this, tab.id(), tab.label()),
-                Config.SWOOSH_BANNER_EDITOR);
+        ScreenNav.push(this, () -> new BannerPoolEditScreen(tab.id(), tab.label()));
     }
 
     private void onQueryChanged(String value) {
@@ -107,6 +109,7 @@ public class BannerAssignmentScreen extends Screen {
         }
     }
 
+    // Filtering and grouping tabs
     private Map<String, List<TabRow>> visibleTabs() {
         String needle = query.trim().toLowerCase(Locale.ROOT);
         if (needle.isEmpty()) {
@@ -135,7 +138,8 @@ public class BannerAssignmentScreen extends Screen {
         Map<String, List<TabRow>> byMod = new LinkedHashMap<>();
 
         for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
-            if (entry.readOnly() || entry.tabOwned() || !seen.add(entry.id())) {
+            if (entry.parent() || entry.group() == SectionCatalog.HostGroup.OTHER || entry.tabOwned()
+                    || !seen.add(entry.id())) {
                 continue;
             }
             byMod.computeIfAbsent(modNameFor(entry.id()), k -> new ArrayList<>())
@@ -153,12 +157,14 @@ public class BannerAssignmentScreen extends Screen {
         return byMod;
     }
 
+    // Helpers
     private static String modNameFor(ResourceLocation id) {
         return ModList.get().getModContainerById(id.getNamespace())
                 .map(container -> container.getModInfo().getDisplayName())
                 .orElse(id.getNamespace());
     }
 
+    // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
@@ -181,7 +187,7 @@ public class BannerAssignmentScreen extends Screen {
         g.drawString(this.font, description, this.width / 2 - this.font.width(description) / 2,
                 MenuLayout.DESC_Y, GlassSkin.bodyTextColor(), GlassSkin.shadow());
 
-        GlassSkin.widgetBox(g, searchX, searchY, searchW, MenuLayout.ROW_H, search.isFocused());
+        GlassSkin.textField(g, searchX, searchY, searchW, MenuLayout.ROW_H, search.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
         g.pose().pushPose();
         g.pose().translate(0f, (MenuLayout.ROW_H - 8) / 2f, 0f);
@@ -195,11 +201,13 @@ public class BannerAssignmentScreen extends Screen {
         }
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 
+    // Scrolling list of mods and tabs
     private class AssignList extends ContainerObjectSelectionList<AssignList.Row> {
         private final ListGlide glide = new ListGlide();
 
@@ -258,6 +266,7 @@ public class BannerAssignmentScreen extends Screen {
             return this.getX() + this.getWidth() - 6;
         }
 
+        // Mod header or tab row
         private class Row extends ContainerObjectSelectionList.Entry<Row> {
             private final String modName;
             private final TabRow tab;
@@ -267,9 +276,9 @@ public class BannerAssignmentScreen extends Screen {
                 this.modName = modName;
                 this.tab = tab;
                 this.edit = tab == null ? null
-                        : MenuSkin.markEdit(Button.builder(Component.translatable("creativeretabbed.colors.edit"),
+                        : GlassButton.of(Component.translatable("creativeretabbed.colors.edit"),
                                         b -> openPool(tab))
-                                .size(44, 20).build());
+                                .size(44, 20).build();
             }
 
             @Override

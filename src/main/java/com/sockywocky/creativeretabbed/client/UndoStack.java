@@ -5,11 +5,14 @@ import java.util.Deque;
 
 public final class UndoStack<T> {
 
+    // Constants
     private static final int LIMIT = 64;
 
+    // State
     private final Deque<T> past = new ArrayDeque<>();
     private final Deque<T> future = new ArrayDeque<>();
 
+    // Recording
     public void push(T previous) {
         past.push(previous);
         while (past.size() > LIMIT) {
@@ -18,6 +21,7 @@ public final class UndoStack<T> {
         future.clear();
     }
 
+    // Queries
     public boolean canUndo() {
         return !past.isEmpty();
     }
@@ -26,6 +30,7 @@ public final class UndoStack<T> {
         return !future.isEmpty();
     }
 
+    // Stepping
     public T undo(T current) {
         future.push(current);
         return past.pop();

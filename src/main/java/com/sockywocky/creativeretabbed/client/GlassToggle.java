@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 
 public class GlassToggle extends AbstractButton {
 
+    // Constants
     public static final int HEIGHT = 20;
 
     private static final int TRACK_W = 24;
@@ -22,6 +23,7 @@ public class GlassToggle extends AbstractButton {
     private static final int LABEL_GAP = 6;
     private static final float SECONDS = 0.14f;
 
+    // State
     private static final Map<String, Float> PROGRESS = new HashMap<>();
 
     private final Consumer<Boolean> onChange;
@@ -29,6 +31,7 @@ public class GlassToggle extends AbstractButton {
     private boolean selected;
     private long frameNanos;
 
+    // Construction
     public GlassToggle(int x, int y, Component label, boolean selected, Consumer<Boolean> onChange) {
         super(x, y, TRACK_W + LABEL_GAP + Minecraft.getInstance().font.width(label), HEIGHT, label);
         this.selected = selected;
@@ -36,6 +39,7 @@ public class GlassToggle extends AbstractButton {
         this.onChange = onChange;
     }
 
+    // Settings
     public GlassToggle key(String value) {
         this.key = value;
         return this;
@@ -45,47 +49,50 @@ public class GlassToggle extends AbstractButton {
         return selected;
     }
 
+    // Input
     @Override
     public void onPress() {
         selected = !selected;
         onChange.accept(selected);
     }
 
+    // Narration
     @Override
     protected void updateWidgetNarration(NarrationElementOutput narration) {
         defaultButtonNarrationText(narration);
     }
 
+    // Rendering
     @Override
     public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         boolean hovered = this.active && isHoveredOrFocused();
         int trackX = getX();
         int trackY = getY() + (getHeight() - TRACK_H) / 2;
 
-        float eased = advance();
-        int off = GlassSkin.vanilla() ? 0xFF5A5A5A : MenuSkin.mutedColor(0xFF5A5A5A);
-        int track = MenuSkin.mixColor(off, GlassSkin.accent(), eased);
-        if (hovered) {
-            track = MenuSkin.mixColor(track, 0xFFFFFFFF, 0.15f);
-        }
-        g.fill(trackX, trackY, trackX + TRACK_W, trackY + TRACK_H, MenuSkin.fade(track, this.alpha));
-        GlassSkin.outline(g, trackX, trackY, TRACK_W, TRACK_H,
-                MenuSkin.fade(MenuSkin.mixColor(track, 0xFF000000, 0.35f), this.alpha));
+        drawTrack(g, trackX, trackY, advance(), hovered, this.alpha);
 
-        int knobX = trackX + 1 + Math.round(eased * (TRACK_W - 2 - KNOB_W));
-        g.fill(knobX, trackY + 1, knobX + KNOB_W, trackY + TRACK_H - 1,
-                MenuSkin.fade(hovered ? 0xFFFFFFFF : 0xFFF0F0F0, this.alpha));
-
-        int labelColor = this.active
-                ? (hovered ? GlassSkin.titleTextColor() : GlassSkin.rowTextColor())
-                : GlassSkin.mutedTextColor();
+        int labelColor = this.active ? GlassSkin.titleTextColor() : GlassSkin.disabledTextColor();
         g.drawString(Minecraft.getInstance().font, getMessage(), trackX + TRACK_W + LABEL_GAP,
                 getY() + (getHeight() - 8) / 2, MenuSkin.fade(labelColor, this.alpha), GlassSkin.shadow());
     }
 
+    // Track and knob drawing
+    static void drawTrack(GuiGraphics g, int x, int y, float eased, boolean hovered, float alpha) {
+        int off = 0xFF5A5A5A;
+        int track = MenuSkin.mixColor(off, GlassSkin.accent(), eased);
+        if (hovered) {
+            track = MenuSkin.mixColor(track, 0xFFFFFFFF, 0.15f);
+        }
+        g.fill(x, y, x + TRACK_W, y + TRACK_H, MenuSkin.fade(track, alpha));
+        GlassSkin.outline(g, x, y, TRACK_W, TRACK_H, MenuSkin.fade(MenuSkin.mixColor(track, 0xFF000000, 0.35f), alpha));
+        int knobX = x + 1 + Math.round(eased * (TRACK_W - 2 - KNOB_W));
+        g.fill(knobX, y + 1, knobX + KNOB_W, y + TRACK_H - 1, MenuSkin.fade(hovered ? 0xFFFFFFFF : 0xFFF0F0F0, alpha));
+    }
+
+    // Animation
     private float advance() {
         float target = selected ? 1f : 0f;
-        if (!Config.animOn(Config.ANIM_BUTTON_HOVER)) {
+        if (!Config.ANIM_ENABLED.get()) {
             PROGRESS.put(key, target);
             return target;
         }

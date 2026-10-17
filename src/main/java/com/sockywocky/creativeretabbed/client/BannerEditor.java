@@ -2,7 +2,6 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.util.List;
 
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 
@@ -13,24 +12,25 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class BannerEditor {
 
+    // Construction
     private BannerEditor() {}
 
+    // Opening editors
     public static void open(Screen parent, ResourceLocation sectionId, Component title, boolean isMainTab) {
         if (sectionId == null) {
             return;
         }
-        ScreenSwoosh.drill(() -> new ColorPickerScreen(parent, sectionId, title, isMainTab),
-                Config.SWOOSH_BANNER_EDITOR);
+        ScreenNav.push(parent, () -> ColorEditorScreen.open(sectionId, title, isMainTab));
     }
 
     public static void openHighlight(Screen parent, ResourceLocation tabId, Component title) {
         if (tabId == null) {
             return;
         }
-        ScreenSwoosh.drill(() -> new ColorPickerScreen(parent, tabId, title, true, true),
-                Config.SWOOSH_BANNER_EDITOR);
+        ScreenNav.push(parent, () -> new ColorPickerScreen(tabId, title, true, true));
     }
 
+    // Owner lookup
     public static ResourceLocation ownerTabOf(ResourceLocation sectionId) {
         if (sectionId == null) {
             return null;
@@ -55,14 +55,16 @@ public final class BannerEditor {
         return BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id) || TabLayoutStore.hasLayout(id);
     }
 
+    // Tab editor handoff
     public static void openInTabCreator(Screen parent, ResourceLocation sectionId) {
         ResourceLocation owner = ownerTabOf(sectionId);
         if (owner == null) {
             return;
         }
-        ScreenSwoosh.drill(() -> new TabEditorScreen(parent, owner), Config.SWOOSH_TAB_STUDIO);
+        TabEditorScreen.open(parent, owner);
     }
 
+    // Banner pools
     public static List<String> poolFor(ResourceLocation sectionId) {
         List<String> direct = BannerPools.poolFor(sectionId);
         if (!direct.isEmpty()) {
@@ -72,4 +74,3 @@ public final class BannerEditor {
         return owner == null ? List.of() : BannerPools.poolFor(owner);
     }
 }
-

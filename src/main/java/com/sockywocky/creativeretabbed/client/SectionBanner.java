@@ -8,8 +8,12 @@ import java.util.Set;
 import com.mojang.blaze3d.platform.Window;
 
 import com.sockywocky.creativeretabbed.Config;
+import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeBannerPainter;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
+import net.mcexpanded.fancytabsections.Section.Section;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -18,25 +22,30 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
 
 public final class SectionBanner {
+
+    // Construction
     private SectionBanner() {}
 
+    // Constants
     public static final int WIDTH = 160;
     public static final int HEIGHT = 16;
     public static final int ROW_H = 18;
 
+    // Caches
     private static final Map<String, Component> CLAMPED_TITLES = new HashMap<>();
 
+    // Drawing
     public static void draw(GuiGraphics g, Font font, int topLeftX, int topLeftY, ResourceLocation id,
             Component title, ColorSpec bannerColor, ResourceLocation texture, ColorSpec textColor,
             boolean bevels) {
         int x1 = topLeftX + 1;
         int x2 = x1 + WIDTH;
         int contentTop = topLeftY + 1;
+        boolean screenshot = TwoToneText.renderTargetActive();
         int contentBottom = contentTop + HEIGHT;
 
-        if (bevels && Config.gridBridge()) {
-            g.fill(x1 - 1, topLeftY, x2, topLeftY + 1, MenuPixels.shadow());
-            g.fill(x1, topLeftY + ROW_H - 1, x2 + 1, topLeftY + ROW_H, MenuPixels.highlight());
+        if (bevels) {
+            drawGridBridge(g, topLeftX, topLeftY);
         }
 
         if (texture != null) {
@@ -45,7 +54,8 @@ public final class SectionBanner {
             int texHeight = BannerTextures.HEIGHT;
             if (anim.isPresent()) {
                 boolean hovered = isHoveredNow(x1, contentTop);
-                int frame = BannerAnimation.currentFrame(texture, anim.get(), hovered);
+                int frame = screenshot ? 0
+                        : BannerAnimation.currentFrame(texture, anim.get(), hovered);
                 v = frame * BannerTextures.HEIGHT;
                 texHeight = anim.get().frameCount() * BannerTextures.HEIGHT;
             }
@@ -64,7 +74,6 @@ public final class SectionBanner {
         float cutoff = Config.scrollCutoffFor(id);
         int viewMaxX = textX + Math.round(available * cutoff);
         int viewAvailable = viewMaxX - textX;
-        boolean screenshot = TwoToneText.renderTargetActive();
         Component shown = screenshot ? clampedTitle(font, title, viewAvailable) : title;
         boolean scrolling = !screenshot && font.width(shown) > viewAvailable;
 
@@ -74,20 +83,86 @@ public final class SectionBanner {
             BoxTextures.draw(g, boxTexture, textX - 4, textY - 3, textX + w + 3, textY + 9 + 2,
                     Config.boxColorFor(id), Config.boxDarkenFor(id), Config.boxOpacityFor(id));
         }
-        boolean shadowOn = Config.titleTextShadow(id);
-        Integer shadowOverride = shadowOn ? Config.textShadowColorFor(id) : null;
-        boolean vanillaShadow = shadowOn && shadowOverride == null;
-        ColorSpec outline = Config.textOutlineColorFor(id);
-        TwoToneText.draw(g, font, shown, textX, textY, viewMaxX, textColor, Config.textSecondaryColorFor(id),
-                Config.twoToneSplitFor(id), vanillaShadow, shadowOverride != null ? shadowOverride : 0, outline);
+        TwoToneText.draw(g, font, shown, textX, textY, viewMaxX, lookFor(id, textColor));
     }
 
+    // Grid bridge
+    public static void drawGridBridge(GuiGraphics g, int topLeftX, int topLeftY) {
+        if (!Config.gridBridge()) {
+            return;
+        }
+        int x1 = topLeftX + 1;
+        int x2 = x1 + WIDTH;
+        g.fill(x1 - 1, topLeftY, x2, topLeftY + 1, MenuPixels.shadow());
+        g.fill(x1, topLeftY + ROW_H - 1, x2 + 1, topLeftY + ROW_H, MenuPixels.highlight());
+    }
+
+    // Text look
+    public static TwoToneText.Look lookFor(ResourceLocation id, ColorSpec textColor) {
+        boolean shadowOn = Config.titleTextShadow(id);
+        ColorSpec manual = shadowOn ? Config.textShadowSpecFor(id) : null;
+        boolean vanillaShadow = shadowOn && manual == null;
+        if (manual != null && !manual.isGradient() && (manual.color1() >>> 24) == 0) {
+            manual = null;
+        }
+        int[] offset = Config.textShadowOffset(id);
+        return new TwoToneText.Look(textColor, Config.textSecondaryColorFor(id), Config.twoToneSplitFor(id),
+                vanillaShadow, manual, offset[0], offset[1], Config.textOutlineColorFor(id),
+                Config.textOutlineSquare(id));
+    }
+
+    // Drawing by id
     public static void drawResolved(GuiGraphics g, Font font, int topLeftX, int topLeftY,
             ResourceLocation id, Component title) {
-        draw(g, font, topLeftX, topLeftY, id, title, Config.bannerColorFor(id),
-                BannerTextures.resolve(Config.bannerRefFor(id)), Config.textColorFor(id), false);
+        drawFor(g, font, topLeftX, topLeftY, id, title, false);
     }
 
+    public static void drawFor(GuiGraphics g, Font font, int topLeftX, int topLeftY, ResourceLocation id,
+            Component title, boolean bevels) {
+        Section<?> foreign = Config.hasStyleOverride(id) ? null : ForeignSections.find(id);
+        if (foreign != null && (title == null || title.getString().equals(CrtSection.titleOf(foreign).getString()))) {
+            foreign.render(g, font, topLeftX, topLeftY);
+            return;
+        }
+        drawRef(g, font, topLeftX, topLeftY, id, title, SectionArt.refFor(id), Config.bannerColorFor(id),
+                Config.textColorFor(id), bevels);
+    }
+
+    public static void drawSection(GuiGraphics g, Font font, int topLeftX, int topLeftY, Section<?> section,
+            boolean bevels, Runnable foreignDraw) {
+        String name = section instanceof CrtSection ? null : Config.sectionNameOverride(section.id());
+        if (section instanceof CrtSection || (!Config.hasStyleOverride(section.id()) && name == null)) {
+            foreignDraw.run();
+            return;
+        }
+        Component title = name != null ? Component.literal(name) : CrtSection.titleOf(section);
+        drawFor(g, font, topLeftX, topLeftY, section.id(), title, bevels);
+    }
+
+    public static void drawRef(GuiGraphics g, Font font, int topLeftX, int topLeftY, ResourceLocation id,
+            Component title, String ref, ColorSpec bannerColor, ColorSpec textColor, boolean bevels) {
+        ResourceLocation sprite = BannerTextures.nativeSpriteOf(ref);
+        if (sprite != null && NativeBannerPainter.canPaint(sprite)) {
+            NativeBannerPainter.draw(g, font, topLeftX, topLeftY, id, title, sprite,
+                    NativeRegistry.hoverOnlyFor(id, sprite), textColor, bevels);
+            return;
+        }
+        draw(g, font, topLeftX, topLeftY, id, title, bannerColor, ref == null ? null : BannerTextures.resolve(ref),
+                textColor, bevels);
+    }
+
+    // Screenshot crop
+    public static BannerScreenshot.Crop screenshotTextBox(Font font, int topLeftX, int topLeftY,
+            ResourceLocation id, Component title) {
+        int textX = topLeftX + 6;
+        int textY = topLeftY + 5;
+        int available = topLeftX + 1 + WIDTH - 3 - textX;
+        int viewAvailable = Math.round(available * Config.scrollCutoffFor(id));
+        int w = font.width(clampedTitle(font, title, viewAvailable));
+        return new BannerScreenshot.Crop(textX - 4, textY - 3, textX + w + 3, textY + 9 + 2);
+    }
+
+    // Helpers
     private static Component clampedTitle(Font font, Component title, int maxW) {
         if (font.width(title) <= maxW) {
             return title;
@@ -103,6 +178,7 @@ public final class SectionBanner {
         return shown;
     }
 
+    // Diagnostics
     private static final Set<ResourceLocation> REPORTED = new HashSet<>();
 
     private static void reportOnce(ResourceLocation id, ResourceLocation texture,
@@ -112,7 +188,7 @@ public final class SectionBanner {
             return;
         }
         Window window = Minecraft.getInstance().getWindow();
-        ReTabbed.LOGGER.info("[CAO] draw {}: texture={} bound={} anim={} at=({},{}) scale={} "
+        ReTabbed.LOGGER.info("[CRT] draw {}: texture={} bound={} anim={} at=({},{}) scale={} "
                         + "primary={} secondary={} split={} target={}",
                 id, texture,
                 Minecraft.getInstance().getTextureManager().getTexture(texture, null) != null,
@@ -124,6 +200,7 @@ public final class SectionBanner {
                 split, TwoToneText.renderTargetActive());
     }
 
+    // Hover check
     private static boolean isHoveredNow(int x, int y) {
         Window window = Minecraft.getInstance().getWindow();
         double mouseX = Minecraft.getInstance().mouseHandler.xpos() / window.getGuiScale();

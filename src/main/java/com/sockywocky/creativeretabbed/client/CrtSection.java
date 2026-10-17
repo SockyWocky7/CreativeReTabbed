@@ -21,12 +21,15 @@ import net.minecraft.world.item.ItemStack;
 public record CrtSection(ResourceLocation id, Component title, ColorSpec bannerColor, ResourceLocation texture,
         ColorSpec textColor, ConglomerateOfItems items) implements Section<CrtSection>, StickySection {
 
+    // Constants
     static final int CONTENT_H = SectionBanner.HEIGHT;
 
+    // Construction
     public CrtSection(ResourceLocation id, Component title, ColorSpec bannerColor, ColorSpec textColor, ConglomerateOfItems items) {
         this(id, title, bannerColor, null, textColor, items);
     }
 
+    // Copies with one field changed
     public CrtSection withBanner(ColorSpec spec) {
         return new CrtSection(id, title, spec, null, textColor, items);
     }
@@ -43,6 +46,7 @@ public record CrtSection(ResourceLocation id, Component title, ColorSpec bannerC
         return new CrtSection(id, newTitle, bannerColor, texture, textColor, items);
     }
 
+    // Title lookup
     public static Component titleOf(Section<?> section) {
         if (section instanceof CrtSection s) {
             return s.title();
@@ -60,6 +64,7 @@ public record CrtSection(ResourceLocation id, Component title, ColorSpec bannerC
         return tab != null ? tab.getDisplayName() : Component.literal(section.id().toString());
     }
 
+    // Section behavior
     @Override
     public boolean collapsible() {
         return Config.showCollapseToggle();
@@ -70,6 +75,7 @@ public record CrtSection(ResourceLocation id, Component title, ColorSpec bannerC
         return Config.stickySectionBanners();
     }
 
+    // Icon
     @Override
     public ItemStack icon() {
         ItemStack tabIcon = SafeIcon.of(BuiltInRegistries.CREATIVE_MODE_TAB.get(id));
@@ -80,8 +86,9 @@ public record CrtSection(ResourceLocation id, Component title, ColorSpec bannerC
         return stacks.isEmpty() ? ItemStack.EMPTY : stacks.get(0);
     }
 
+    // Rendering
     @Override
     public void render(GuiGraphics g, Font font, int topLeftX, int topLeftY) {
-        SectionBanner.draw(g, font, topLeftX, topLeftY, id, title, bannerColor, texture, textColor, true);
+        SectionBanner.drawFor(g, font, topLeftX, topLeftY, id, title, true);
     }
 }

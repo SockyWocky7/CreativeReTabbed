@@ -2,13 +2,14 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.lwjgl.glfw.GLFW;
 
 import com.sockywocky.creativeretabbed.client.Presets.PresetData;
 import com.sockywocky.creativeretabbed.client.Presets.PresetRef;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
+import com.sockywocky.creativeretabbed.TabLayoutStore;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -23,25 +24,32 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public class PresetsScreen extends Screen implements EmbeddedPane {
+
+    // Constants
     private static final int PAD = 10;
     private static final float TITLE_SCALE = 1.6f;
 
+    // State
     private final Screen parent;
     private int panelW = MenuLayout.PANEL_W;
     private PresetList list;
     private String renamingRef;
     private EditBox renameBox;
-    private RenameIconButton renameConfirm;
-    private RenameIconButton renameCancel;
+    private ToolIconButton renameConfirm;
+    private ToolIconButton renameCancel;
 
+    // Layout constant
     private static final int BAND_H = 34;
 
+    // Embedding state
     private boolean embedded;
     private int embedX;
     private int embedY;
     private int embedW;
     private int embedH;
     private Runnable onEmbeddedDone;
+
+    // Embedding
     @Override
     public void embedInto(int x, int y, int width, int height, Runnable onDone) {
         this.embedded = true;
@@ -68,18 +76,22 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
         return embedded ? parent : this;
     }
 
+    // Chrome bounds
     private int chromeX;
     private int chromeY;
     private int chromeW;
     private int chromeH;
 
+    // Construction
     public PresetsScreen(Screen parent) {
         super(Component.translatable("creativeretabbed.colors.presets.title"));
         this.parent = parent;
     }
 
+    // Layout
     @Override
     protected void init() {
+        double restoreScroll = list != null ? list.getScrollAmount() : 0;
         panelW = embedded ? Math.min(MenuLayout.PANEL_W, areaW() - PAD * 4) : MenuLayout.panelWidth(this.width);
         int panelX = embedded ? areaX() + (areaW() - panelW) / 2 : MenuLayout.panelX(this.width);
         int half = MenuLayout.split(panelW, 2);
@@ -92,7 +104,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
 
         addRenderableWidget(new GlassButton(panelX, rowTop, half, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.colors.presets.saveNew"),
-                b -> ScreenSwoosh.drill(() -> new NewPresetScreen(back()), Config.SWOOSH_PRESETS)));
+                b -> ScreenNav.push(back(), NewPresetScreen::new)));
         addRenderableWidget(new GlassButton(panelX + panelW - half, rowTop, half, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.colors.presets.import"), b -> importPreset()));
 
@@ -109,8 +121,10 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
 
         addRenderableWidget(new GlassButton(panelX, doneY, panelW, MenuLayout.ROW_H,
                 Component.translatable("gui.done"), b -> onClose()).style(GlassButton.Style.ACCENT));
+        list.setScrollAmount(restoreScroll);
     }
 
+    // Background and title
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (embedded) {
@@ -133,11 +147,14 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
                 GlassSkin.titleTextColor(), GlassSkin.shadow());
         g.pose().popPose();
 
-        Component description = Component.translatable("creativeretabbed.colors.presets.description");
+        String description = this.font.plainSubstrByWidth(
+                Component.translatable("creativeretabbed.colors.presets.description").getString(),
+                Math.max(0, chromeW - PAD * 2));
         g.drawString(this.font, description, areaCenterX() - this.font.width(description) / 2,
                 embedded ? chromeY + 21 : MenuLayout.DESC_Y, GlassSkin.bodyTextColor(), GlassSkin.shadow());
     }
 
+    // Input
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (renamingRef != null) {
@@ -177,6 +194,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
+    // Renaming
     private void startRename(PresetRef ref) {
         renamingRef = ref.ref();
         renameBox = new EditBox(this.font, 0, 0, 100, 20, Component.empty());
@@ -184,10 +202,10 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
         renameBox.setValue(ref.name());
         renameBox.setHighlightPos(0);
         renameBox.setFocused(true);
-        renameConfirm = new RenameIconButton(true, Component.translatable("creativeretabbed.colors.ok"),
-                b -> confirmRename());
-        renameCancel = new RenameIconButton(false, Component.translatable("creativeretabbed.colors.cancel"),
-                b -> cancelRename());
+        Component ok = Component.translatable("creativeretabbed.colors.ok");
+        renameConfirm = new ToolIconButton(0, 0, 20, ToolGlyph.CHECK, ok, b -> confirmRename()).tooltip(ok);
+        Component cancel = Component.translatable("creativeretabbed.colors.cancel");
+        renameCancel = new ToolIconButton(0, 0, 20, ToolGlyph.CROSS, cancel, b -> cancelRename()).tooltip(cancel);
     }
 
     private void confirmRename() {
@@ -210,59 +228,85 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
         renameCancel = null;
     }
 
+    // Import and apply
     private void importPreset() {
         Presets.chooseImportFile().ifPresent(path -> {
             PresetData data = Presets.loadExternal(path);
-            if (data == null) {
-                Notice.show(Component.translatable("creativeretabbed.colors.presets.import.failed"), Notice.RED);
+            if (data == null || data.name() == null || data.name().isBlank()) {
+                Feedback.error(Component.translatable("creativeretabbed.colors.presets.import.failed"));
                 return;
             }
             try {
                 Presets.save(data);
-                Notice.show(Component.translatable("creativeretabbed.colors.presets.import.success", data.name()), Notice.GREEN);
+                Feedback.applied(Component.translatable("creativeretabbed.colors.presets.import.success", data.name()));
                 this.rebuildWidgets();
             } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to import preset {}", path, e);
+                ReTabbed.LOGGER.warn("[CRT] failed to import preset {}", path, e);
+                Feedback.error(Component.translatable("creativeretabbed.colors.presets.import.failed"));
             }
         });
     }
 
     private void applyWithConfirm(PresetRef ref) {
-        Component message = Component.translatable("creativeretabbed.colors.presets.applyConfirm.message");
-        if ("Rainbow".equalsIgnoreCase(ref.name())) {
+        confirmApply(ref, this::back);
+    }
+
+    static void confirmApply(PresetRef ref, Supplier<Screen> returnTo) {
+        Minecraft mc = Minecraft.getInstance();
+        PresetData data = Presets.load(ref.ref());
+        if (data == null) {
+            Feedback.error(Component.translatable("creativeretabbed.colors.presets.apply.failed"));
+            return;
+        }
+        boolean restart = data.studio() != null
+                && data.studio().requiredSlots() > TabLayoutStore.registeredSlotCount();
+        Component message = Component.translatable(data.studio() == null
+                ? "creativeretabbed.colors.presets.applyConfirm.message"
+                : "creativeretabbed.colors.presets.applyConfirm.studio");
+        if (data.barebones()) {
             message = message.copy().append("\n\n").append(
-                    Component.translatable("creativeretabbed.colors.presets.rainbowWarning")
+                    Component.translatable("creativeretabbed.colors.presets.barebonesWarning")
                             .withStyle(ChatFormatting.RED));
         }
-        this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
+        if (restart) {
+            message = message.copy().append("\n\n")
+                    .append(Component.translatable("creativeretabbed.colors.presets.restart"));
+        }
+        mc.setScreen(new ConfirmScreen(confirmed -> {
             if (confirmed) {
-                PresetData data = Presets.load(ref.ref());
-                if (data != null) {
-                    Presets.applyToConfig(data);
-                    Presets.applyLive();
-                    Notice.show(Component.translatable("creativeretabbed.colors.presets.applied", ref.name()), Notice.GREEN);
+                try {
+                    boolean needsRestart = Presets.applyAndRecompose(data);
+                    Feedback.applied(Component.translatable(needsRestart ? "creativeretabbed.colors.presets.appliedRestart"
+                            : "creativeretabbed.colors.presets.applied", ref.name()));
+                } catch (IOException | RuntimeException e) {
+                    ReTabbed.LOGGER.warn("[CRT] failed to apply preset {}", ref.ref(), e);
+                    Feedback.error(Component.translatable("creativeretabbed.colors.presets.apply.failed"));
                 }
             }
-            this.minecraft.setScreen(back());
+            mc.setScreen(returnTo.get());
         }, Component.translatable("creativeretabbed.colors.presets.applyConfirm.title"), message));
     }
 
+    // Closing
     @Override
     public void onClose() {
         if (embedded) {
             onEmbeddedDone.run();
             return;
         }
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenSwoosh.surface(() -> parent);
     }
 
+    // Preset list with scroll glide
     private class PresetList extends ContainerObjectSelectionList<PresetList.Row> {
         private final ListGlide glide = new ListGlide();
 
+        // Construction
         PresetList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
         }
 
+        // Scrolling
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             glide.beginScroll(this);
@@ -285,6 +329,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
             super.renderWidget(g, mouseX, mouseY, partialTick);
         }
 
+        // Entries
         void add(PresetRef ref) {
             addEntry(new Row(ref));
         }
@@ -313,10 +358,9 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
 
             Row(PresetRef ref) {
                 this.ref = ref;
-                this.edit = MenuSkin.markEdit(Button.builder(Component.translatable("creativeretabbed.colors.edit"),
-                                b -> ScreenSwoosh.drill(() -> new PresetEditScreen(PresetsScreen.this.back(), ref),
-                                        Config.SWOOSH_PRESETS))
-                        .size(44, 20).build());
+                this.edit = GlassButton.of(Component.translatable("creativeretabbed.colors.edit"),
+                                b -> ScreenNav.push(PresetsScreen.this.back(), () -> new PresetEditScreen(this.ref)))
+                        .size(44, 20).build();
             }
 
             @Override
@@ -374,11 +418,6 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
                     renameBox.render(g, mouseX, mouseY, partialTick);
                     renameConfirm.render(g, mouseX, mouseY, partialTick);
                     renameCancel.render(g, mouseX, mouseY, partialTick);
-                } else if ("Rainbow".equalsIgnoreCase(ref.name())) {
-                    drawRainbowName(g, ref.name(), left + 6, textY);
-                    if (!tag.isEmpty()) {
-                        g.drawString(font, tag, labelX, textY, GlassSkin.bodyTextColor(), GlassSkin.shadow());
-                    }
                 } else {
                     int nameColor = "Images".equalsIgnoreCase(ref.name()) ? 0xFFFFFF55
                             : hovered ? GlassSkin.titleTextColor() : GlassSkin.rowTextColor();
@@ -388,17 +427,6 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
                     }
                 }
                 edit.render(g, mouseX, mouseY, partialTick);
-            }
-
-            private void drawRainbowName(GuiGraphics g, String name, int x, int y) {
-                int cursorX = x;
-                for (int i = 0; i < name.length(); i++) {
-                    String ch = name.substring(i, i + 1);
-                    float hue = (float) i / name.length();
-                    int color = 0xFF000000 | ColorUtil.hsvToRgb(hue, 1f, 1f);
-                    g.drawString(font, ch, cursorX, y, color, GlassSkin.shadow());
-                    cursorX += font.width(ch);
-                }
             }
         }
     }

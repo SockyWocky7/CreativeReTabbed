@@ -6,17 +6,24 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.InvalidKeySpecException;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
+import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.MultiLineEditBox;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationSectionScreen;
 import org.lwjgl.glfw.GLFW;
@@ -24,6 +31,9 @@ import org.lwjgl.glfw.GLFW;
 import com.mojang.blaze3d.platform.InputConstants;
 
 public final class DevMode {
+    public static final boolean ENABLED = !FMLEnvironment.production;
+
+    // Constants
     private static final String OWN_PACKAGE = "com.sockywocky.creativeretabbed.";
 
     private static final long GESTURE_WINDOW_MS = 2000L;
@@ -31,6 +41,7 @@ public final class DevMode {
 
     private static final Set<String> AUTHORIZED_USERNAMES = Set.of("Dev", "SockyWocky7");
 
+    // Unlock code
     private static final String PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256";
     private static final int PBKDF2_ITERATIONS = 250_000;
     private static final int PBKDF2_KEY_LENGTH_BITS = 256;
@@ -38,33 +49,89 @@ public final class DevMode {
     private static final String CODE_HASH_HEX =
             "15d0bfdc5f072584579a06b6490f2fc111432aa5f4e215d3a4687e44249e89c0";
 
+    // Lockout limits
     private static final int MAX_ATTEMPTS_BEFORE_LOCKOUT = 3;
     private static final long LOCKOUT_MS = 5 * 60_000L;
 
+    // State
     private static int failedAttempts;
     private static long lockedUntilMillis;
 
+    // Reflection handles
     private static final Field CONFIG_SCREEN_MOD_FIELD = resolveField(ConfigurationScreen.class, "mod");
     private static final Field SECTION_SCREEN_CONTEXT_FIELD = resolveField(ConfigurationSectionScreen.class, "context");
 
+    // Unlock and gesture state
     private static boolean unlocked;
+    private static boolean restored;
+    private static boolean localTestingApplied;
     private static int shiftPressCount;
     private static long firstPressAtMillis;
     private static boolean shiftWasDown;
 
+    // Construction
     private DevMode() {}
 
+    // Unlock state
     public static boolean isUnlocked() {
+        if (!ENABLED) {
+            return false;
+        }
+        restore();
         return unlocked;
     }
 
+    public static boolean showsTools() {
+        return isUnlocked() && !Config.devHideElements();
+    }
+
+    private static void restore() {
+        if (restored || !Config.spec().isLoaded()) {
+            return;
+        }
+        restored = true;
+        unlocked = Config.devUnlocked() && isAuthorizedUser();
+    }
+
+    private static void setUnlocked(boolean value) {
+        unlocked = value;
+        restored = true;
+        Config.setDevUnlocked(value);
+    }
+
+    // Local testing sync
+    private static void syncLocalTesting() {
+        boolean wanted = isUnlocked() && Config.devLocalTesting();
+        if (wanted == localTestingApplied) {
+            return;
+        }
+        localTestingApplied = wanted;
+        RemoteBanners.setLocalTesting(wanted);
+        if (wanted) {
+            RemoteBannerPools.refreshLocal();
+        } else {
+            RemoteBannerPools.loadCacheFromDisk();
+        }
+        BannerTextures.invalidateRemoteCache();
+        RemoteBoxTextures.setLocalTesting(wanted);
+        BoxTextures.invalidateRemoteCache();
+        RemoteShoutouts.reloadLocal();
+    }
+
+    // Shift gesture
     public static void tick(Minecraft mc) {
+        if (!ENABLED) {
+            return;
+        }
+        if (Config.spec().isLoaded()) {
+            syncLocalTesting();
+        }
         if (!(mc.screen instanceof Screen screen) || !acceptsGesture(screen)) {
             shiftPressCount = 0;
             shiftWasDown = false;
             return;
         }
-        if (screen.getFocused() instanceof EditBox) {
+        if (screen instanceof TextEditScreen || typing(screen)) {
             shiftPressCount = 0;
             shiftWasDown = false;
             return;
@@ -89,12 +156,23 @@ public final class DevMode {
         if (shiftPressCount >= GESTURE_PRESSES) {
             shiftPressCount = 0;
             if (unlocked) {
-                unlocked = false;
-                Notice.show(Component.translatable("creativeretabbed.devmode.deactivated"), Notice.RED);
+                setUnlocked(false);
+                Feedback.removed(Component.translatable("creativeretabbed.devmode.deactivated"));
             } else {
-                mc.setScreen(new DevCodeScreen(current));
+                ScreenNav.push(current, DevCodeScreen::new);
             }
         }
+    }
+
+    private static boolean typing(Screen screen) {
+        GuiEventListener focused = screen.getFocused();
+        for (int depth = 0; focused != null && depth < 16; depth++) {
+            if (focused instanceof EditBox || focused instanceof MultiLineEditBox) {
+                return true;
+            }
+            focused = focused instanceof ContainerEventHandler container ? container.getFocused() : null;
+        }
+        return false;
     }
 
     static boolean acceptsGesture(Screen screen) {
@@ -102,10 +180,12 @@ public final class DevMode {
                 && (screen.getClass().getName().startsWith(OWN_PACKAGE) || isOurScreen(screen));
     }
 
+    // Authorization
     public static boolean isAuthorizedUser() {
-        return AUTHORIZED_USERNAMES.contains(Minecraft.getInstance().getUser().getName());
+        return ENABLED && AUTHORIZED_USERNAMES.contains(Minecraft.getInstance().getUser().getName());
     }
 
+    // Lockout
     public static boolean isLockedOut() {
         return System.currentTimeMillis() < lockedUntilMillis;
     }
@@ -114,18 +194,25 @@ public final class DevMode {
         return Math.max(0, lockedUntilMillis - System.currentTimeMillis());
     }
 
-    public static boolean checkCode(String code) {
-        if (isLockedOut()) {
-            return false;
+    // Code check
+    public static CompletableFuture<Boolean> checkCode(String code) {
+        if (!ENABLED || isLockedOut()) {
+            return CompletableFuture.completedFuture(false);
         }
-        boolean correct = isAuthorizedUser() && constantTimeEquals(CODE_HASH_HEX, pbkdf2Hex(code));
-        if (correct) {
-            unlocked = true;
-            failedAttempts = 0;
-        } else {
-            registerFailure();
-        }
-        return correct;
+        boolean authorized = isAuthorizedUser();
+        return CompletableFuture
+                .supplyAsync(() -> authorized && constantTimeEquals(CODE_HASH_HEX, pbkdf2Hex(code)),
+                        Util.backgroundExecutor())
+                .exceptionally(t -> false)
+                .thenApplyAsync(correct -> {
+                    if (correct) {
+                        setUnlocked(true);
+                        failedAttempts = 0;
+                    } else {
+                        registerFailure();
+                    }
+                    return correct;
+                }, Minecraft.getInstance());
     }
 
     private static void registerFailure() {
@@ -136,6 +223,7 @@ public final class DevMode {
         }
     }
 
+    // Hashing
     private static boolean constantTimeEquals(String expectedHex, String actualHex) {
         if (actualHex == null) {
             return false;
@@ -174,6 +262,7 @@ public final class DevMode {
         return sb.toString();
     }
 
+    // Config screen detection
     static boolean isOurScreen(Screen screen) {
         try {
             if (screen instanceof ConfigurationScreen cs && CONFIG_SCREEN_MOD_FIELD != null) {
@@ -205,13 +294,14 @@ public final class DevMode {
         return false;
     }
 
+    // Helpers
     private static Field resolveField(Class<?> owner, String name) {
         try {
             Field f = owner.getDeclaredField(name);
             f.setAccessible(true);
             return f;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] devmode: could not access {}#{}", owner.getSimpleName(), name, e);
+            ReTabbed.LOGGER.warn("[CRT] devmode: could not access {}#{}", owner.getSimpleName(), name, e);
             return null;
         }
     }

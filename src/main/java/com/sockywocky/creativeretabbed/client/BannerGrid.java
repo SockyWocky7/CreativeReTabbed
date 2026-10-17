@@ -3,22 +3,32 @@ package com.sockywocky.creativeretabbed.client;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.sockywocky.creativeretabbed.Config;
+
 public final class BannerGrid {
-    public static final int MAX_COLUMNS = 2;
+
+    // Constants
+    public static final int MAX_COLUMNS = Config.GALLERY_COLUMNS_MAX;
     public static final int CELL_GAP = 6;
     public static final int SCROLLBAR_ALLOWANCE = 12;
 
+    // Construction
     private BannerGrid() {}
 
+    // Column layout
+    public static boolean fitsTwo(int panelWidth) {
+        return panelWidth - SCROLLBAR_ALLOWANCE >= BannerTextures.WIDTH * MAX_COLUMNS + CELL_GAP;
+    }
+
     public static int columnsFor(int panelWidth) {
-        int usable = panelWidth - SCROLLBAR_ALLOWANCE;
-        return usable >= BannerTextures.WIDTH * MAX_COLUMNS + CELL_GAP ? MAX_COLUMNS : 1;
+        return fitsTwo(panelWidth) ? Math.min(MAX_COLUMNS, Config.bannerGalleryColumns()) : 1;
     }
 
     public static int rowWidth(int columns) {
         return BannerTextures.WIDTH * columns + CELL_GAP * (columns - 1);
     }
 
+    // Cell placement
     public static int cellX(int rowLeft, int rowWidth, int columns, int index) {
         int span = rowWidth(columns);
         int start = rowLeft + Math.max(0, (rowWidth - span) / 2);
@@ -35,6 +45,7 @@ public final class BannerGrid {
         return -1;
     }
 
+    // Helpers
     public static <T> List<List<T>> chunk(List<T> items, int columns) {
         int step = Math.max(1, columns);
         List<List<T>> rows = new ArrayList<>();

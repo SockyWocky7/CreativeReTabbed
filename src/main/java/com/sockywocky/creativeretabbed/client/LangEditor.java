@@ -2,7 +2,6 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +12,7 @@ import java.util.Map;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
+import com.sockywocky.creativeretabbed.AtomicFiles;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.Minecraft;
@@ -24,10 +24,12 @@ import net.neoforged.fml.loading.FMLPaths;
 
 public final class LangEditor {
 
+    // Save targets
     public enum Target { SOURCE, OVERRIDE }
 
     public record Result(Target target, Path file) {}
 
+    // Constants
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final java.lang.reflect.Type MAP_TYPE = new TypeToken<Map<String, String>>() {}.getType();
 
@@ -41,6 +43,7 @@ public final class LangEditor {
             "itemGroup." + ReTabbed.MODID + ".",
     };
 
+    // State
     private static final Map<String, String> OVERRIDES = new LinkedHashMap<>();
 
     private static final Map<String, String> FALLBACKS = new HashMap<>();
@@ -48,8 +51,10 @@ public final class LangEditor {
     private static String loadedLanguage;
     private static Language base;
 
+    // Construction
     private LangEditor() {}
 
+    // Installing the overrides
     public static void ensureInstalled() {
         String code = languageCode();
         if (!code.equals(loadedLanguage)) {
@@ -68,6 +73,7 @@ public final class LangEditor {
         }
     }
 
+    // Lookups
     public static String languageCode() {
         Minecraft mc = Minecraft.getInstance();
         return mc == null || mc.getLanguageManager() == null ? Language.DEFAULT : mc.getLanguageManager().getSelected();
@@ -108,6 +114,7 @@ public final class LangEditor {
         return false;
     }
 
+    // Source file path
     public static Path sourceFile() {
         Path projectRoot = Path.of("").toAbsolutePath().getParent();
         if (projectRoot == null || !Files.isDirectory(projectRoot.resolve("src/main/resources"))) {
@@ -149,6 +156,7 @@ public final class LangEditor {
                 source != null ? source : overrideFile());
     }
 
+    // Internal helpers
     private static Language delegate() {
         if (base == null) {
             Language current = Language.getInstance();
@@ -165,6 +173,7 @@ public final class LangEditor {
         return OVERRIDE_DIR.resolve(languageCode() + ".json");
     }
 
+    // File access
     private static Map<String, String> readOverrides(String code) {
         Path file = OVERRIDE_DIR.resolve(code + ".json");
         if (!Files.isRegularFile(file)) {
@@ -172,9 +181,18 @@ public final class LangEditor {
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Map<String, String> data = GSON.fromJson(reader, MAP_TYPE);
-            return data == null ? Map.of() : data;
+            if (data == null) {
+                return Map.of();
+            }
+            Map<String, String> clean = new LinkedHashMap<>();
+            data.forEach((key, value) -> {
+                if (key != null && value != null) {
+                    clean.put(key, value);
+                }
+            });
+            return clean;
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] could not read text edits for {}", code, e);
+            ReTabbed.LOGGER.warn("[CRT] could not read text edits for {}", code, e);
             return Map.of();
         }
     }
@@ -185,10 +203,7 @@ public final class LangEditor {
             Files.deleteIfExists(file);
             return;
         }
-        Files.createDirectories(file.getParent());
-        try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            GSON.toJson(OVERRIDES, writer);
-        }
+        AtomicFiles.writeString(file, GSON.toJson(OVERRIDES));
     }
 
     private static final class Overridden extends Language {

@@ -11,12 +11,10 @@ import org.joml.Matrix4fStack;
 
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import com.sockywocky.creativeretabbed.AtomicFiles;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.Util;
@@ -26,10 +24,15 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 public final class BannerScreenshot {
-    private static final int SCALE = 8;
 
+    // Constants
+    private static final int SCALE = 8;
+    private static final int TEXT_MARGIN = 1;
+
+    // Construction
     private BannerScreenshot() {}
 
+    // Folder access
     private static Path folder(Minecraft mc) {
         return mc.gameDirectory.toPath().resolve("screenshots").resolve("banner screenshots");
     }
@@ -40,31 +43,74 @@ public final class BannerScreenshot {
             Files.createDirectories(dir);
             Util.getPlatform().openPath(dir);
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to open banner screenshots folder", e);
-            Notice.show(Component.translatable("creativeretabbed.banner.screenshot.folderFailed"), Notice.RED);
+            ReTabbed.LOGGER.warn("[CRT] failed to open banner screenshots folder", e);
+            Feedback.error(Component.translatable("creativeretabbed.banner.screenshot.folderFailed"));
         }
     }
 
+    // Crop region
+    public record Crop(int x1, int y1, int x2, int y2) {
+        Crop grow(int by) {
+            return new Crop(x1 - by, y1 - by, x2 + by, y2 + by);
+        }
+    }
+
+    // Capturing
     public static void capture(int contentWidth, int contentHeight, String label, Consumer<GuiGraphics> draw) {
+        capture(contentWidth, contentHeight, label, null, draw);
+    }
+
+    public static void captureText(int contentWidth, int contentHeight, String label, Crop textBox,
+            Consumer<GuiGraphics> draw) {
+        capture(contentWidth, contentHeight, label, textBox.grow(TEXT_MARGIN), draw);
+    }
+
+    private static void capture(int contentWidth, int contentHeight, String label, Crop crop,
+            Consumer<GuiGraphics> draw) {
         Minecraft mc = Minecraft.getInstance();
         int width = contentWidth * SCALE;
         int height = contentHeight * SCALE;
 
-        TextureTarget target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
+        NativeImage image;
+        try (GlScope scope = GlScope.capture()) {
+            image = renderToImage(mc, width, height, draw);
+        } catch (Exception e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to render banner screenshot", e);
+            Feedback.error(Component.translatable("creativeretabbed.banner.screenshot.failed"));
+            return;
+        }
+        if (crop != null) {
+            NativeImage full = image;
+            image = cropped(full, crop);
+            full.close();
+        }
 
-        RenderSystem.backupProjectionMatrix();
+        try {
+            Path dir = folder(mc);
+            Files.createDirectories(dir);
+            Path file = dedupedFile(dir, sanitize(label) + (crop != null ? "_text" : "_banner"));
+            AtomicFiles.write(file, image.asByteArray());
+            mc.keyboardHandler.setClipboard(file.toAbsolutePath().toString());
+            Feedback.info(Component.translatable("creativeretabbed.banner.screenshot.success"));
+        } catch (IOException | RuntimeException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to save banner screenshot", e);
+            Feedback.error(Component.translatable("creativeretabbed.banner.screenshot.failed"));
+        } finally {
+            image.close();
+        }
+    }
+
+    // Offscreen rendering
+    private static NativeImage renderToImage(Minecraft mc, int width, int height, Consumer<GuiGraphics> draw) {
+        TextureTarget target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
-
-        int boundFramebuffer = GlStateManager.getBoundFramebuffer();
-        int[] boundViewport = new int[4];
-        GL11.glGetIntegerv(GL11.GL_VIEWPORT, boundViewport);
-
-        NativeImage image;
         try {
             target.bindWrite(true);
-            Matrix4f projection = new Matrix4f().setOrtho(0.0F, width, height, 0.0F, 1000.0F, 3000.0F);
-            RenderSystem.setProjectionMatrix(projection, VertexSorting.ORTHOGRAPHIC_Z);
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            RenderSystem.setProjectionMatrix(
+                    new Matrix4f().setOrtho(0.0F, width, height, 0.0F, 1000.0F, 3000.0F),
+                    VertexSorting.ORTHOGRAPHIC_Z);
             modelView.translation(0.0F, 0.0F, -2000.0F);
             RenderSystem.applyModelViewMatrix();
 
@@ -81,35 +127,32 @@ public final class BannerScreenshot {
             g.flush();
 
             target.unbindWrite();
-            image = Screenshot.takeScreenshot(target);
-        } catch (Exception e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to render banner screenshot", e);
-            Notice.show(Component.translatable("creativeretabbed.banner.screenshot.failed"), Notice.RED);
-            return;
+            return Screenshot.takeScreenshot(target);
         } finally {
             modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
-            RenderSystem.restoreProjectionMatrix();
-            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, boundFramebuffer);
-            GlStateManager._viewport(boundViewport[0], boundViewport[1], boundViewport[2], boundViewport[3]);
             target.destroyBuffers();
-        }
-
-        try {
-            Path dir = folder(mc);
-            Files.createDirectories(dir);
-            Path file = dedupedFile(dir, sanitize(label) + "_banner");
-            image.writeToFile(file);
-            mc.keyboardHandler.setClipboard(file.toAbsolutePath().toString());
-            Notice.show(Component.translatable("creativeretabbed.banner.screenshot.success"), Notice.GREEN);
-        } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to save banner screenshot", e);
-            Notice.show(Component.translatable("creativeretabbed.banner.screenshot.failed"), Notice.RED);
-        } finally {
-            image.close();
         }
     }
 
+    // Cropping
+    private static NativeImage cropped(NativeImage full, Crop crop) {
+        int x1 = Math.max(0, crop.x1() * SCALE);
+        int y1 = Math.max(0, crop.y1() * SCALE);
+        int x2 = Math.min(full.getWidth(), crop.x2() * SCALE);
+        int y2 = Math.min(full.getHeight(), crop.y2() * SCALE);
+        int w = Math.max(1, x2 - x1);
+        int h = Math.max(1, y2 - y1);
+        NativeImage out = new NativeImage(w, h, false);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                out.setPixelRGBA(x, y, full.getPixelRGBA(x1 + x, y1 + y));
+            }
+        }
+        return out;
+    }
+
+    // File naming
     private static Path dedupedFile(Path dir, String stem) {
         Path file = dir.resolve(stem + ".png");
         int suffix = 2;

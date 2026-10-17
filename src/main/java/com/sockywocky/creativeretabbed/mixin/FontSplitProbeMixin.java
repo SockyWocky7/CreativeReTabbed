@@ -16,6 +16,7 @@ import net.minecraft.util.FormattedCharSequence;
 @Mixin(Font.class)
 public abstract class FontSplitProbeMixin {
 
+    // Remember the split result
     @Inject(method = "split(Lnet/minecraft/network/chat/FormattedText;I)Ljava/util/List;", at = @At("RETURN"))
     private void creativeretabbed$rememberSplit(FormattedText text, int maxWidth,
             CallbackInfoReturnable<List<FormattedCharSequence>> cir) {

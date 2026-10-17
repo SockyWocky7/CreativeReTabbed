@@ -1,6 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,13 +11,13 @@ import java.util.Set;
 
 import net.mcexpanded.fancytabsections.FancyTabSections;
 import net.mcexpanded.fancytabsections.Section.Section;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,16 +26,19 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.CreativeModeTab;
+import net.neoforged.fml.ModList;
 
 import com.sockywocky.creativeretabbed.Config;
-import com.sockywocky.creativeretabbed.ItemObliteratorSupport;
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
+import com.sockywocky.creativeretabbed.ReTabbed;
 
 public class TabStudioScreen extends Screen {
 
+    // Constants
     private static final long PRIME_BUDGET_NANOS = 10_000_000L;
 
+    // Intro animation timing
     private static final long FADE_MS = 300;
     private static final long TITLE_SLIDE_MS = 500;
     private static final long SUB_DELAY_MS = 260;
@@ -44,8 +48,19 @@ public class TabStudioScreen extends Screen {
     private static final long[] WIDGET_DELAYS = {300, 420, 540, 660, 780};
     private static final long ANIM_TOTAL_MS = 1400;
 
+    // Layout sizes
+    private static final int OUTER = 6;
+    private static final int PANEL_GAP = 6;
+    private static final int SIDE_GUTTER = 26;
+    private static final int SEARCH_H = 18;
+    private static final int SEARCH_MAX_W = 260;
+    private static final int LIST_PAD = 8;
+    private static final int ROW_H = 24;
+    private static final int FULL_COLOR = 0xFFFFAA55;
+
     private static boolean introShown;
 
+    // Tab groups in the list
     private enum Group {
         CUSTOM("creativeretabbed.tabs.group.custom"),
         EDITED("creativeretabbed.tabs.group.edited"),
@@ -62,24 +77,49 @@ public class TabStudioScreen extends Screen {
         }
     }
 
+    // Widgets and list state
     private final Screen returnTo;
     private TabList list;
     private EditBox filterBox;
     private Button newTabButton;
+    private Button arrangerButton;
+    private final MenuTour tour;
+    private ResourceLocation hintRow;
     private String filterQuery = "";
     private double listScroll;
 
+    // Background content priming
     private boolean contentsPrimed;
     private boolean priming;
     private int rowCount;
     private long primeStart;
     private boolean primeWorkDone;
 
+    // Layout mode and sidebar
+    private boolean classic;
+    private GlassSidebar sidebar;
+    private GlassSidebar.Row newTabRow;
+    private GlassSidebar.Row arrangerRow;
+    private final Map<Group, Integer> groupStarts = new EnumMap<>(Group.class);
+    private final Map<Group, Integer> groupCounts = new EnumMap<>(Group.class);
+    private Group jumpedGroup;
+
+    // Bounds
     private int listX;
     private int listW;
     private int listTop;
     private int listBottom;
+    private int sidebarX;
+    private int sidebarW;
+    private int contentX;
+    private int contentW;
+    private int panelTop;
+    private int panelBottom;
+    private int searchX;
+    private int searchY;
+    private int searchW;
 
+    // Animation and tour state
     private long openedMillis = System.currentTimeMillis();
     private final List<AbstractWidget> fadingWidgets = new ArrayList<>();
     private final boolean playIntro;
@@ -87,13 +127,68 @@ public class TabStudioScreen extends Screen {
     private long frameNanos;
     private Component hoverTip;
 
+    // Construction
     public TabStudioScreen(Screen returnTo) {
         super(Component.translatable("creativeretabbed.tabs.title"));
         this.returnTo = returnTo;
         this.playIntro = !introShown;
         introShown = true;
+        this.tour = new MenuTour(Config.Tour.STUDIO, () -> !priming && list != null && animationDone())
+                .add(MenuTour.page("studio.welcome", MenuTour.Kind.ASK))
+                .add(MenuTour.page("studio.arranger", MenuTour.Kind.PLAIN)
+                        .above()
+                        .target(this::arrangerRect))
+                .add(MenuTour.page("studio.edit", MenuTour.Kind.LAST)
+                        .target(this::firstUneditedRect)
+                        .extra("studio.edit.unedited", "tab", this::firstUneditedName)
+                        .onEnter(() -> list.reveal(firstUneditedIndex())));
     }
 
+    // Tour target rectangles
+    private MenuTour.Rect arrangerRect() {
+        if (classic) {
+            return MenuTour.Rect.of(arrangerButton);
+        }
+        return sidebar == null || arrangerRow == null ? null : MenuTour.Rect.of(sidebar.rowBounds(arrangerRow));
+    }
+
+    private MenuTour.Rect newTabRect() {
+        if (classic) {
+            return MenuTour.Rect.of(newTabButton);
+        }
+        return sidebar == null || newTabRow == null ? null : MenuTour.Rect.of(sidebar.rowBounds(newTabRow));
+    }
+
+    // First unedited tab lookup
+    private int firstUneditedIndex() {
+        if (list == null) {
+            return -1;
+        }
+        List<Line> lines = list.children();
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i) instanceof Row row && TabLayoutStore.byId(row.id) == null && TabLayout.slotOf(row.id) < 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private Row firstUnedited() {
+        int index = firstUneditedIndex();
+        return index < 0 ? null : (Row) list.children().get(index);
+    }
+
+    private MenuTour.Rect firstUneditedRect() {
+        int index = firstUneditedIndex();
+        return index < 0 ? newTabRect() : list.rowRect(index);
+    }
+
+    private Object firstUneditedName() {
+        Row row = firstUnedited();
+        return row == null ? null : row.name;
+    }
+
+    // Layout and widgets
     @Override
     protected void init() {
         if (!contentsPrimed && !priming) {
@@ -106,6 +201,18 @@ public class TabStudioScreen extends Screen {
         }
 
         fadingWidgets.clear();
+        newTabButton = null;
+        arrangerButton = null;
+        classic = Config.classicOrganizerLayout();
+        if (classic) {
+            initClassic();
+        } else {
+            initPanels();
+        }
+    }
+
+    // Classic layout
+    private void initClassic() {
         listW = Math.min(400, this.width - 60);
         listX = (this.width - listW) / 2;
         listTop = 62;
@@ -113,6 +220,59 @@ public class TabStudioScreen extends Screen {
 
         filterBox = new EditBox(this.font, listX, 40, listW, 18,
                 Component.translatable("creativeretabbed.tabs.filter"));
+        setUpFilter();
+        addRenderableWidget(filterBox);
+        fadingWidgets.add(filterBox);
+
+        buildList(listW - 12);
+
+        int fy = this.height - 48;
+        int gap = 4;
+        int each = (listW - gap) / 2;
+
+        newTabButton = addRenderableWidget(GlassButton.of(
+                        Component.translatable("creativeretabbed.tabs.newTab"), b -> createTab())
+                .bounds(listX, fy, each, 20).build());
+        fadingWidgets.add(newTabButton);
+        arrangerButton = addRenderableWidget(GlassButton.of(
+                        Component.translatable("creativeretabbed.tabs.arranger"), b -> openArranger())
+                .bounds(listX + listW - each, fy, each, 20).build());
+        fadingWidgets.add(arrangerButton);
+
+        fadingWidgets.add(addRenderableWidget(GlassButton.of(Component.translatable("gui.done"), b -> onClose()).accent()
+                .bounds(listX, fy + 24, listW, 20).build()));
+    }
+
+    // Panel layout
+    private void initPanels() {
+        sidebarW = GlassSidebar.widthFor(this.width);
+        boolean sidebarRight = Config.colorsSidebarSide() == Config.SidebarSide.RIGHT;
+        panelTop = OUTER;
+        panelBottom = this.height - OUTER;
+        contentW = this.width - sidebarW - PANEL_GAP - SIDE_GUTTER * 2;
+        sidebarX = sidebarRight ? this.width - SIDE_GUTTER - sidebarW : SIDE_GUTTER;
+        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + PANEL_GAP;
+
+        listX = contentX + 1;
+        listW = contentW - 2;
+        listTop = panelTop + SEARCH_H + 12;
+        listBottom = panelBottom - 4;
+        searchX = contentX + LIST_PAD;
+        searchY = panelTop + 6;
+        searchW = SEARCH_MAX_W;
+
+        filterBox = new EditBox(this.font, searchX + 18, searchY + (SEARCH_H - 8) / 2, searchW - 24, SEARCH_H,
+                Component.translatable("creativeretabbed.tabs.filter"));
+        setUpFilter();
+        filterBox.setBordered(false);
+        addWidget(filterBox);
+
+        buildList(listW - LIST_PAD * 2);
+        buildSidebar();
+    }
+
+    // Filter and list building
+    private void setUpFilter() {
         filterBox.setHint(Component.translatable("creativeretabbed.tabs.filter"));
         filterBox.setMaxLength(64);
         filterBox.setValue(filterQuery);
@@ -120,43 +280,84 @@ public class TabStudioScreen extends Screen {
             filterQuery = s;
             rebuildList();
         });
-        addRenderableWidget(filterBox);
-        fadingWidgets.add(filterBox);
+    }
 
-        list = new TabList(this.minecraft, listW, listBottom - listTop, listTop, 24);
+    private void buildList(int rowWidth) {
+        list = new TabList(this.minecraft, listW, listBottom - listTop, listTop, ROW_H, rowWidth);
         list.setX(listX);
         addRenderableWidget(list);
         rebuildList();
         list.setScrollAmount(listScroll);
-
-        int fy = this.height - 48;
-        boolean disabler = ItemObliteratorSupport.isLoaded();
-        int slots = disabler ? 3 : 2;
-        int gap = 4;
-        int each = (listW - gap * (slots - 1)) / slots;
-
-        newTabButton = addRenderableWidget(Button.builder(
-                        Component.translatable("creativeretabbed.tabs.newTab"), b -> createTab())
-                .bounds(listX, fy, each, 20).build());
-        fadingWidgets.add(newTabButton);
-        fadingWidgets.add(addRenderableWidget(Button.builder(
-                        Component.translatable("creativeretabbed.tabs.arranger"),
-                        b -> ScreenSwoosh.drill(() -> new TabArrangerScreen(this), Config.SWOOSH_TAB_STUDIO))
-                .bounds(disabler ? listX + each + gap : listX + listW - each, fy, each, 20).build()));
-        if (disabler) {
-            fadingWidgets.add(addRenderableWidget(Button.builder(
-                            Component.translatable("creativeretabbed.tabs.itemDisabler"),
-                            b -> ScreenSwoosh.drill(() -> new ItemDisablerScreen(this), Config.SWOOSH_TAB_STUDIO))
-                    .bounds(listX + listW - each, fy, each, 20)
-                    .tooltip(Tooltip.create(
-                            Component.translatable("creativeretabbed.tabs.itemDisabler.tooltip")))
-                    .build()));
-        }
-
-        fadingWidgets.add(addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(listX, fy + 24, listW, 20).build()));
     }
 
+    // Sidebar rows
+    private void buildSidebar() {
+        if (sidebar == null) {
+            sidebar = new GlassSidebar(ModList.get().getModContainerById(ReTabbed.MODID).orElseThrow(),
+                    this::onClose)
+                    .title(this.title)
+                    .theme("studio")
+                    .shine(true)
+                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.PAGE_URL));
+        }
+        List<GlassSidebar.Row> rows = sidebar.rows();
+        rows.clear();
+        for (Group group : Group.values()) {
+            rows.add(GlassSidebar.Row.of(group.title(), () -> jumpTo(group))
+                    .trailing(() -> Component.literal(String.valueOf(groupCounts.getOrDefault(group, 0))))
+                    .active(() -> topGroup() == group)
+                    .enabled(() -> groupCounts.getOrDefault(group, 0) > 0, null));
+        }
+        rows.add(GlassSidebar.Row.gap());
+        newTabRow = GlassSidebar.Row.of(Component.translatable("creativeretabbed.tabs.newTab"), this::createTab)
+                .enabled(() -> TabLayoutStore.freeSlotCount() > 0,
+                        Component.translatable("creativeretabbed.tabs.full"));
+        rows.add(newTabRow);
+        arrangerRow = GlassSidebar.Row.of(Component.translatable("creativeretabbed.tabs.arranger.open"),
+                this::openArranger);
+        rows.add(arrangerRow);
+        rows.add(GlassSidebar.Row.gap());
+        sidebar.setBounds(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
+    }
+
+    // Navigation and group jumps
+    private void openArranger() {
+        MenuTour.used(MenuTour.Spot.ARRANGER);
+        ScreenNav.push(this, () -> new TabArrangerScreen(this));
+    }
+
+    private Group topGroup() {
+        if (list == null || groupStarts.isEmpty()) {
+            return null;
+        }
+        if (jumpedGroup != null && groupStarts.containsKey(jumpedGroup)) {
+            return jumpedGroup;
+        }
+        int top = list.firstVisibleIndex();
+        Group found = null;
+        for (Map.Entry<Group, Integer> entry : groupStarts.entrySet()) {
+            if (entry.getValue() <= top) {
+                found = entry.getKey();
+            }
+        }
+        return found;
+    }
+
+    private void jumpTo(Group group) {
+        if (!filterQuery.isEmpty() && filterBox != null) {
+            filterBox.setValue("");
+        }
+        if (filterBox != null) {
+            filterBox.setFocused(false);
+        }
+        Integer start = groupStarts.get(group);
+        if (start != null && list != null) {
+            list.glideTo(start);
+            jumpedGroup = group;
+        }
+    }
+
+    // Back arrow and animation timing
     private void renderBackArrow(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int x = GlassArrow.leftX();
         int y = GlassArrow.top(this.height);
@@ -192,6 +393,7 @@ public class TabStudioScreen extends Screen {
         return (a << 24) | (argb & 0x00FFFFFF);
     }
 
+    // Priming and rebuilding rows
     private void advancePriming() {
         if (this.minecraft.level != null) {
             ClientRegistries.ensureTabContents();
@@ -210,6 +412,12 @@ public class TabStudioScreen extends Screen {
         }
         list.reset();
         rowCount = 0;
+        jumpedGroup = null;
+        groupStarts.clear();
+        groupCounts.clear();
+        for (Group group : Group.values()) {
+            groupCounts.put(group, 0);
+        }
         String query = filterBox == null ? "" : filterBox.getValue().trim().toLowerCase(Locale.ROOT);
 
         Map<Group, List<Row>> grouped = new LinkedHashMap<>();
@@ -226,9 +434,6 @@ public class TabStudioScreen extends Screen {
             String name = layout != null && layout.nameOverride() != null
                     ? layout.nameOverride()
                     : tab.getDisplayName().getString();
-            if (!matches(query, name, id)) {
-                continue;
-            }
             Group group;
             if (TabLayout.slotOf(id) >= 0) {
                 group = Group.CUSTOM;
@@ -236,6 +441,10 @@ public class TabStudioScreen extends Screen {
                 group = Group.EDITED;
             } else {
                 group = Group.BAR;
+            }
+            groupCounts.merge(group, 1, Integer::sum);
+            if (!matches(query, name, id)) {
+                continue;
             }
             grouped.get(group).add(new Row(id, tab, name, sectionCountOf(id)));
         }
@@ -246,6 +455,7 @@ public class TabStudioScreen extends Screen {
                 continue;
             }
             if (!flat) {
+                groupStarts.put(entry.getKey(), list.children().size());
                 list.addEntry(new HeaderRow(entry.getKey().title(), entry.getValue().size()));
             }
             for (Row row : entry.getValue()) {
@@ -255,6 +465,7 @@ public class TabStudioScreen extends Screen {
         }
     }
 
+    // Tab data helpers
     private static List<CreativeModeTab> studioTabs() {
         Set<ResourceLocation> folded = TabArrangerScreen.foldedAway();
         List<CreativeModeTab> out = new ArrayList<>();
@@ -290,12 +501,14 @@ public class TabStudioScreen extends Screen {
                 || id.toString().toLowerCase(Locale.ROOT).contains(query);
     }
 
+    // Creating tabs
     private void createTab() {
         TabLayout tab = TabLayoutStore.createCustom(defaultName(), "minecraft:chest");
         if (tab == null) {
             return;
         }
-        ScreenSwoosh.drill(() -> new TabEditorScreen(this, tab.id()), Config.SWOOSH_TAB_STUDIO);
+        MenuTour.used(MenuTour.Spot.STUDIO_TAB);
+        ScreenNav.push(this, () -> new TabEditorScreen(tab.id()));
     }
 
     private static String defaultName() {
@@ -303,61 +516,184 @@ public class TabStudioScreen extends Screen {
                 TabLayoutStore.usedSlotCount() + 1).getString();
     }
 
+    // Input
+    private boolean panels() {
+        return !classic && sidebar != null;
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (priming) {
             return false;
         }
+        if (tour.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         if (button == 0
                 && GlassArrow.contains(mouseX, mouseY, GlassArrow.leftX(), GlassArrow.top(this.height))) {
-            Sfx.uiClick();
+            Feedback.click();
             onClose();
+            return true;
+        }
+        if (panels() && button == 0 && sidebar.mouseClicked(mouseX, mouseY)) {
+            filterBox.setFocused(false);
+            setFocused(null);
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
-    public void onClose() {
-        ScreenSwoosh.pull(() -> returnTo, Config.SWOOSH_BACK);
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (panels() && sidebar.mouseDragged(mouseY)) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (panels()) {
+            sidebar.mouseReleased();
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (tour.keyPressed(keyCode)) {
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        return !tour.blocksTyping() && super.charTyped(codePoint, modifiers);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (tour.covers(mouseX, mouseY)) {
+            return true;
+        }
+        if (panels() && !priming && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public void removed() {
+        MenuTour.leave(Config.Tour.STUDIO);
+        tour.close();
+        super.removed();
+    }
+
+    @Override
+    public void onClose() {
+        ScreenSwoosh.pull(() -> returnTo);
+    }
+
+    // Rendering
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(g, mouseX, mouseY, partialTick);
+        if (!classic && !priming) {
+            GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
+        }
+    }
+
+    @Override
+    public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
+        boolean covered = tour.covers(realMouseX, realMouseY);
+        int mouseX = covered ? -1 : realMouseX;
+        int mouseY = covered ? -1 : realMouseY;
         if (priming) {
-            renderBackground(g, mouseX, mouseY, partialTick);
-            g.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
-            long elapsed = System.currentTimeMillis() - primeStart;
-            LoadingSpinner.renderCentered(g, listX, listTop, listW, listBottom - listTop, elapsed);
-            g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
-                    this.width / 2, listTop + (listBottom - listTop) / 2 + LoadingSpinner.labelOffset(),
-                    MenuSkin.bodyColor(0xFF8A9AA8));
-            if (!primeWorkDone) {
-                advancePriming();
-            }
-            if (primeWorkDone) {
-                priming = false;
-                contentsPrimed = true;
-                openedMillis = System.currentTimeMillis();
-            }
+            renderPriming(g, mouseX, mouseY, partialTick);
             return;
         }
 
         hoverTip = null;
+        float pulse = MenuTour.hintPulse(MenuTour.Spot.STUDIO_TAB);
+        Row hinted = pulse > 0f ? firstUnedited() : null;
+        hintRow = hinted == null ? null : hinted.id;
         long now = System.nanoTime();
         float delta = frameNanos == 0 ? 0f : Math.min(0.25f, (now - frameNanos) / 1_000_000_000f);
         frameNanos = now;
 
         int free = TabLayoutStore.freeSlotCount();
-        newTabButton.active = free > 0;
-        if (!animationDone()) {
-            for (int i = 0; i < fadingWidgets.size(); i++) {
-                long delay = WIDGET_DELAYS[Math.min(i, WIDGET_DELAYS.length - 1)];
-                fadingWidgets.get(i).setAlpha(Math.max(animProgress(delay, FADE_MS), 0.04f));
+        Component sub = free > 0
+                ? Component.translatable("creativeretabbed.tabs.count",
+                        rowCount, TabLayoutStore.usedSlotCount(), free)
+                : Component.translatable("creativeretabbed.tabs.full");
+        if (classic) {
+            newTabButton.active = free > 0;
+            if (!animationDone()) {
+                for (int i = 0; i < fadingWidgets.size(); i++) {
+                    long delay = WIDGET_DELAYS[Math.min(i, WIDGET_DELAYS.length - 1)];
+                    fadingWidgets.get(i).setAlpha(Math.max(animProgress(delay, FADE_MS), 0.04f));
+                }
             }
         }
         super.render(g, mouseX, mouseY, partialTick);
 
+        if (classic) {
+            renderClassicHeading(g, sub, free);
+        } else {
+            sidebar.layout();
+            sidebar.render(g, this.font, mouseX, mouseY);
+            renderContentChrome(g, mouseX, mouseY, sub, free);
+        }
+
+        if (rowCount == 0) {
+            int centerX = classic ? this.width / 2 : contentX + contentW / 2;
+            int centerY = classic ? this.height / 2 - 4 : listTop + (listBottom - listTop) / 2 - 4;
+            int alpha = Math.round(255 * animProgress(SUB_DELAY_MS, FADE_MS));
+            if (alpha >= 8) {
+                g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.empty"),
+                        centerX, centerY, mulAlpha(0xFFAAAAAA, alpha / 255f));
+            }
+        }
+
+        renderBackArrow(g, mouseX, mouseY, delta);
+        if (pulse > 0f && hinted == null) {
+            MenuTour.pulseOutline(g, newTabRect(), pulse);
+        }
+        MenuTour.pulseOutline(g, arrangerRect(), MenuTour.hintPulse(MenuTour.Spot.ARRANGER));
+        tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+        Component tip = hoverTip;
+        if (tip == null && panels()) {
+            tip = sidebar.hoverTip();
+        }
+        if (tip != null) {
+            g.renderTooltip(this.font, this.font.split(tip, 200), mouseX, mouseY);
+        }
+    }
+
+    // Loading screen
+    private void renderPriming(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g, mouseX, mouseY, partialTick);
+        int spinX = classic ? listX : 0;
+        int spinW = classic ? listW : this.width;
+        g.drawCenteredString(this.font, this.title, this.width / 2, classic ? 12 : 16, 0xFFFFFFFF);
+        long elapsed = System.currentTimeMillis() - primeStart;
+        LoadingSpinner.renderCentered(g, spinX, listTop, spinW, listBottom - listTop, elapsed);
+        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
+                this.width / 2, listTop + (listBottom - listTop) / 2 + LoadingSpinner.labelOffset(),
+                0xFF8A9AA8);
+        if (!primeWorkDone) {
+            advancePriming();
+        }
+        if (primeWorkDone) {
+            priming = false;
+            contentsPrimed = true;
+            openedMillis = System.currentTimeMillis();
+        }
+    }
+
+    // Heading and search bar
+    private void renderClassicHeading(GuiGraphics g, Component sub, int free) {
         float slide = animProgress(0, TITLE_SLIDE_MS);
         int titleY = Math.round(-20 + (12 - -20) * slide);
         int titleAlpha = Math.round(255 * slide);
@@ -365,28 +701,33 @@ public class TabStudioScreen extends Screen {
             g.drawCenteredString(this.font, this.title, this.width / 2, titleY,
                     (titleAlpha << 24) | 0x00FFFFFF);
         }
-
-        Component sub = free > 0
-                ? Component.translatable("creativeretabbed.tabs.count",
-                        rowCount, TabLayoutStore.usedSlotCount(), free)
-                : Component.translatable("creativeretabbed.tabs.full");
         int subAlpha = Math.round(255 * animProgress(SUB_DELAY_MS, FADE_MS));
         if (subAlpha >= 8) {
             g.drawCenteredString(this.font, sub, this.width / 2, 26,
-                    mulAlpha(free > 0 ? 0xFFAAAAAA : 0xFFFFAA55, subAlpha / 255f));
-        }
-
-        if (rowCount == 0 && subAlpha >= 8) {
-            g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.empty"),
-                    this.width / 2, this.height / 2 - 4, mulAlpha(0xFFAAAAAA, subAlpha / 255f));
-        }
-
-        renderBackArrow(g, mouseX, mouseY, delta);
-        if (hoverTip != null) {
-            g.renderTooltip(this.font, this.font.split(hoverTip, 200), mouseX, mouseY);
+                    mulAlpha(free > 0 ? 0xFFAAAAAA : FULL_COLOR, subAlpha / 255f));
         }
     }
 
+    private void renderContentChrome(GuiGraphics g, int mouseX, int mouseY, Component sub, int free) {
+        int subW = this.font.width(sub);
+        searchW = Math.max(60, Math.min(SEARCH_MAX_W, contentW - LIST_PAD * 2 - subW - 8));
+        GlassSkin.textField(g, searchX, searchY, searchW, SEARCH_H, filterBox.isFocused());
+        GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
+        filterBox.setX(searchX + 18);
+        filterBox.setY(searchY + (SEARCH_H - 8) / 2);
+        filterBox.setWidth(searchW - 24);
+        filterBox.render(g, mouseX, mouseY, 0f);
+
+        int right = contentX + contentW - LIST_PAD;
+        int room = right - (searchX + searchW + 8);
+        if (room > 0) {
+            String text = this.font.plainSubstrByWidth(sub.getString(), room);
+            g.drawString(this.font, text, right - this.font.width(text), searchY + (SEARCH_H - 8) / 2,
+                    free > 0 ? GlassSkin.bodyTextColor() : FULL_COLOR, GlassSkin.shadow());
+        }
+    }
+
+    // List rows
     private abstract class Line extends ContainerObjectSelectionList.Entry<Line> {
 
         @Override
@@ -400,6 +741,7 @@ public class TabStudioScreen extends Screen {
         }
     }
 
+    // Group header row
     private class HeaderRow extends Line {
 
         private final Component label;
@@ -417,6 +759,11 @@ public class TabStudioScreen extends Screen {
             if (alpha <= 0.03f) {
                 return;
             }
+            if (!classic) {
+                GlassSkin.header(g, TabStudioScreen.this.font, label, left, top + (rowHeight - 8) / 2,
+                        rowWidth, alpha);
+                return;
+            }
             g.fill(left, top + rowHeight - 1, left + rowWidth, top + rowHeight,
                     mulAlpha(MenuSkin.accent(0x30FFFFFF), alpha));
             g.drawString(TabStudioScreen.this.font, label, left + 2, top + rowHeight - 11,
@@ -428,6 +775,7 @@ public class TabStudioScreen extends Screen {
         }
     }
 
+    // Creative tab row
     private class Row extends Line {
 
         private final ResourceLocation id;
@@ -447,8 +795,8 @@ public class TabStudioScreen extends Screen {
             if (button != 0) {
                 return false;
             }
-            Sfx.uiClick();
-            ScreenSwoosh.drill(() -> new TabEditorScreen(TabStudioScreen.this, id), Config.SWOOSH_TAB_STUDIO);
+            MenuTour.used(MenuTour.Spot.STUDIO_TAB);
+            TabEditorScreen.open(TabStudioScreen.this, id);
             return true;
         }
 
@@ -459,8 +807,13 @@ public class TabStudioScreen extends Screen {
             if (alpha <= 0.03f) {
                 return;
             }
-            if (hovered) {
-                g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(0x30FFFFFF, alpha));
+            int wash = rowHover.tint(0x30FFFFFF, id);
+            if (wash != 0) {
+                g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(wash, alpha));
+            }
+            float pulse = id.equals(TabStudioScreen.this.hintRow) ? MenuTour.hintPulse(MenuTour.Spot.STUDIO_TAB) : 0f;
+            if (pulse > 0f) {
+                g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(GlassSkin.accentBright(0x30), alpha * pulse));
             }
             TabLayout layout = TabLayoutStore.byId(id);
             boolean custom = layout != null && layout.isCustom();
@@ -470,9 +823,12 @@ public class TabStudioScreen extends Screen {
                     left + 4, top + (rowHeight - 16) / 2);
             g.setColor(1f, 1f, 1f, 1f);
             String label = custom ? layout.displayName() : name;
+            int labelColor = custom || layout != null ? 0xFFFFFFFF : 0xFFC8C8C8;
+            if (pulse > 0f) {
+                labelColor = MenuSkin.mixColor(labelColor, GlassSkin.accentBright(), pulse);
+            }
             g.drawString(TabStudioScreen.this.font, label, left + 26,
-                    top + (rowHeight - 8) / 2,
-                    mulAlpha(custom || layout != null ? 0xFFFFFFFF : 0xFFC8C8C8, alpha));
+                    top + (rowHeight - 8) / 2, mulAlpha(labelColor, alpha));
 
             Component meta;
             if (custom) {
@@ -492,14 +848,22 @@ public class TabStudioScreen extends Screen {
 
     }
 
+    // Hover fade for rows
+    private final HoverFade rowHover = new HoverFade();
+
+    // Scrolling list of tabs
     private class TabList extends ContainerObjectSelectionList<Line> {
 
         private final ListGlide glide = new ListGlide();
+        private final int rowWidth;
 
-        TabList(Minecraft mc, int width, int height, int top, int itemHeight) {
+        // Construction
+        TabList(Minecraft mc, int width, int height, int top, int itemHeight, int rowWidth) {
             super(mc, width, height, top, itemHeight);
+            this.rowWidth = rowWidth;
         }
 
+        // Entries
         void reset() {
             clearEntries();
         }
@@ -511,11 +875,42 @@ public class TabStudioScreen extends Screen {
 
         @Override
         public int getRowWidth() {
-            return this.width - 12;
+            return rowWidth;
         }
 
+        // Scrolling and positions
+        int firstVisibleIndex() {
+            return Math.max(0, (int) ((getScrollAmount() + this.itemHeight / 2.0) / this.itemHeight));
+        }
+
+        void glideTo(int index) {
+            glide.beginScroll(this);
+            setScrollAmount(index * (double) this.itemHeight);
+            glide.endScroll(this);
+        }
+
+        MenuTour.Rect rowRect(int index) {
+            if (index < 0 || index >= getItemCount()) {
+                return null;
+            }
+            int top = getRowTop(index);
+            if (top < getY() || top + this.itemHeight > getBottom()) {
+                return null;
+            }
+            return new MenuTour.Rect(getRowLeft(), top, getRowWidth(), this.itemHeight);
+        }
+
+        void reveal(int index) {
+            if (index < 0 || rowRect(index) != null) {
+                return;
+            }
+            setScrollAmount(index * (double) this.itemHeight - (this.height - this.itemHeight) / 2.0);
+        }
+
+        // Input
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            jumpedGroup = null;
             glide.beginScroll(this);
             boolean handled = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
             glide.endScroll(this);
@@ -524,12 +919,14 @@ public class TabStudioScreen extends Screen {
 
         @Override
         public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+            jumpedGroup = null;
             glide.beginScroll(this);
             boolean handled = super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
             glide.endScroll(this);
             return handled;
         }
 
+        // Rendering
         @Override
         protected int getScrollbarPosition() {
             return this.getX() + this.getWidth() - 6;
@@ -538,6 +935,8 @@ public class TabStudioScreen extends Screen {
         @Override
         public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             glide.beforeRender(this);
+            Line at = isMouseOver(mouseX, mouseY) ? getEntryAtPosition(mouseX, mouseY) : null;
+            rowHover.frame(at instanceof Row row ? row.id : null);
             super.renderWidget(g, mouseX, mouseY, partialTick);
         }
     }

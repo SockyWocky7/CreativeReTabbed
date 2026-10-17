@@ -1,9 +1,8 @@
 package com.sockywocky.creativeretabbed.client;
 
+import com.sockywocky.creativeretabbed.Links;
 import java.util.List;
 import java.util.OptionalInt;
-
-import com.sockywocky.creativeretabbed.Config;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
@@ -11,7 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
@@ -19,25 +17,28 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public class TextBannerCreditsScreen extends Screen {
+
+    // Constants
     private static final int BAND_ALPHA = 0x2A;
     private static final int DIVIDER_ALPHA = 0x60;
     private static final int LINE_ALPHA = 0x50;
     private static final int SUB_LINE_X = 6;
     private static final int SUB_LINE_FADE = 10;
 
-    private static final String DISCORD_URL = "https://discord.com/invite/WgYePqcRTk";
     private static final int CONTRIBUTE_Y = MenuLayout.DESC_Y + 12;
 
-    private final Screen parent;
+    // State
     private boolean empty;
     private Component hoverBannerTooltip;
     private int panelW = MenuLayout.PANEL_W;
+    private int previewPx = 1;
 
-    public TextBannerCreditsScreen(Screen parent) {
+    // Construction
+    public TextBannerCreditsScreen() {
         super(Component.translatable("creativeretabbed.colors.textBannerCredits.title"));
-        this.parent = parent;
     }
 
+    // Building the widgets
     @Override
     protected void init() {
         panelW = MenuLayout.panelWidth(this.width);
@@ -45,7 +46,9 @@ public class TextBannerCreditsScreen extends Screen {
 
         int listTop = MenuLayout.ROW_1 + MenuLayout.GAP;
         int listBottom = MenuLayout.listBottom(this.height, 0);
-        CreditsList list = new CreditsList(this.minecraft, panelW, listBottom - listTop, listTop, 24);
+        previewPx = CreditPreview.pixels(panelW - 16);
+        int rowHeight = CreditPreview.size(BoxTextures.HEIGHT, previewPx) + 10;
+        CreditsList list = new CreditsList(this.minecraft, panelW, listBottom - listTop, listTop, rowHeight);
         list.setX(panelX);
         List<CreditsCatalog.Entry> entries = CreditsCatalog.textBannerRows();
         empty = entries.isEmpty();
@@ -54,7 +57,7 @@ public class TextBannerCreditsScreen extends Screen {
         }
         addRenderableWidget(list);
 
-        if (DevMode.isUnlocked()) {
+        if (DevMode.showsTools()) {
             addRenderableWidget(new GlassToggle(6, 6,
                     Component.translatable("creativeretabbed.colors.textBannerCredits.localTesting"),
                     RemoteBoxTextures.isLocalTesting(),
@@ -63,7 +66,7 @@ public class TextBannerCreditsScreen extends Screen {
                         BoxTextures.invalidateRemoteCache();
                         rebuildWidgets();
                     }));
-            Button refreshButton = addRenderableWidget(Button.builder(
+            Button refreshButton = addRenderableWidget(GlassButton.of(
                             Component.translatable("creativeretabbed.colors.textBannerCredits.refresh"),
                             b -> {
                                 RemoteBoxTextures.refreshLocal();
@@ -76,19 +79,18 @@ public class TextBannerCreditsScreen extends Screen {
 
         int doneY = MenuLayout.doneY(this.height);
         int iconW = MenuLayout.ROW_H;
-        addRenderableWidget(Button.builder(Component.literal("2"), b -> this.minecraft.setScreen(new CreditsScreen(this.parent)))
-                .bounds(panelX, doneY, iconW, MenuLayout.ROW_H)
-                .tooltip(Tooltip.create(Component.translatable("creativeretabbed.colors.textBannerCredits.viewBanner")))
-                .build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+        Component previousPage = Component.translatable("creativeretabbed.colors.textBannerCredits.viewBanner");
+        addRenderableWidget(new ToolIconButton(panelX, doneY, iconW, ToolGlyph.CHEVRON_LEFT, previousPage,
+                b -> ScreenSwoosh.push(CreditsScreen::new)).tooltip(previousPage));
+        addRenderableWidget(GlassButton.of(Component.translatable("gui.done"), b -> onClose()).accent()
                 .bounds(panelX + iconW + MenuLayout.GAP, doneY,
                         panelW - (iconW + MenuLayout.GAP) * 2, MenuLayout.ROW_H).build());
-        addRenderableWidget(Button.builder(Component.literal("?"), b -> {})
-                .bounds(panelX + panelW - iconW, doneY, iconW, MenuLayout.ROW_H)
-                .tooltip(Tooltip.create(Component.translatable("creativeretabbed.colors.textBannerCredits.onlineHint")))
-                .build());
+        addRenderableWidget(new ToolIconButton(panelX + panelW - iconW, doneY, iconW, ToolGlyph.HELP,
+                Component.translatable("creativeretabbed.colors.textBannerCredits.onlineHint"), b -> {})
+                .tooltip(Component.translatable("creativeretabbed.colors.textBannerCredits.onlineHint")));
     }
 
+    // Rendering
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         hoverBannerTooltip = null;
@@ -120,6 +122,7 @@ public class TextBannerCreditsScreen extends Screen {
         }
     }
 
+    // Input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
@@ -132,34 +135,40 @@ public class TextBannerCreditsScreen extends Screen {
             if (mouseX >= linkX1 && mouseX < linkX2 && mouseY >= CONTRIBUTE_Y && mouseY < CONTRIBUTE_Y + 9) {
                 this.minecraft.setScreen(new ConfirmLinkScreen(confirmed -> {
                     if (confirmed) {
-                        Util.getPlatform().openUri(DISCORD_URL);
+                        Util.getPlatform().openUri(Links.DISCORD);
                     }
                     this.minecraft.setScreen(this);
-                }, DISCORD_URL, true));
+                }, Links.DISCORD, true));
                 return true;
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 
+    // Scrollable credits list
     private class CreditsList extends ContainerObjectSelectionList<CreditsList.Row> {
+        // State
         private final int rowHeight;
         private final ListGlide glide = new ListGlide();
 
+        // Construction
         CreditsList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
             this.rowHeight = itemHeight;
         }
 
+        // Adding rows
         void add(CreditsCatalog.Entry entry) {
             addEntry(new Row(entry));
         }
 
+        // Layout
         @Override
         public int getRowWidth() {
             return TextBannerCreditsScreen.this.panelW - 16;
@@ -170,6 +179,7 @@ public class TextBannerCreditsScreen extends Screen {
             return this.getX() + this.getWidth() - 6;
         }
 
+        // Scroll and drag input
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             glide.beginScroll(this);
@@ -186,12 +196,14 @@ public class TextBannerCreditsScreen extends Screen {
             return handled;
         }
 
+        // Rendering
         @Override
         public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             glide.beforeRender(this);
             super.renderWidget(g, mouseX, mouseY, partialTick);
         }
 
+        // Grouping
         private boolean isLastInGroup(int index) {
             List<Row> all = children();
             return index + 1 >= all.size() || all.get(index + 1).data.header();
@@ -244,15 +256,17 @@ public class TextBannerCreditsScreen extends Screen {
                     g.fill(lineX, top, lineX + 2, lineBottom + gapToNext, lineColor);
                 }
 
-                int previewW = BannerTextures.WIDTH;
-                int previewH = BoxTextures.HEIGHT;
+                int previewW = CreditPreview.size(BannerTextures.WIDTH, previewPx);
+                int previewH = CreditPreview.size(BoxTextures.HEIGHT, previewPx);
                 int bx = left + (rowWidth - previewW) / 2;
                 int by = top + (rowHeight - previewH) / 2;
-                g.fill(bx - 1, by - 1, bx + previewW + 1, by + previewH + 1, 0xFF000000);
                 OptionalInt nativeW = BoxTextures.nativeWidth(data.texture());
-                if (nativeW.isPresent()) {
-                    BoxTextures.blit3Slice(g, data.texture(), bx, by, previewW, previewH, nativeW.getAsInt(), BoxTextures.HEIGHT);
-                }
+                CreditPreview.draw(g, bx, by, BannerTextures.WIDTH, BoxTextures.HEIGHT, previewPx, p -> {
+                    if (nativeW.isPresent()) {
+                        BoxTextures.blit3Slice(p, data.texture(), 0, 0, BannerTextures.WIDTH, BoxTextures.HEIGHT,
+                                nativeW.getAsInt(), BoxTextures.HEIGHT);
+                    }
+                });
                 boolean boxHovered = BannerAnimation.isHovering(bx, by, previewW, previewH, mouseX, mouseY);
                 if (boxHovered && data.filename() != null) {
                     TextBannerCreditsScreen.this.hoverBannerTooltip = Component.literal(data.filename());

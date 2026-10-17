@@ -8,10 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-import com.sockywocky.creativeretabbed.client.simulated.NativeSections;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedHub;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
 import com.sockywocky.creativeretabbed.ReTabbed;
+import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
 
 import net.mcexpanded.fancytabsections.FancyTabSections;
 import net.mcexpanded.fancytabsections.Section.Section;
@@ -19,42 +17,28 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 public final class LiveColors {
+    // Construction
     private LiveColors() {}
 
+    // Setters
     public static void apply(ResourceLocation id, ColorSpec spec) {
-        if (isSimulated(id)) {
-            return;
-        }
         replace(id, s -> s.withBanner(spec));
     }
 
     public static void applyTexture(ResourceLocation id, ResourceLocation texture) {
-        if (isSimulated(id)) {
-            return;
-        }
         replace(id, s -> s.withTexture(texture));
     }
 
     public static void applyTextColor(ResourceLocation id, ColorSpec spec) {
-        if (isSimulated(id)) {
-            return;
-        }
         replace(id, s -> s.withTextColor(spec));
     }
 
     public static void applyTitle(ResourceLocation id, Component title) {
-        if (isSimulated(id)) {
-            SimulatedHub.applyTitle(id, title);
-            return;
-        }
         replace(id, s -> s.withTitle(title));
     }
 
+    // Ordering
     public static void applyOrder(ResourceLocation parent, List<ResourceLocation> orderedAddonIds) {
-        if (SimulatedSupport.isMainTab(parent)) {
-            SimulatedHub.reorder(orderedAddonIds);
-            return;
-        }
         List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(parent);
         if (sections == null || sections.isEmpty()) {
             return;
@@ -85,15 +69,11 @@ public final class LiveColors {
             rebuilt.set(slots.get(i), ordered.get(i));
         }
         FancyTabSections.REGISTERED_TABS.put(parent, rebuilt);
+        ForeignSections.invalidate();
     }
 
+    // Lookup
     public static ResourceLocation findParent(ResourceLocation id) {
-        if (SimulatedSupport.isLoaded()) {
-            ResourceLocation owner = SimulatedHub.ownerIfAny(id);
-            if (owner != null) {
-                return owner;
-            }
-        }
         for (Map.Entry<ResourceLocation, List<Section<?>>> entry : FancyTabSections.REGISTERED_TABS.entrySet()) {
             if (entry.getValue() == null) {
                 continue;
@@ -107,11 +87,8 @@ public final class LiveColors {
         return null;
     }
 
+    // Removal
     public static Section<?> remove(ResourceLocation id) {
-        if (isSimulated(id)) {
-            SimulatedHub.remove(id);
-            return null;
-        }
         Section<?> first = null;
         for (ResourceLocation parent : new ArrayList<>(FancyTabSections.REGISTERED_TABS.keySet())) {
             List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(parent);
@@ -128,64 +105,28 @@ public final class LiveColors {
                     rebuilt.add(section);
                 }
             }
-            if (rebuilt.size() != sections.size()) {
+            if (rebuilt.isEmpty()) {
+                FancyTabSections.REGISTERED_TABS.remove(parent);
+            } else if (rebuilt.size() != sections.size()) {
                 FancyTabSections.REGISTERED_TABS.put(parent, rebuilt);
             }
+        }
+        if (first != null) {
+            ForeignSections.invalidate();
         }
         return first;
     }
 
+    // Moving
     public static void moveToParent(ResourceLocation id, ResourceLocation newParent) {
-        boolean toSimulated = SimulatedSupport.isMainTab(newParent);
-        if (isSimulated(id)) {
-            if (toSimulated) {
-                return;
-            }
-            SimulatedHub.remove(id);
-            Section<?> section = ReTabbed.sectionFromLiveTab(id);
-            if (section != null) {
-                FancyTabSections.addSection(newParent, section);
-            }
-            return;
-        }
-        if (toSimulated) {
-            Section<?> removed = remove(id);
-            if (removed != null) {
-                SimulatedHub.inject(id, CrtSection.titleOf(removed));
-                SimulatedHub.foldItems(id, removed.items().getStacks());
-            }
-            return;
-        }
-        Section<?> section = remove(id);
-        if (section != null) {
+        Section<?> section = ReTabbed.toCrtSection(remove(id));
+        if (section != null && !section.items().getStacks().isEmpty()) {
             FancyTabSections.addSection(newParent, section);
+            ForeignSections.invalidate();
         }
     }
 
-    public static boolean isAdoptedNative(ResourceLocation id) {
-        return SimulatedSupport.isLoaded() && SimulatedHub.isAdopted(id);
-    }
-
-    public static Component nativeTitle(ResourceLocation id) {
-        return isAdoptedNative(id) ? SimulatedHub.originalTitle(id) : null;
-    }
-
-    public static void releaseNative(ResourceLocation id) {
-        if (SimulatedSupport.isLoaded()) {
-            NativeSections.release(id);
-        }
-    }
-
-    public static void readoptNative(ResourceLocation id) {
-        if (SimulatedSupport.isLoaded()) {
-            NativeSections.readopt(id);
-        }
-    }
-
-    private static boolean isSimulated(ResourceLocation id) {
-        return SimulatedSupport.isLoaded() && SimulatedHub.ownerIfAny(id) != null;
-    }
-
+    // Helpers
     private static void replace(ResourceLocation id, UnaryOperator<CrtSection> rebuild) {
         for (ResourceLocation parent : new ArrayList<>(FancyTabSections.REGISTERED_TABS.keySet())) {
             List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(parent);
@@ -195,8 +136,8 @@ public final class LiveColors {
             boolean changed = false;
             List<Section<?>> rebuilt = new ArrayList<>(sections.size());
             for (Section<?> section : sections) {
-                if (section.id().equals(id) && section instanceof CrtSection cao) {
-                    rebuilt.add(rebuild.apply(cao));
+                if (section.id().equals(id) && section instanceof CrtSection crt) {
+                    rebuilt.add(rebuild.apply(crt));
                     changed = true;
                 } else {
                     rebuilt.add(section);
@@ -204,6 +145,7 @@ public final class LiveColors {
             }
             if (changed) {
                 FancyTabSections.REGISTERED_TABS.put(parent, rebuilt);
+                ForeignSections.invalidate();
             }
         }
     }

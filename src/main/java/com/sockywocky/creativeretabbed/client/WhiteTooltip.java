@@ -81,8 +81,7 @@ public final class WhiteTooltip {
 
     // Section palettes
     static Palette forSection(ResourceLocation id) {
-        TwoToneText.Look look = new TwoToneText.Look(Config.textColorFor(id), Config.textSecondaryColorFor(id),
-                Config.twoToneSplitFor(id), false, null, 1, 1, Config.textOutlineColorFor(id), false);
+        TwoToneText.Look look = SectionBanner.lookFor(id, Config.textColorFor(id));
         ColorSpec bottom = look.secondary() != null ? look.secondary() : look.primary();
         return new Palette(withAlpha(shade(sample(look.primary(), 0f), SECTION_SHADE), SECTION_TOP_ALPHA),
                 withAlpha(shade(sample(bottom, 1f), SECTION_SHADE), SECTION_BOTTOM_ALPHA));

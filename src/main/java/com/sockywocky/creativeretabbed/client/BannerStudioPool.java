@@ -23,7 +23,7 @@ final class BannerStudioPool {
         Set<ResourceLocation> seen = new HashSet<>();
         Map<String, List<String>> byMod = new LinkedHashMap<>();
         for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
-            if (entry.parent()
+            if (entry.parent() || entry.group() == SectionCatalog.HostGroup.OTHER || (!installedOnly && entry.tabOwned())
                     || !seen.add(entry.id())) {
                 continue;
             }

@@ -15,26 +15,33 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 
 public final class BannerAnimation {
+
+    // Constants
     private static final int DEFAULT_AUTO_FRAME_TICKS = 2;
     private static final int RESYNC_AFTER_FRAMES = 4;
 
+    // Caches
     private static final Map<ResourceLocation, Optional<AnimInfo>> CACHE = new HashMap<>();
     private static final Map<ResourceLocation, Integer> FRAME_COUNT_CACHE = new HashMap<>();
     private static final Map<ResourceLocation, FrameState> FRAME_STATE = new HashMap<>();
 
+    // Construction
     private BannerAnimation() {}
 
+    // Types
     public record AnimInfo(int frameCount, int frameTicks, boolean cycles, boolean hoverOnly) {
         public AnimInfo(int frameCount, int frameTicks, boolean cycles) {
             this(frameCount, frameTicks, cycles, true);
         }
     }
 
+    // Per-texture playback state
     private static final class FrameState {
         int frame;
         long lastAdvanceMillis;
     }
 
+    // Lookup
     public static Optional<AnimInfo> get(ResourceLocation texture) {
         return CACHE.computeIfAbsent(texture, BannerAnimation::load);
     }
@@ -54,6 +61,12 @@ public final class BannerAnimation {
         FRAME_COUNT_CACHE.remove(texture);
     }
 
+    static void invalidatePlayback() {
+        CACHE.clear();
+        FRAME_STATE.clear();
+    }
+
+    // Frame playback
     public static int currentFrame(ResourceLocation texture, AnimInfo info, boolean hovered) {
         if (!info.cycles()) {
             return 0;
@@ -80,6 +93,7 @@ public final class BannerAnimation {
         }
     }
 
+    // Hover and queries
     public static boolean isHovering(int x, int y, int width, int height, double mouseX, double mouseY) {
         return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
     }
@@ -88,15 +102,20 @@ public final class BannerAnimation {
         return frameCount(texture) > 1;
     }
 
+    // Loading
     private static Optional<AnimInfo> load(ResourceLocation texture) {
         int count = frameCount(texture);
         if (count <= 1) {
             return Optional.empty();
         }
-        boolean hoverOnly = !Config.bannerAlwaysAnimates(texture);
+        boolean hoverOnly = !(Config.bannerAlwaysAnimates(texture) || BannerTextures.sourceAlwaysAnimates(texture));
         Integer declared = Config.animatedFrameTicks(texture);
         if (declared != null) {
             return Optional.of(new AnimInfo(count, Math.max(1, declared), true, hoverOnly));
+        }
+        Integer source = BannerTextures.sourceFrameTicks(texture);
+        if (source != null) {
+            return Optional.of(new AnimInfo(count, Math.max(1, source), true, hoverOnly));
         }
         Optional<Integer> mcmetaTicks = mcmetaFrameTicks(texture);
         if (mcmetaTicks.isPresent()) {
@@ -121,7 +140,7 @@ public final class BannerAnimation {
         try (NativeImage image = NativeImage.read(resource.get().open())) {
             return Math.max(1, image.getHeight() / BannerTextures.HEIGHT);
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read banner image dimensions for {}", texture, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to read banner image dimensions for {}", texture, e);
             return 1;
         }
     }
@@ -135,7 +154,7 @@ public final class BannerAnimation {
             Optional<AnimationMetadataSection> anim = resource.get().metadata().getSection(AnimationMetadataSection.SERIALIZER);
             return anim.map(a -> Math.max(1, a.getDefaultFrameTime()));
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read animation metadata for {}", texture, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to read animation metadata for {}", texture, e);
             return Optional.empty();
         }
     }

@@ -14,12 +14,15 @@ import com.google.gson.JsonParser;
 
 public final class KnownAddonCatalog {
 
+    // Constants
     private static final String RESOURCE = "/assets/creativeretabbed/mod_banner_catalog.json";
 
+    // State
     private static volatile Set<String> namespaces;
 
     private KnownAddonCatalog() {}
 
+    // Lookup
     public static boolean lists(String namespace) {
         return namespace != null && namespaces().contains(namespace);
     }
@@ -37,11 +40,12 @@ public final class KnownAddonCatalog {
         }
     }
 
+    // Loading from resources
     private static Set<String> load() {
         Set<String> found = new HashSet<>();
         try (InputStream in = KnownAddonCatalog.class.getResourceAsStream(RESOURCE)) {
             if (in == null) {
-                ReTabbed.LOGGER.warn("[CAO] the shipped Create addon catalog is missing from the jar");
+                ReTabbed.LOGGER.warn("[CRT] the shipped Create addon catalog is missing from the jar");
                 return Set.of();
             }
             try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
@@ -62,7 +66,7 @@ public final class KnownAddonCatalog {
                 }
             }
         } catch (Exception e) {
-            ReTabbed.LOGGER.warn("[CAO] could not read the shipped Create addon catalog", e);
+            ReTabbed.LOGGER.warn("[CRT] could not read the shipped Create addon catalog", e);
             return Set.of();
         }
         return Set.copyOf(found);

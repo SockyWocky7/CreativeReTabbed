@@ -1,15 +1,10 @@
 package com.sockywocky.creativeretabbed.client;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,43 +12,57 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
-import com.mojang.blaze3d.platform.NativeImage;
+import com.sockywocky.creativeretabbed.Links;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.neoforged.fml.loading.FMLPaths;
 
 public final class RemoteBoxTextures {
+    // Constants
     private static final Gson GSON = new Gson();
     private static final Path REMOTE_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/remote_text_banners");
-    private static final Path MANIFEST_CACHE = REMOTE_DIR.resolve("manifest.json");
-    private static final Path ETAG_FILE = REMOTE_DIR.resolve("manifest.etag");
+    private static final Path LEGACY_MANIFEST_CACHE = REMOTE_DIR.resolve("manifest.json");
+    private static final Path MANIFEST_CACHE = REMOTE_DIR.resolve("manifest-v2.json");
+    private static final Path ETAG_FILE = REMOTE_DIR.resolve("manifest-v2.etag");
     private static final String RAW_FALLBACK_URL =
-            "https://raw.githubusercontent.com/SockyWocky7/creativeretabbed/master/text_banners/index.json";
+            Links.RAW + "text_banners/index.json";
 
+    // Sync state
     private static final AtomicBoolean SYNC_STARTED = new AtomicBoolean(false);
+    private static final AtomicInteger CONTENT_VERSION = new AtomicInteger();
 
+    // Cached state
     private static volatile List<RemoteContributor> contributors = List.of();
     private static volatile Set<String> availableFiles = Set.of();
     private static volatile boolean everCached = false;
     private static volatile boolean localTesting = false;
 
+    // Construction
     private RemoteBoxTextures() {}
 
+    // Manifest types
     public record RemoteBoxFile(String file, int v) {}
 
     public record RemoteContributor(String name, String color, List<RemoteBoxFile> textures) {}
 
+    // Cache loading
     public static void loadCacheFromDisk() {
+        if (localTesting) {
+            refreshLocal();
+            return;
+        }
         try {
-            if (!Files.exists(MANIFEST_CACHE)) {
+            Path cached = Files.isRegularFile(MANIFEST_CACHE) ? MANIFEST_CACHE : LEGACY_MANIFEST_CACHE;
+            if (!Files.isRegularFile(cached)) {
                 everCached = false;
                 return;
             }
-            List<RemoteContributor> parsed = parseManifest(Files.readAllBytes(MANIFEST_CACHE));
+            List<RemoteContributor> parsed = parseManifest(Files.readAllBytes(cached));
             if (parsed == null) {
                 contributors = List.of();
                 availableFiles = Set.of();
@@ -64,26 +73,30 @@ public final class RemoteBoxTextures {
             availableFiles = computeAvailable(parsed, REMOTE_DIR);
             everCached = true;
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to load cached remote box-texture manifest", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to load cached remote box-texture manifest", e);
             contributors = List.of();
             availableFiles = Set.of();
             everCached = false;
         }
     }
 
+    // Cache clearing
     public static int clearCache() {
         int removed = RemoteCache.wipe(REMOTE_DIR);
         contributors = List.of();
         availableFiles = Set.of();
         everCached = false;
+        CONTENT_VERSION.incrementAndGet();
         SYNC_STARTED.set(false);
         return removed;
     }
 
+    // Sync entry point
     public static void syncAsync() {
         RemoteFetch.startDaemon("creativeretabbed-box-texture-sync", RemoteBoxTextures::sync, SYNC_STARTED);
     }
 
+    // Accessors
     public static List<RemoteContributor> contributors() {
         return contributors;
     }
@@ -108,6 +121,7 @@ public final class RemoteBoxTextures {
         return everCached;
     }
 
+    // Local testing
     public static boolean isLocalTesting() {
         return localTesting;
     }
@@ -124,12 +138,12 @@ public final class RemoteBoxTextures {
     public static void refreshLocal() {
         Path dir = localDir();
         if (dir == null) {
-            ReTabbed.LOGGER.warn("[CAO] local testing: could not resolve project root (not running from source)");
+            ReTabbed.LOGGER.warn("[CRT] local testing: could not resolve project root (not running from source)");
             return;
         }
         Path manifest = dir.resolve("index.json");
         if (!Files.exists(manifest)) {
-            ReTabbed.LOGGER.warn("[CAO] local testing: no index.json found at {}", manifest);
+            ReTabbed.LOGGER.warn("[CRT] local testing: no index.json found at {}", manifest);
             contributors = List.of();
             availableFiles = Set.of();
             everCached = true;
@@ -144,10 +158,11 @@ public final class RemoteBoxTextures {
             availableFiles = computeAvailable(parsed, dir);
             everCached = true;
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] local testing: failed to read {}", manifest, e);
+            ReTabbed.LOGGER.warn("[CRT] local testing: failed to read {}", manifest, e);
         }
     }
 
+    // Paths
     private static Path resolveDir() {
         if (localTesting) {
             Path dir = localDir();
@@ -164,26 +179,37 @@ public final class RemoteBoxTextures {
         return projectRoot == null ? null : projectRoot.resolve("text_banners");
     }
 
+    // Remote sync
     private static void sync() {
         try {
             if (!Config.fetchOnlineBoxTextures()) {
                 return;
             }
             HttpClient client = RemoteFetch.newClient();
-            String etag = RemoteFetch.readEtag(ETAG_FILE, "box-texture manifest");
+            List<RemoteContributor> saved = Files.isRegularFile(MANIFEST_CACHE)
+                    ? parseManifest(Files.readAllBytes(MANIFEST_CACHE)) : null;
+            String etag = saved == null ? null : RemoteFetch.readEtag(ETAG_FILE, "box-texture manifest");
 
             RemoteFetch.FetchResult result = RemoteFetch.fetchWithFallback(
                     client, Config.boxManifestUrl(), RAW_FALLBACK_URL, etag, "box-texture manifest");
             if (result == null) {
-                ReTabbed.LOGGER.warn("[CAO] remote box-texture manifest fetch failed (primary and fallback)");
+                ReTabbed.LOGGER.debug("[CRT] remote box-texture manifest fetch failed (primary and fallback)");
                 return;
             }
 
-            Map<String, Integer> previousVersions = versionsOf(contributors);
+            Map<String, Integer> previousVersions = saved == null ? Map.of() : versionsOf(saved);
 
             if (result.notModified()) {
-                downloadMissingOrChanged(client, result.baseUrl(), contributors, previousVersions);
-                availableFiles = computeAvailable(contributors, REMOTE_DIR);
+                if (saved == null) {
+                    return;
+                }
+                downloadMissingOrChanged(client, result.baseUrl(), saved, previousVersions);
+                if (localTesting) {
+                    return;
+                }
+                contributors = saved;
+                availableFiles = computeAvailable(saved, REMOTE_DIR);
+                everCached = true;
                 return;
             }
 
@@ -191,23 +217,31 @@ public final class RemoteBoxTextures {
             if (newContributors == null) {
                 return;
             }
-            downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
+            boolean complete = downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
 
-            RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
-            if (result.etag() != null) {
-                RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
+            if (complete) {
+                Files.deleteIfExists(ETAG_FILE);
+                RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
+                if (result.etag() != null) {
+                    RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
+                }
             }
 
+            if (localTesting) {
+                return;
+            }
             contributors = newContributors;
             availableFiles = computeAvailable(newContributors, REMOTE_DIR);
             everCached = true;
         } catch (Exception e) {
-            ReTabbed.LOGGER.warn("[CAO] remote box-texture sync failed", e);
+            ReTabbed.LOGGER.warn("[CRT] remote box-texture sync failed", e);
         }
     }
 
-    private static void downloadMissingOrChanged(HttpClient client, String baseUrl,
+    // Downloads
+    private static boolean downloadMissingOrChanged(HttpClient client, String baseUrl,
             List<RemoteContributor> targetContributors, Map<String, Integer> previousVersions) {
+        boolean complete = true;
         for (RemoteContributor contributor : targetContributors) {
             for (RemoteBoxFile file : contributor.textures()) {
                 Path target = REMOTE_DIR.resolve(file.file());
@@ -216,39 +250,28 @@ public final class RemoteBoxTextures {
                 if (!missing && !changed) {
                     continue;
                 }
-                downloadPng(client, baseUrl + file.file(), target);
+                boolean downloaded = RemoteFetch.downloadPng(client, baseUrl + file.file(), target, "box texture");
+                complete &= downloaded;
+                if (downloaded) {
+                    CONTENT_VERSION.incrementAndGet();
+                }
             }
         }
+        return complete;
     }
 
-    private static void downloadPng(HttpClient client, String url, Path target) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(8))
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() != 200) {
-                ReTabbed.LOGGER.warn("[CAO] remote box-texture download failed ({}): {}", response.statusCode(), url);
-                return;
-            }
-            byte[] bytes = response.body();
-            try (ByteArrayInputStream in = new ByteArrayInputStream(bytes);
-                    NativeImage image = NativeImage.read(in)) {
-            }
-            RemoteFetch.writeAtomic(target, bytes);
-        } catch (IOException | InterruptedException e) {
-            ReTabbed.LOGGER.warn("[CAO] remote box-texture download failed: {}", url, e);
-        }
+    public static int contentVersion() {
+        return CONTENT_VERSION.get();
     }
 
+    // Manifest parsing
     private static List<RemoteContributor> parseManifest(byte[] bytes) {
         String json = new String(bytes, StandardCharsets.UTF_8);
         RemoteContributor[] parsed;
         try {
             parsed = GSON.fromJson(json, RemoteContributor[].class);
         } catch (JsonSyntaxException e) {
-            ReTabbed.LOGGER.warn("[CAO] remote box-texture manifest is not valid JSON; ignoring it", e);
+            ReTabbed.LOGGER.warn("[CRT] remote box-texture manifest is not valid JSON; ignoring it", e);
             return null;
         }
         if (parsed == null) {
@@ -257,13 +280,13 @@ public final class RemoteBoxTextures {
         List<RemoteContributor> sanitized = new ArrayList<>(parsed.length);
         for (RemoteContributor contributor : parsed) {
             if (contributor == null || contributor.name() == null || contributor.textures() == null) {
-                ReTabbed.LOGGER.warn("[CAO] skipping malformed contributor entry in box-texture manifest: {}", contributor);
+                ReTabbed.LOGGER.warn("[CRT] skipping malformed contributor entry in box-texture manifest: {}", contributor);
                 continue;
             }
             List<RemoteBoxFile> files = new ArrayList<>(contributor.textures().size());
             for (RemoteBoxFile file : contributor.textures()) {
                 if (file == null || file.file() == null || !isSafeFilename(file.file())) {
-                    ReTabbed.LOGGER.warn("[CAO] skipping malformed box-texture entry {} for contributor \"{}\"",
+                    ReTabbed.LOGGER.warn("[CRT] skipping malformed box-texture entry {} for contributor \"{}\"",
                             file, contributor.name());
                     continue;
                 }
@@ -279,6 +302,7 @@ public final class RemoteBoxTextures {
         return name.matches("[A-Za-z0-9._-]+\\.png");
     }
 
+    // Availability
     private static Set<String> computeAvailable(List<RemoteContributor> manifestContributors, Path dir) {
         Set<String> listed = new HashSet<>();
         for (RemoteContributor contributor : manifestContributors) {
@@ -293,7 +317,7 @@ public final class RemoteBoxTextures {
                         .filter(listed::contains)
                         .forEach(present::add);
             } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to list cached remote box textures", e);
+                ReTabbed.LOGGER.warn("[CRT] failed to list cached remote box textures", e);
             }
         }
         return present;

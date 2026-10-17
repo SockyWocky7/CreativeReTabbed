@@ -24,19 +24,24 @@ import com.sockywocky.creativeretabbed.ReTabbed;
 
 public final class ModIcons {
 
+    // Logo type
     private record Logo(ResourceLocation texture, int width, int height) {}
 
+    // Constants
     private static final String SHIPPED_DIR = "textures/gui/integration/";
-    private static final float GREY_DIM = 0.72f;
+    private static final float GRAY_DIM = 0.72f;
 
-    private static final Map<String, Logo> COLOUR = new HashMap<>();
-    private static final Map<String, Logo> GREY = new HashMap<>();
+    // Caches
+    private static final Map<String, Logo> COLOR = new HashMap<>();
+    private static final Map<String, Logo> GRAY = new HashMap<>();
 
+    // Construction
     private ModIcons() {}
 
+    // Rendering
     public static void render(GuiGraphics g, String modId, String displayName, int x, int y, int size,
             boolean lit) {
-        Logo logo = cached(lit ? COLOUR : GREY, modId, lit);
+        Logo logo = cached(lit ? COLOR : GRAY, modId, lit);
         if (logo == null) {
             fallback(g, modId, displayName, x, y, size, lit);
             return;
@@ -49,21 +54,22 @@ public final class ModIcons {
         g.setColor(1f, 1f, 1f, 1f);
     }
 
+    // Logo loading
     private static Logo cached(Map<String, Logo> cache, String modId, boolean lit) {
         if (cache.containsKey(modId)) {
             return cache.get(modId);
         }
         Logo logo = null;
         try {
-            logo = lit ? colour(modId) : grey(modId);
+            logo = lit ? color(modId) : gray(modId);
         } catch (Throwable t) {
-            ReTabbed.LOGGER.debug("[CAO] could not read the mod logo for {}", modId, t);
+            ReTabbed.LOGGER.debug("[CRT] could not read the mod logo for {}", modId, t);
         }
         cache.put(modId, logo);
         return logo;
     }
 
-    private static Logo colour(String modId) throws Exception {
+    private static Logo color(String modId) throws Exception {
         ResourceLocation shipped = shippedId(modId);
         if (shipped != null) {
             try (NativeImage image = readShipped(shipped)) {
@@ -76,7 +82,7 @@ public final class ModIcons {
         return image == null ? null : register(modId, "mod_logo/", image);
     }
 
-    private static Logo grey(String modId) throws Exception {
+    private static Logo gray(String modId) throws Exception {
         NativeImage image = null;
         ResourceLocation shipped = shippedId(modId);
         if (shipped != null) {
@@ -89,9 +95,10 @@ public final class ModIcons {
             return null;
         }
         desaturate(image);
-        return register(modId, "mod_logo_grey/", image);
+        return register(modId, "mod_logo_gray/", image);
     }
 
+    // Image helpers
     private static void desaturate(NativeImage image) {
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
@@ -100,13 +107,14 @@ public final class ModIcons {
                 int blue = (abgr >>> 16) & 0xFF;
                 int green = (abgr >>> 8) & 0xFF;
                 int red = abgr & 0xFF;
-                int luma = Math.round((0.2126f * red + 0.7152f * green + 0.0722f * blue) * GREY_DIM);
+                int luma = Math.round((0.2126f * red + 0.7152f * green + 0.0722f * blue) * GRAY_DIM);
                 luma = Math.min(255, Math.max(0, luma));
                 image.setPixelRGBA(x, y, (alpha << 24) | (luma << 16) | (luma << 8) | luma);
             }
         }
     }
 
+    // Shipped logo ids
     private static ResourceLocation shippedId(String modId) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID,
                 SHIPPED_DIR + safe(modId) + ".png");
@@ -146,6 +154,7 @@ public final class ModIcons {
         }
     }
 
+    // Texture registration
     private static Logo register(String modId, String prefix, NativeImage image) {
         DynamicTexture texture = new DynamicTexture(image);
         texture.setFilter(true, false);
@@ -159,10 +168,11 @@ public final class ModIcons {
         return modId.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
     }
 
+    // Fallback badge
     private static void fallback(GuiGraphics g, String modId, String displayName, int x, int y, int size,
             boolean lit) {
         int tint = tintOf(modId);
-        int face = lit ? tint : MenuSkin.mixColor(tint, 0xFF20242A, 0.72f);
+        int face = lit ? tint : MenuSkin.mixColor(tint, MenuSkin.tint(0xFF20242A), 0.72f);
         g.fill(x + 1, y, x + size - 1, y + size, face);
         g.fill(x, y + 1, x + size, y + size - 1, face);
         GlassSkin.outline(g, x, y, size, size, MenuSkin.fade(0xFFFFFFFF, lit ? 0.22f : 0.10f));
@@ -185,6 +195,7 @@ public final class ModIcons {
         return first.substring(0, Math.min(2, first.length())).toUpperCase(Locale.ROOT);
     }
 
+    // Color helpers
     private static int tintOf(String modId) {
         int hash = modId.hashCode();
         float hue = ((hash >>> 8) & 0xFF) / 255f;

@@ -8,6 +8,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -16,6 +20,7 @@ import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
 @Mixin(Screen.class)
 public abstract class ScreenSwooshMixin {
 
+    // State
     @Unique
     private boolean creativeretabbed$swooshing;
 
@@ -25,11 +30,16 @@ public abstract class ScreenSwooshMixin {
     @Unique
     private float creativeretabbed$opacity = 1f;
 
+    // Time screen init
     @Inject(method = "renderWithTooltip", at = @At("HEAD"))
     private void creativeretabbed$beginSwoosh(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
         ScreenSwoosh.update();
+        ScreenSwoosh.setScreenPass(true);
         creativeretabbed$swooshing = ScreenSwoosh.appliesTo((Screen) (Object) this);
+        if (ScreenSwoosh.busy()) {
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        }
         if (!creativeretabbed$swooshing) {
             return;
         }
@@ -42,6 +52,7 @@ public abstract class ScreenSwooshMixin {
         }
     }
 
+    // Keep the background still
     @Inject(method = "renderBackground", at = @At("HEAD"))
     private void creativeretabbed$holdBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
@@ -56,6 +67,7 @@ public abstract class ScreenSwooshMixin {
         g.pose().translate(-ScreenSwoosh.offsetX(), -ScreenSwoosh.offsetY(), 0f);
     }
 
+    // Release the background
     @Inject(method = "renderBackground", at = @At("RETURN"))
     private void creativeretabbed$releaseBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
@@ -71,10 +83,16 @@ public abstract class ScreenSwooshMixin {
         }
     }
 
+    // End the screen animation
     @Inject(method = "renderWithTooltip", at = @At("RETURN"))
     private void creativeretabbed$endSwoosh(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
+        ScreenSwoosh.setScreenPass(false);
         if (!creativeretabbed$swooshing) {
+            if (ScreenSwoosh.busy()) {
+                g.flush();
+                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            }
             return;
         }
         creativeretabbed$swooshing = false;

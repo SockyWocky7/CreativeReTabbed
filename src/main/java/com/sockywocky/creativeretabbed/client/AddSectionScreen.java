@@ -3,6 +3,7 @@ package com.sockywocky.creativeretabbed.client;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,29 +27,38 @@ import net.minecraft.world.item.ItemStack;
 
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.AddonDetection;
+import com.sockywocky.creativeretabbed.AutoCombines;
+import com.sockywocky.creativeretabbed.HubHosts;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.LayoutApplier;
+import com.sockywocky.creativeretabbed.LegacyLane;
 import com.sockywocky.creativeretabbed.SectionCatalog;
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedHub;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 public class AddSectionScreen extends Screen implements EmbeddedPane {
+    // Modes
     private enum Mode { SUB, MAIN }
 
+    // Mirror parts
+    enum Part { MODE, HUB, LIST, FILTER }
+
+    // Constants
     private static final int PANEL_W = 400;
     private static final int PAD = 10;
     private static final int BUTTON_H = 18;
     private static final int TITLE_Y = 16;
     private static final int CHROME_Y = 36;
-    private static final int ROW_1 = CHROME_Y + PAD;
     private static final int FILTER_W = 92;
     private static final float TITLE_SCALE = 1.6f;
 
     private static final int BAND_H = 26;
+    private static final long TOUR_DELAY_MS = 350;
+    private static final int MIRROR_ROWS = 8;
 
+    // State
     private int panelW = PANEL_W;
     private boolean showPlaced = true;
     private boolean embedded;
@@ -59,7 +69,28 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     private int chromeY = CHROME_Y;
     private Runnable onEmbeddedDone;
     private Runnable onEmbeddedChanged;
+    private Component hoverTip;
+    private final long openedAt = System.currentTimeMillis();
+    private final boolean mirror;
+    private final Set<ResourceLocation> mirrorPlaced = new HashSet<>();
+    private List<ResourceLocation> mirrorHubs;
+    private GlassButton modeButton;
+    private CycleActionButton hubButton;
+    private GlassToggle placedToggle;
+    private final MenuTour tour = new MenuTour(Config.Tour.ADD_SECTION, this::tourReady)
+            .add(MenuTour.page("addSection.welcome", MenuTour.Kind.ASK))
+            .add(MenuTour.page("addSection.list", MenuTour.Kind.PLAIN)
+                    .target(this::listRect)
+                    .anchor(() -> mirrorRow(0)))
+            .add(MenuTour.page("addSection.hub", MenuTour.Kind.PLAIN)
+                    .target(() -> MenuTour.Rect.of(hubButton))
+                    .when(() -> hubButton != null))
+            .add(MenuTour.page("addSection.mode", MenuTour.Kind.PLAIN)
+                    .target(() -> MenuTour.Rect.of(modeButton)))
+            .add(MenuTour.page("addSection.filter", MenuTour.Kind.LAST)
+                    .target(this::filterRect));
 
+    // Embedding
     @Override
     public void onEmbeddedChanged(Runnable listener) {
         this.onEmbeddedChanged = listener;
@@ -75,6 +106,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         this.onEmbeddedDone = onDone;
     }
 
+    // Embedded area
     private int areaX() {
         return embedded ? embedX : 0;
     }
@@ -87,13 +119,14 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         return areaX() + areaW() / 2;
     }
 
-    private final Screen returnTo;
+    // Hub and list state
     private ResourceLocation currentHub;
     private Mode mode = Mode.SUB;
     private String searchQuery = "";
     private EditBox searchBox;
     private CandidateList list;
 
+    // Chrome bounds
     private int chromeX;
     private int chromeW;
     private int chromeH;
@@ -101,14 +134,174 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     private int searchY;
     private int searchW;
 
-    public AddSectionScreen(Screen returnTo) {
-        super(Component.translatable("creativeretabbed.addsection.title"));
-        this.returnTo = returnTo;
-        this.currentHub = firstHub();
+    // Construction
+    public AddSectionScreen() {
+        this(false);
     }
 
+    private AddSectionScreen(boolean mirror) {
+        super(Component.translatable("creativeretabbed.addsection.title"));
+        this.mirror = mirror;
+        this.currentHub = mirror ? (mirrorHubs().isEmpty() ? null : mirrorHubs().get(0)) : firstHub();
+    }
+
+    // Mirror preview
+    static AddSectionScreen mirror(int width, int height) {
+        AddSectionScreen screen = new AddSectionScreen(true);
+        screen.embedInto(0, 0, width, height, () -> {});
+        screen.init(Minecraft.getInstance(), width, height);
+        return screen;
+    }
+
+    MenuTour.Rect mirrorPart(Part part) {
+        return switch (part) {
+            case MODE -> MenuTour.Rect.of(modeButton);
+            case HUB -> MenuTour.Rect.of(hubButton);
+            case LIST -> listRect();
+            case FILTER -> filterRect();
+        };
+    }
+
+    MenuTour.Rect mirrorRow(int index) {
+        return list == null ? null : list.rowRect(index);
+    }
+
+    // Tour
+    private boolean tourReady() {
+        return !mirror && list != null && System.currentTimeMillis() - openedAt > TOUR_DELAY_MS;
+    }
+
+    private MenuTour.Rect listRect() {
+        return list == null ? null : new MenuTour.Rect(list.getX(), list.getY(), list.getWidth(), list.getHeight());
+    }
+
+    private MenuTour.Rect filterRect() {
+        return searchBox == null ? null
+                : new MenuTour.Rect(searchX, searchY, searchW, BUTTON_H).union(MenuTour.Rect.of(placedToggle));
+    }
+
+    @Override
+    public void renderTour(GuiGraphics g, int mouseX, int mouseY) {
+        tour.render(g, this.font, this.width, this.height, mouseX, mouseY);
+    }
+
+    @Override
+    public boolean tourCovers(double mouseX, double mouseY) {
+        return tour.covers(mouseX, mouseY);
+    }
+
+    @Override
+    public boolean tourClicked(double mouseX, double mouseY, int button) {
+        return tour.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean tourKey(int keyCode) {
+        return tour.keyPressed(keyCode);
+    }
+
+    @Override
+    public boolean tourBlocksTyping() {
+        return tour.blocksTyping();
+    }
+
+    // Input
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (!embedded && tour.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (!embedded && tour.covers(mouseX, mouseY)) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (!embedded && tour.keyPressed(keyCode)) {
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (!embedded && tour.blocksTyping()) {
+            return false;
+        }
+        return super.charTyped(codePoint, modifiers);
+    }
+
+    // Lifecycle
+    @Override
+    public void removed() {
+        tour.close();
+        super.removed();
+    }
+
+    // Mirror candidates
+    private List<ResourceLocation> mirrorHubs() {
+        if (mirrorHubs == null) {
+            List<ResourceLocation> out = new ArrayList<>(SectionCatalog.knownHubs());
+            out.sort(Comparator.comparing(id -> nameOf(id).getString(), String.CASE_INSENSITIVE_ORDER));
+            for (var entry : BuiltInRegistries.CREATIVE_MODE_TAB.entrySet()) {
+                if (out.size() >= 3) {
+                    break;
+                }
+                ResourceLocation id = entry.getKey().location();
+                if ("minecraft".equals(id.getNamespace()) && entry.getValue().getType() == CreativeModeTab.Type.CATEGORY
+                        && !out.contains(id) && !nameOf(id).getString().isBlank()) {
+                    out.add(id);
+                }
+            }
+            mirrorHubs = out;
+        }
+        return mirrorHubs;
+    }
+
+    private List<Candidate> mirrorCandidates() {
+        List<ResourceLocation> hubs = mirrorHubs();
+        List<ResourceLocation> modded = new ArrayList<>();
+        List<ResourceLocation> vanilla = new ArrayList<>();
+        for (var entry : BuiltInRegistries.CREATIVE_MODE_TAB.entrySet()) {
+            ResourceLocation id = entry.getKey().location();
+            if (entry.getValue().getType() != CreativeModeTab.Type.CATEGORY || hubs.contains(id)
+                    || nameOf(id).getString().isBlank()) {
+                continue;
+            }
+            ("minecraft".equals(id.getNamespace()) ? vanilla : modded).add(id);
+        }
+        Comparator<ResourceLocation> byName =
+                Comparator.comparing(id -> nameOf(id).getString(), String.CASE_INSENSITIVE_ORDER);
+        modded.sort(byName);
+        vanilla.sort(byName);
+        modded.addAll(vanilla);
+        List<Candidate> out = new ArrayList<>(MIRROR_ROWS);
+        for (ResourceLocation id : modded) {
+            if (out.size() >= MIRROR_ROWS) {
+                break;
+            }
+            if (showPlaced || !mirrorPlaced.contains(id)) {
+                out.add(new Candidate(id, null));
+            }
+        }
+        return out;
+    }
+
+    // Hub selection
     private static ResourceLocation firstHub() {
-        return SectionCatalog.knownHubs().stream()
+        Set<ResourceLocation> known = SectionCatalog.knownHubs();
+        ResourceLocation createHub = ReTabbed.createPresent() ? ReTabbed.defaultHub() : null;
+        if (createHub != null && known.contains(createHub)) {
+            return createHub;
+        }
+        return known.stream()
                 .min(Comparator.comparing(id -> nameOf(id).getString(), String.CASE_INSENSITIVE_ORDER))
                 .orElse(null);
     }
@@ -117,6 +310,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         return mode == Mode.SUB && currentHub != null;
     }
 
+    // Widgets
     @Override
     protected void init() {
         panelW = Math.min(PANEL_W, areaW() - (embedded ? PAD * 4 : 60));
@@ -129,9 +323,11 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         chromeH = embedded ? embedH : this.height - 6 - chromeY;
         int rowTop = chromeY + PAD + (embedded ? BAND_H : 0);
 
+        hubButton = null;
         if (showHubPicker()) {
-            addRenderableWidget(new GlassButton(panelX, rowTop, half, BUTTON_H, modeLabel(), b -> toggleMode()));
-            CycleActionButton hubButton = new CycleActionButton(panelX + panelW - half, rowTop, half, BUTTON_H,
+            modeButton = addRenderableWidget(
+                    new GlassButton(panelX, rowTop, half, BUTTON_H, modeLabel(), b -> toggleMode()));
+            hubButton = new CycleActionButton(panelX + panelW - half, rowTop, half, BUTTON_H,
                     hubLabel(),
                     () -> {
                         currentHub = cycleHub(currentHub, 1);
@@ -145,20 +341,21 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
                     Component.translatable("creativeretabbed.addsection.hub.cycleHint")));
             addRenderableWidget(hubButton);
         } else {
-            addRenderableWidget(new GlassButton(panelX, rowTop, panelW, BUTTON_H, modeLabel(), b -> toggleMode()));
+            modeButton = addRenderableWidget(
+                    new GlassButton(panelX, rowTop, panelW, BUTTON_H, modeLabel(), b -> toggleMode()));
         }
 
         searchY = rowTop + BUTTON_H + MenuLayout.GAP;
         searchX = panelX;
         searchW = panelW - FILTER_W - MenuLayout.GAP;
-        GlassToggle placedToggle = new GlassToggle(panelX + panelW - FILTER_W,
+        placedToggle = new GlassToggle(panelX + panelW - FILTER_W,
                 searchY + (BUTTON_H - GlassToggle.HEIGHT) / 2,
                 Component.translatable("creativeretabbed.addsection.showPlaced"), showPlaced,
                 checked -> {
                     showPlaced = checked;
                     refreshList(list == null ? 0 : list.getScrollAmount());
                 });
-        placedToggle.key("cao:addSectionShowPlaced");
+        placedToggle.key(mirror ? "crt:addSectionShowPlaced.mirror" : "crt:addSectionShowPlaced");
         placedToggle.setWidth(FILTER_W);
         addRenderableWidget(placedToggle);
 
@@ -179,8 +376,8 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
 
         list = new CandidateList(this.minecraft, panelW, listBottom - listTop, listTop, 20);
         list.setX(panelX);
-        for (ResourceLocation id : candidates()) {
-            list.add(id);
+        for (Candidate candidate : candidates()) {
+            list.add(candidate);
         }
         addRenderableWidget(list);
 
@@ -188,6 +385,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
                 Component.translatable("gui.done"), b -> onClose()).style(GlassButton.Style.ACCENT));
     }
 
+    // Helpers
     private void toggleMode() {
         mode = mode == Mode.SUB ? Mode.MAIN : Mode.SUB;
         rebuildWidgets();
@@ -207,8 +405,8 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         return Component.translatable("creativeretabbed.addsection.hub").append(": ").append(nameOf(currentHub));
     }
 
-    private static ResourceLocation cycleHub(ResourceLocation current, int step) {
-        List<ResourceLocation> hubs = SectionCatalog.knownHubs().stream()
+    private ResourceLocation cycleHub(ResourceLocation current, int step) {
+        List<ResourceLocation> hubs = mirror ? mirrorHubs() : SectionCatalog.knownHubs().stream()
                 .sorted(Comparator.comparing(id -> nameOf(id).getString(), String.CASE_INSENSITIVE_ORDER))
                 .toList();
         if (hubs.isEmpty()) {
@@ -218,30 +416,86 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         return hubs.get(Math.floorMod(index + step, hubs.size()));
     }
 
-    private List<ResourceLocation> candidates() {
+    // Candidates
+    private record Candidate(ResourceLocation id, Component blockedReason) {
+        boolean addable() {
+            return blockedReason == null;
+        }
+    }
+
+    private List<Candidate> candidates() {
+        if (mirror) {
+            return mirrorCandidates();
+        }
         String query = searchQuery.trim().toLowerCase(Locale.ROOT);
         Set<ResourceLocation> knownHubs = SectionCatalog.knownHubs();
         Map<ResourceLocation, Component> names = new HashMap<>();
         List<ResourceLocation> out = new ArrayList<>();
+        List<ResourceLocation> blocked = new ArrayList<>();
         for (var entry : BuiltInRegistries.CREATIVE_MODE_TAB.entrySet()) {
             ResourceLocation id = entry.getKey().location();
-            boolean eligible = mode == Mode.SUB
-                    ? AddonDetection.isSubSectionCandidate(id, knownHubs)
-                    : AddonDetection.isHubPromotionCandidate(id, knownHubs);
-            if (!eligible || (!showPlaced && AddonDetection.isPlaced(id))) {
-                continue;
-            }
             Component name = nameOf(id);
             if (name.getString().isBlank()) {
                 continue;
             }
-            if (query.isEmpty() || name.getString().toLowerCase(Locale.ROOT).contains(query)) {
-                names.put(id, name);
-                out.add(id);
+            if (!query.isEmpty() && !matches(id, name, query)) {
+                continue;
             }
+            boolean eligible = mode == Mode.SUB
+                    ? AddonDetection.isSubSectionCandidate(id, knownHubs)
+                    : AddonDetection.isHubPromotionCandidate(id, knownHubs);
+            if (!eligible) {
+                if (!query.isEmpty()) {
+                    names.put(id, name);
+                    blocked.add(id);
+                }
+                continue;
+            }
+            if (!showPlaced && AddonDetection.isPlaced(id)) {
+                continue;
+            }
+            names.put(id, name);
+            out.add(id);
         }
-        out.sort((a, b) -> names.get(a).getString().compareToIgnoreCase(names.get(b).getString()));
-        return out;
+        Comparator<ResourceLocation> byName =
+                (a, b) -> names.get(a).getString().compareToIgnoreCase(names.get(b).getString());
+        out.sort(byName);
+        blocked.sort(byName);
+        List<Candidate> candidates = new ArrayList<>(out.size() + blocked.size());
+        for (ResourceLocation id : out) {
+            candidates.add(new Candidate(id, null));
+        }
+        for (ResourceLocation id : blocked) {
+            candidates.add(new Candidate(id, blockedReason(id, knownHubs)));
+        }
+        return candidates;
+    }
+
+    private static boolean matches(ResourceLocation id, Component name, String query) {
+        return name.getString().toLowerCase(Locale.ROOT).contains(query)
+                || id.toString().toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    private Component blockedReason(ResourceLocation id, Set<ResourceLocation> knownHubs) {
+        CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
+        if (tab == null || tab.getType() != CreativeModeTab.Type.CATEGORY) {
+            return Component.translatable("creativeretabbed.addsection.blocked.notCategory");
+        }
+        if ("minecraft".equals(id.getNamespace())) {
+            return Component.translatable("creativeretabbed.addsection.blocked.vanilla");
+        }
+        if (AddonDetection.isUnusedCustomSlot(id)) {
+            return Component.translatable("creativeretabbed.addsection.blocked.emptySlot");
+        }
+        if (Config.isBuiltinExcluded(id)) {
+            return Component.translatable("creativeretabbed.addsection.blocked.builtinExcluded");
+        }
+        if (knownHubs.contains(id)) {
+            return id.equals(ReTabbed.defaultHub())
+                    ? Component.translatable("creativeretabbed.addsection.blocked.defaultHub")
+                    : Component.translatable("creativeretabbed.addsection.blocked.alreadyMain");
+        }
+        return Component.translatable("creativeretabbed.addsection.blocked.generic");
     }
 
     private static Component nameOf(ResourceLocation id) {
@@ -249,8 +503,14 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         return tab != null ? tab.getDisplayName() : Component.literal(id.toString());
     }
 
+    // Adding sections
     private void pick(ResourceLocation id) {
         double scroll = list.getScrollAmount();
+        if (mirror) {
+            mirrorPlaced.add(id);
+            refreshList(scroll);
+            return;
+        }
         if (mode == Mode.SUB) {
             addSubSection(id);
         } else {
@@ -268,22 +528,13 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         }
         Config.addForceInclude(id);
         Config.removeForceExclude(id);
-        if (!foldIntoLayout(id)) {
-            Config.routeTo(id, currentHub);
-        }
+        foldIntoLayout(id);
+        Config.routeTo(id, currentHub);
         AbsorbedTabs.IDS.add(id);
         LiveColors.remove(id);
-        if (SimulatedSupport.isMainTab(currentHub)) {
-            CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
-            if (tab != null) {
-                SimulatedHub.inject(id, tab.getDisplayName());
-                SimulatedHub.foldItems(id, tab.getDisplayItems());
-            }
-        } else {
-            Section<?> section = ReTabbed.sectionFromLiveTab(id);
-            if (section != null) {
-                FancyTabSections.addSection(currentHub, section);
-            }
+        Section<?> section = ReTabbed.sectionFromLiveTab(id);
+        if (section != null) {
+            FancyTabSections.addSection(currentHub, section);
         }
         ReTabbed.refreshTabLayout(ClientRegistries.displayParams());
     }
@@ -307,6 +558,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     }
 
     private void addMainSection(ResourceLocation id) {
+        HubHosts.release(id);
         Config.addExtraMainSection(id);
         Config.removeForceExclude(id);
         ReTabbed.MANAGED_PARENTS.add(id);
@@ -320,15 +572,17 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         ReTabbed.refreshTabLayout(ClientRegistries.displayParams());
     }
 
+    // Closing
     @Override
     public void onClose() {
         if (embedded) {
             onEmbeddedDone.run();
             return;
         }
-        ScreenSwoosh.surface(() -> returnTo, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 
+    // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (embedded) {
@@ -339,7 +593,11 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
+        boolean covered = !embedded && tour.covers(realMouseX, realMouseY);
+        int mouseX = covered ? -1 : realMouseX;
+        int mouseY = covered ? -1 : realMouseY;
+        hoverTip = null;
         super.render(g, mouseX, mouseY, partialTick);
 
         String titleText = this.title.getString();
@@ -351,7 +609,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
                 GlassSkin.titleTextColor(), GlassSkin.shadow());
         g.pose().popPose();
 
-        GlassSkin.widgetBox(g, searchX, searchY, searchW, BUTTON_H, searchBox.isFocused());
+        GlassSkin.textField(g, searchX, searchY, searchW, BUTTON_H, searchBox.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
         g.pose().pushPose();
         g.pose().translate(0f, (BUTTON_H - 8) / 2f, 0f);
@@ -363,15 +621,40 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
             g.drawString(this.font, empty, areaCenterX() - this.font.width(empty) / 2,
                     list.getY() + 20, GlassSkin.bodyTextColor(), GlassSkin.shadow());
         }
+        if (hoverTip != null) {
+            g.renderTooltip(this.font, this.font.split(hoverTip, 200), mouseX, mouseY);
+        }
+        if (!embedded) {
+            tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+        }
     }
 
+    // Candidate list
     private class CandidateList extends ContainerObjectSelectionList<CandidateList.Row> {
+        // State
         private final ListGlide glide = new ListGlide();
 
+        private final int rowH;
+
+        // Construction
         CandidateList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
+            this.rowH = itemHeight;
         }
 
+        // Tour rows
+        MenuTour.Rect rowRect(int index) {
+            if (index < 0 || index >= getItemCount()) {
+                return null;
+            }
+            int top = getRowTop(index);
+            if (top < getY() || top + rowH > getBottom()) {
+                return null;
+            }
+            return new MenuTour.Rect(getRowLeft(), top, getRowWidth(), rowH - 4);
+        }
+
+        // Scrolling
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             glide.beginScroll(this);
@@ -388,20 +671,23 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
             return handled;
         }
 
+        // Rendering
         @Override
         public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             glide.beforeRender(this);
             super.renderWidget(g, mouseX, mouseY, partialTick);
         }
 
-        void add(ResourceLocation id) {
-            addEntry(new Row(id));
+        // Entries
+        void add(Candidate candidate) {
+            addEntry(new Row(candidate));
         }
 
-        void setEntries(List<ResourceLocation> ids) {
-            replaceEntries(ids.stream().map(Row::new).toList());
+        void setEntries(List<Candidate> candidates) {
+            replaceEntries(candidates.stream().map(Row::new).toList());
         }
 
+        // Layout
         @Override
         public int getRowWidth() {
             return AddSectionScreen.this.panelW - 16;
@@ -412,23 +698,40 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
             return this.getX() + this.getWidth() - 6;
         }
 
+        // Row widget
         private class Row extends ContainerObjectSelectionList.Entry<Row> {
+            // State
             private final ResourceLocation id;
             private final Component name;
             private final boolean placed;
             private final ItemStack icon;
             private final Component placedTag;
+            private final Component blockedReason;
 
-            Row(ResourceLocation id) {
-                this.id = id;
+            // Construction
+            Row(Candidate candidate) {
+                this.id = candidate.id();
                 this.name = nameOf(id);
-                this.placed = AddonDetection.isPlaced(id);
+                this.blockedReason = candidate.blockedReason();
+                this.placed = candidate.addable() && (AddSectionScreen.this.mirror
+                        ? AddSectionScreen.this.mirrorPlaced.contains(id) : AddonDetection.isPlaced(id));
                 this.icon = SafeIcon.of(BuiltInRegistries.CREATIVE_MODE_TAB.get(id));
-                this.placedTag = this.placed
-                        ? Component.translatable("creativeretabbed.addsection.placed")
-                        : null;
+                this.placedTag = !AddSectionScreen.this.mirror ? autoTag(id, this.placed)
+                        : placed ? Component.translatable("creativeretabbed.addsection.placed") : null;
             }
 
+            // Tag text
+            private static Component autoTag(ResourceLocation id, boolean placed) {
+                AutoPlan.Verdict verdict = Config.isAskedForByName(id) || LegacyLane.owns(id)
+                        ? null : AutoCombines.current().verdict(id.toString());
+                if (verdict != null && verdict.isFold() && !Config.isForceExcluded(id)) {
+                    return Component.translatable("creativeretabbed.addsection.placed.auto",
+                            AutoCombineRows.tabTitle(verdict.hub()));
+                }
+                return placed ? Component.translatable("creativeretabbed.addsection.placed") : null;
+            }
+
+            // Input and narration
             @Override
             public List<? extends GuiEventListener> children() {
                 return RowChildren.none();
@@ -441,31 +744,43 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
 
             @Override
             public boolean mouseClicked(double mouseX, double mouseY, int button) {
-                if (button == 0) {
+                if (button == 0 && blockedReason == null) {
                     pick(id);
                     return true;
                 }
                 return false;
             }
 
+            // Rendering
             @Override
             public void render(GuiGraphics g, int index, int top, int left, int rowWidth, int rowHeight,
                     int mouseX, int mouseY, boolean hovered, float partialTick) {
-                if (hovered) {
+                if (hovered && blockedReason == null) {
                     int accent = GlassSkin.accent();
                     g.fill(left, top, left + rowWidth, top + rowHeight, MenuSkin.fade(accent, 0.12f));
                     g.fill(left, top, left + 2, top + rowHeight, accent);
                 }
+                if (blockedReason != null && hovered) {
+                    AddSectionScreen.this.hoverTip = blockedReason;
+                }
                 SafeIcon.render(g, icon, left + 6, top + (rowHeight - 16) / 2);
                 int textY = top + (rowHeight - 8) / 2;
-                int tagWidth = placedTag != null ? font.width(placedTag) + 10 : 0;
-                String fitted = font.plainSubstrByWidth(name.getString(),
-                        Math.max(0, rowWidth - 28 - 6 - tagWidth));
-                g.drawString(font, fitted, left + 28, textY,
-                        hovered ? GlassSkin.titleTextColor() : GlassSkin.rowTextColor(), GlassSkin.shadow());
-                if (placedTag != null) {
-                    g.drawString(font, placedTag, left + rowWidth - font.width(placedTag) - 6, textY,
-                            GlassSkin.bodyTextColor(), GlassSkin.shadow());
+                Component tag = blockedReason != null ? blockedReason : placedTag;
+                int tagWidth = tag != null ? Math.min(font.width(tag), rowWidth / 2) + 10 : 0;
+                int nameWidth = Math.max(0, rowWidth - 28 - 6 - tagWidth);
+                String fitted = font.plainSubstrByWidth(name.getString(), nameWidth);
+                int nameColor = blockedReason != null
+                        ? MenuSkin.fade(GlassSkin.rowTextColor(), 0.45f)
+                        : hovered ? GlassSkin.titleTextColor() : GlassSkin.rowTextColor();
+                g.drawString(font, fitted, left + 28, textY, nameColor, GlassSkin.shadow());
+                if (tag != null) {
+                    int tagColor = blockedReason != null
+                            ? MenuSkin.fade(GlassSkin.bodyTextColor(), 0.45f)
+                            : GlassSkin.bodyTextColor();
+                    String fittedTag = font.plainSubstrByWidth(tag.getString(),
+                            Math.max(0, Math.min(rowWidth / 2, rowWidth - 28 - 6 - font.width(fitted))));
+                    g.drawString(font, fittedTag, left + rowWidth - font.width(fittedTag) - 6, textY,
+                            tagColor, GlassSkin.shadow());
                 }
             }
         }

@@ -1,39 +1,41 @@
 package com.sockywocky.creativeretabbed;
 
-import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
-import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
-import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
-import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
-
-import java.util.function.Function;
-import java.util.IdentityHashMap;
-import com.sockywocky.creativeretabbed.client.GridInvariants;
-import com.sockywocky.creativeretabbed.reconcile.ReconcilePlan;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
-import com.sockywocky.creativeretabbed.client.BannerTextures;
+import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
+import com.sockywocky.creativeretabbed.autocombine.ProfileSet;
 import com.sockywocky.creativeretabbed.client.CrtSection;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
+import com.sockywocky.creativeretabbed.client.GridInvariants;
 import com.sockywocky.creativeretabbed.client.LiveColors;
-import com.sockywocky.creativeretabbed.client.ShippedBanners;
-import com.sockywocky.creativeretabbed.client.simulated.NativeSections;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedHub;
-import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
+import com.sockywocky.creativeretabbed.client.SectionArt;
+import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
+import com.sockywocky.creativeretabbed.client.nativesections.NativeSeedMigration;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
+import com.sockywocky.creativeretabbed.nativesections.HostAssembly;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeInventoryScreenAccessor;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeTabsAccessor;
 import com.sockywocky.creativeretabbed.mixin.ItemPickerMenuAccessor;
+import com.sockywocky.creativeretabbed.grid.SectionItems;
+import com.sockywocky.creativeretabbed.reconcile.ReconcilePlan;
 
 import net.mcexpanded.fancytabsections.FTSInternal;
 import net.mcexpanded.fancytabsections.FancyTabSections;
@@ -49,7 +51,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemStackLinkedSet;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -60,22 +61,36 @@ import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 
 @Mod(ReTabbed.MODID)
 public class ReTabbed {
+    // Constants
     public static final String MODID = "creativeretabbed";
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public static final ResourceLocation CREATE_BASE = ResourceLocation.fromNamespaceAndPath("create", "base");
 
+    // Managed parent tabs
     public static final Set<ResourceLocation> MANAGED_PARENTS = ConcurrentHashMap.newKeySet();
     static {
         MANAGED_PARENTS.add(CREATE_BASE);
     }
 
+    // Default hub
     public static boolean createPresent() {
         return BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(CREATE_BASE);
     }
 
     public static ResourceLocation defaultHub() {
+        return HubHosts.resolve(rawDefaultHub());
+    }
+
+    private static ResourceLocation rawDefaultHub() {
         if (createPresent()) {
+            ResourceLocation moved = Config.explicitRouteFor(CREATE_BASE);
+            if (moved == null) {
+                return CREATE_BASE;
+            }
+            if (BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(moved)) {
+                return moved;
+            }
             return CREATE_BASE;
         }
         for (ResourceLocation id : Config.extraMainSections()) {
@@ -91,6 +106,7 @@ public class ReTabbed {
         return null;
     }
 
+    // State for the collection pass
     private static volatile boolean collecting = false;
 
     private static final Map<ResourceLocation, List<Section<?>>> PENDING = new LinkedHashMap<>();
@@ -100,9 +116,18 @@ public class ReTabbed {
     private static final Set<ResourceLocation> LIVE_RELAYOUT = new HashSet<>();
     private static final Map<ResourceLocation, List<Section<?>>> LIVE_SECTIONS = new LinkedHashMap<>();
 
+    // Native item lists
     private static final Map<ResourceLocation, List<String>> NATIVE_ITEMS = new LinkedHashMap<>();
 
     public static List<String> nativeItemsOf(ResourceLocation tabId) {
+        NativeRegistry.NativeHost host = NativeRegistry.host(tabId);
+        if (host != null) {
+            List<ItemStack> items = new ArrayList<>();
+            for (NativeRegistry.NativeSection section : host.sections()) {
+                items.addAll(section.items());
+            }
+            return LayoutApplier.producedIds(items);
+        }
         List<String> captured = NATIVE_ITEMS.get(tabId);
         if (captured != null && !captured.isEmpty()) {
             return captured;
@@ -117,52 +142,66 @@ public class ReTabbed {
         }
     }
 
-    private static final Map<String, List<ResourceLocation>> SKIP_EXAMPLES = new LinkedHashMap<>();
+    // Skip tracking state
+    private static final Map<SkipRule, List<ResourceLocation>> SKIP_EXAMPLES = new LinkedHashMap<>();
     private static final int SKIP_EXAMPLES_PER_REASON = 10;
     private static final Set<ResourceLocation> RECOVERED_TABS = new HashSet<>();
 
     private static final Set<ResourceLocation> SELF_BUILT_HUBS = ConcurrentHashMap.newKeySet();
 
+    // Self-built hubs
     public static boolean buildsItsOwnContents(ResourceLocation tabId) {
         return SELF_BUILT_HUBS.contains(tabId);
     }
+
+    // Empty section tracking
     private static final Set<ResourceLocation> EMPTY_SECTIONS = new LinkedHashSet<>();
 
     private static int candidatesSeen = 0;
 
+    private static ResourceLocation lastReconciledTab = null;
 
+    // Mod setup
     public ReTabbed(IEventBus modEventBus, ModContainer modContainer) {
+        LegacyRename.run();
         ConfigMigration.run();
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
         CustomTabRegistry.register(modEventBus);
-        ModSounds.register(modEventBus);
-        if (SimulatedSupport.isLoaded()) {
-            MANAGED_PARENTS.add(SimulatedSupport.MAIN_TAB);
-        }
 
         modEventBus.addListener(EventPriority.LOWEST, ReTabbed::onBuildTabContents);
     }
 
+    // Event tracking state
     private static int listenerInvocationsThisPass = 0;
+
+    private static boolean summaryLogged = false;
+
+    private static final Set<ResourceLocation> UNKNOWN_TABS_REPORTED = new HashSet<>();
 
     private static BuildCreativeModeTabContentsEvent lastSeenEvent;
 
     private static final Set<ResourceLocation> REPORTED_THIS_PASS = new HashSet<>();
 
+    private static final Set<ResourceLocation> ABORTED_DISPATCHES = new LinkedHashSet<>();
+    private static final int ABORTED_DISPATCH_EXAMPLES = 10;
+
+    // Aborted dispatch recovery
     public static void recoverAbortedDispatch(Event aborted) {
         if (!(aborted instanceof BuildCreativeModeTabContentsEvent event) || event == lastSeenEvent) {
             return;
         }
         ResourceLocation tabId = event.getTabKey().location();
-        LOGGER.warn("[CAO] another mod's listener aborted the contents event for {} before it reached us; "
+        ABORTED_DISPATCHES.add(tabId);
+        LOGGER.debug("[CRT] another mod's listener aborted the contents event for {} before it reached us; "
                 + "capturing that tab directly", tabId);
         try {
             onBuildTabContents(event);
         } catch (Throwable t) {
-            LOGGER.error("[CAO] failed to capture {} after the aborted dispatch", tabId, t);
+            GuardLog.report("failed to capture " + tabId + " after the aborted dispatch", t);
         }
     }
 
+    // Applying saved layouts
     public static void applyLayoutAfterDispatch(Event dispatched) {
         if (!(dispatched instanceof BuildCreativeModeTabContentsEvent event)) {
             return;
@@ -171,10 +210,11 @@ public class ReTabbed {
         try {
             LayoutApplier.apply(event, tabId);
         } catch (Throwable t) {
-            LOGGER.error("[CAO] failed to apply the saved layout for {}; leaving that tab as-is", tabId, t);
+            GuardLog.report("failed to apply the saved layout for " + tabId + "; leaving that tab as-is", t);
         }
     }
 
+    // Collecting tab contents
     private static void onBuildTabContents(BuildCreativeModeTabContentsEvent event) {
         lastSeenEvent = event;
         ResourceLocation tabId = event.getTabKey().location();
@@ -191,9 +231,6 @@ public class ReTabbed {
         }
         listenerInvocationsThisPass++;
         REPORTED_THIS_PASS.add(tabId);
-        if (SimulatedSupport.isMainTab(tabId)) {
-            return;
-        }
         if (MANAGED_PARENTS.contains(tabId)) {
             rememberNativeItems(tabId, LayoutApplier.producedIds(event.getParentEntries()));
             TabLayout custom = TabLayoutStore.byId(tabId);
@@ -205,12 +242,9 @@ public class ReTabbed {
             return;
         }
         candidatesSeen++;
-        String skipReason = AddonDetection.skipReason(tabId);
-        if (skipReason != null) {
-            List<ResourceLocation> examples = SKIP_EXAMPLES.computeIfAbsent(skipReason, k -> new ArrayList<>());
-            if (examples.size() < SKIP_EXAMPLES_PER_REASON) {
-                examples.add(tabId);
-            }
+        SkipRule skipRule = AddonDetection.skipRule(tabId);
+        if (skipRule != null) {
+            noteSkip(skipRule, tabId);
             return;
         }
         ResourceLocation parent = Config.parentFor(tabId);
@@ -218,49 +252,63 @@ public class ReTabbed {
         AbsorbedTabs.IDS.add(tabId);
     }
 
-    public static Set<ResourceLocation> selfBuiltHubs() {
-        return Set.copyOf(SELF_BUILT_HUBS);
-    }
+    // Organize entry point
+    private static AutoPlan deferredPlan;
 
     public static boolean organize(CreativeModeTab.ItemDisplayParameters params) {
-        AutoCombines.beginPass();
-        try {
-            if (!organizeTabs(params)) {
-                return false;
-            }
-            AutoCombines.publish(AutoCombines.passPlan());
+        deferredPlan = null;
+        if (!organizePass(params, true)) {
+            return false;
+        }
+        AutoPlan first = deferredPlan;
+        if (first == null) {
             return true;
+        }
+        deferredPlan = null;
+        boolean second;
+        try {
+            second = organizePass(params, false);
+        } catch (RuntimeException | LinkageError e) {
+            GuardLog.report("the second auto-combine pass failed; keeping the first", e);
+            second = false;
+        }
+        if (!second) {
+            AutoCombines.publish(first);
+            fixSelectedTab();
+            refreshOpenCreativeScreen();
+        }
+        return true;
+    }
+
+    // Organize pass
+    private static boolean organizePass(CreativeModeTab.ItemDisplayParameters params, boolean allowSecond) {
+        PassSnapshot snapshot = new PassSnapshot();
+        boolean ok = false;
+        try {
+            ok = organizeBody(params, allowSecond);
+            return ok;
         } finally {
             AutoCombines.endPass();
+            if (!ok) {
+                snapshot.restore(params);
+            }
         }
     }
 
-    private static boolean organizeTabs(CreativeModeTab.ItemDisplayParameters params) {
+    private static boolean organizeBody(CreativeModeTab.ItemDisplayParameters params, boolean allowSecond) {
+        // Prepare the managed parents
         Set<ResourceLocation> previousManagedParents = new HashSet<>(MANAGED_PARENTS);
 
+        noteForeignFtsTabs(previousManagedParents);
+        SELF_BUILT_HUBS.removeAll(FOREIGN_FTS_TABS);
+        AutoCombines.beginPass();
+        HubHosts.settle();
+        NativeRegistry.clearFailures();
+        NativeHostHooks.clearBuildFailures();
         MANAGED_PARENTS.clear();
-        if (createPresent()) {
-            MANAGED_PARENTS.add(CREATE_BASE);
-        }
-        MANAGED_PARENTS.addAll(Config.allRouteTargets());
-        MANAGED_PARENTS.addAll(Config.extraMainSections());
-        MANAGED_PARENTS.addAll(AddonGroups.hubs());
-        MANAGED_PARENTS.addAll(AutoCombines.wantedHubs());
-        for (ResourceLocation selfBuilt : SELF_BUILT_HUBS) {
-            if (BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(selfBuilt)) {
-                MANAGED_PARENTS.add(selfBuilt);
-            }
-        }
-        for (TabLayout layout : TabLayoutStore.all()) {
-            if (layout.sectionCount() > 0) {
-                MANAGED_PARENTS.add(layout.id());
-            }
-        }
-        if (SimulatedSupport.isLoaded()) {
-            MANAGED_PARENTS.add(SimulatedSupport.MAIN_TAB);
-        }
-        MANAGED_PARENTS.removeIf(Config::isForceExcluded);
+        MANAGED_PARENTS.addAll(wantedParents(true));
 
+        // Clear sections from earlier passes
         Set<ResourceLocation> touchedParents = new HashSet<>(previousManagedParents);
         touchedParents.addAll(MANAGED_PARENTS);
         Map<ResourceLocation, List<Section<?>>> sectionsBeforePass = new LinkedHashMap<>();
@@ -269,17 +317,18 @@ public class ReTabbed {
             if (existing != null && !existing.isEmpty()) {
                 sectionsBeforePass.put(parent, new ArrayList<>(existing));
             }
-            if (SimulatedSupport.isMainTab(parent)) {
-                if (MANAGED_PARENTS.contains(parent)) {
-                    SimulatedHub.retractAll();
-                } else {
-                    SimulatedHub.releaseAll();
-                }
+            if (ForeignSections.hasSnapshot(parent)) {
+                restoreForeign(parent);
+            } else if (FOREIGN_FTS_TABS.contains(parent) && !MANAGED_PARENTS.contains(parent)) {
+                dropOurSections(parent);
             } else {
                 dropParentSections(parent);
             }
         }
+        restoreUnmanagedForeign();
+        ForeignSections.invalidate();
 
+        // Reset per-pass state
         PENDING.clear();
         OWN_SECTIONS.clear();
         CUSTOM_SECTIONS.clear();
@@ -290,96 +339,96 @@ public class ReTabbed {
         candidatesSeen = 0;
         listenerInvocationsThisPass = 0;
         REPORTED_THIS_PASS.clear();
+        ABORTED_DISPATCHES.clear();
         int totalTabs = CreativeModeTabs.allTabs().size();
-        LOGGER.info("[CAO] {} tab(s) registered total, {} managed parent(s): {}", totalTabs,
+        LOGGER.debug("[CRT] {} tab(s) registered total, {} managed parent(s): {}", totalTabs,
                 MANAGED_PARENTS.size(), MANAGED_PARENTS);
         if (PackDefaults.isActive()) {
-            LOGGER.info("[CAO] a pack script supplied {}; the player's own config still wins over all of it",
+            LOGGER.debug("[CRT] a pack script supplied {}; the player's own config still wins over all of it",
                     PackDefaults.summary());
         }
+
+        // Run the collection pass
         collecting = true;
-        forceRebuild(params);
-        collecting = false;
-        LOGGER.info("[CAO] collection pass invoked our listener {} time(s)", listenerInvocationsThisPass);
+        try {
+            forceRebuild(params);
+        } finally {
+            collecting = false;
+        }
+        LOGGER.debug("[CRT] collection pass invoked our listener {} time(s)", listenerInvocationsThisPass);
+
+        // Check what the pass captured
         List<ResourceLocation> silentParents = new ArrayList<>();
         for (ResourceLocation parent : MANAGED_PARENTS) {
-            if (!SimulatedSupport.isMainTab(parent) && !REPORTED_THIS_PASS.contains(parent)) {
+            if (!REPORTED_THIS_PASS.contains(parent) && NativeRegistry.host(parent) == null) {
                 silentParents.add(parent);
             }
         }
         if (!silentParents.isEmpty()) {
-            LOGGER.warn("[CAO] these managed parent(s) never fired a contents event, so they can only be "
+            LOGGER.debug("[CRT] these managed parent(s) never fired a contents event, so they can only be "
                     + "rebuilt from their folded-in sections: {}", silentParents);
         }
         if (listenerInvocationsThisPass == 0) {
-            LOGGER.warn("[CAO] collection pass captured nothing; will retry");
+            LOGGER.debug("[CRT] collection pass captured nothing; will retry");
             return false;
         }
 
-        keepTabsThatNeverReportedAsHubs(touchedParents);
+        // Settle hosts and the auto plan
+        AutoCombines.hiddenDuring(() -> keepTabsThatNeverReportedAsHubs(touchedParents));
         NativeRegistry.refresh(params);
+        HubHosts.migrateOnce();
+        NativeSeedMigration.runOnce();
+        demoteFailedHosts();
+        boolean secondPass = settleAutoPlan(sectionsBeforePass, allowSecond);
 
+        // Build sections for each managed parent
+        Map<ResourceLocation, List<Section<?>>> imported = importedHostSections();
         int addonCount = 0;
         for (ResourceLocation parent : MANAGED_PARENTS) {
-            List<Section<?>> addons = PENDING.getOrDefault(parent, List.of());
+            List<Section<?>> pending = PENDING.getOrDefault(parent, List.of());
+            List<Section<?>> addons = withImported(pending, imported.get(parent));
 
-            NativeRegistry.NativeHost nativeHost = NativeRegistry.host(parent);
-            if (SimulatedSupport.isMainTab(parent) && nativeHost != null) {
-                for (NativeRegistry.NativeSection nativeSection : nativeHost.sections()) {
-                    ResourceLocation id = nativeSection.id();
-                    DeclaredLook look = DeclaredLooks.of(id);
-                    Component title = look == null || look.title() == null
-                            ? Component.literal(id.getPath()) : look.title();
-                    addSection(parent, sectionFromItems(id, nativeSection.items(), title));
-                }
-                for (Section<?> addon : orderedById(addons)) {
-                    addSection(parent, addon);
-                }
-                addonCount += addons.size();
+            NativeRegistry.NativeHost host = NativeRegistry.host(parent);
+            if (host != null) {
+                addNativeHost(parent, host, addons);
+                addonCount += pending.size();
                 continue;
             }
-            if (SimulatedSupport.isMainTab(parent)) {
-                List<ResourceLocation> ids = new ArrayList<>();
-                for (Section<?> addon : orderedById(addons)) {
-                    CrtSection cao = (CrtSection) addon;
-                    SimulatedHub.inject(cao.id(), cao.title());
-                    SimulatedHub.foldItems(cao.id(), cao.items().getStacks());
-                    ids.add(cao.id());
-                }
-                SimulatedHub.reorder(ids);
-                NativeSections.adoptAll();
-                SimulatedHub.reorder(Config.applyOrderStable(SimulatedHub.orderableInDrawOrder()));
-                addonCount += addons.size();
+            if (ForeignSections.hasSnapshot(parent)) {
                 continue;
             }
 
             List<Section<?>> customSections = CUSTOM_SECTIONS.get(parent);
-            if (addons.isEmpty() && customSections == null && !CREATE_BASE.equals(parent)
-                    && !SELF_BUILT_HUBS.contains(parent)
-                    && !Config.extraMainSections().contains(parent)) {
+            if (addons.isEmpty() && customSections == null && !keepsWhenEmpty(parent)
+                    && !SELF_BUILT_HUBS.contains(parent)) {
                 continue;
             }
+
+            // Recover the parent's own sections
             Section<?> own = OWN_SECTIONS.get(parent);
             if (customSections == null && own == null) {
-                customSections = recoveredSectionsFor(parent);
+                customSections = recoveredOwnSections(parent);
                 if (!customSections.isEmpty()) {
-                    LOGGER.warn("[CAO] {} never reported its own contents during the collection pass (its own "
+                    LOGGER.debug("[CRT] {} never reported its own contents during the collection pass (its own "
                             + "generator threw); rebuilding its section from {} cached item(s) so the tab keeps "
                             + "its own section", parent, nativeItemsOf(parent).size());
                 } else if (sectionsBeforePass.containsKey(parent)) {
-                    LOGGER.warn("[CAO] {} never reported its own contents and nothing is cached for it; "
+                    LOGGER.debug("[CRT] {} never reported its own contents and nothing is cached for it; "
                             + "keeping the sections it already had rather than dropping its own", parent);
-                    for (Section<?> section : sectionsBeforePass.get(parent)) {
-                        addSection(parent, section);
+                    Set<ResourceLocation> fresh = new HashSet<>();
+                    for (Section<?> addon : addons) {
+                        fresh.add(addon.id());
                     }
-                    continue;
+                    customSections = new ArrayList<>(sectionsBeforePass.get(parent));
+                    customSections.removeIf(section -> fresh.contains(section.id()));
                 } else {
-                    LOGGER.warn("[CAO] {} never reported its own contents during the collection pass; the tab "
+                    LOGGER.debug("[CRT] {} never reported its own contents during the collection pass; the tab "
                             + "will show its folded-in sections but not its own", parent);
                     customSections = null;
                 }
             }
 
+            // Add the parent's sections in order
             Set<ResourceLocation> covered = new HashSet<>();
             boolean ownIsOrdered = own != null && Config.sectionOrderContains(parent);
             if (customSections != null) {
@@ -397,48 +446,72 @@ public class ReTabbed {
             for (Section<?> addon : orderedById(queued)) {
                 if (covered.contains(addon.id())) {
                     if (RECOVERED_TABS.contains(addon.id())) {
-                        LOGGER.warn("[CAO] {} is already covered by a custom layout on {}, so its own section "
+                        LOGGER.debug("[CRT] {} is already covered by a custom layout on {}, so its own section "
                                 + "was not added", addon.id(), parent);
                     }
                     continue;
                 }
                 if (addSection(parent, addon) && RECOVERED_TABS.contains(addon.id())) {
-                    LOGGER.info("[CAO] added recovered section {} to {}", addon.id(), parent);
+                    LOGGER.debug("[CRT] added recovered section {} to {}", addon.id(), parent);
                 }
             }
-            addonCount += addons.size();
+            addonCount += pending.size();
         }
-        LOGGER.info("[CAO] organized {} Create parent tab(s) with {} absorbed addon section(s): {}",
-                MANAGED_PARENTS.size(), addonCount, AbsorbedTabs.IDS);
+
+        // Log the organize summary
+        if (summaryLogged) {
+            LOGGER.debug("[CRT] organized {} Create parent tab(s) with {} absorbed addon section(s): {}",
+                    MANAGED_PARENTS.size(), addonCount, AbsorbedTabs.IDS);
+        } else {
+            summaryLogged = true;
+            LOGGER.info("[CRT] organized {} parent tab(s) with {} absorbed addon section(s); per-pass details "
+                    + "are in debug.log", MANAGED_PARENTS.size(), addonCount);
+            LOGGER.debug("[CRT] absorbed: {}", AbsorbedTabs.IDS);
+        }
         logSkipDiagnostics();
         logEmptySections();
+        logAbortedDispatches();
 
+        // Rebuild tabs and refresh the screen
         rebuildTabs(touchedParents, params);
         reconcileAgainstLiveTab(params);
-        CondensedCreativeSupport.suppressOn(MANAGED_PARENTS);
+        finalAutoCheck(params);
         refreshSearchTrees(params);
         resetCreativeScrollIfOpen();
+        if (secondPass) {
+            deferredPlan = AutoCombines.passPlan();
+        } else {
+            AutoCombines.publish(AutoCombines.passPlan());
+        }
+        fixSelectedTab();
+        refreshOpenCreativeScreen();
+        BannerRenderer.CURRENT_TAB = null;
         NativeItemsStore.flush();
-        Config.finishNativeSeed();
+
+        // Log recovered sections
         if (Config.bannerDrawDiagnostics()) {
             for (ResourceLocation recoveredId : RECOVERED_TABS) {
                 ResourceLocation parent = Config.parentFor(recoveredId);
                 List<Section<?>> finalSections = FancyTabSections.REGISTERED_TABS.get(parent);
                 boolean stillThere = finalSections != null
                         && finalSections.stream().anyMatch(s -> recoveredId.equals(s.id()));
-                LOGGER.info("[CAO] after the rebuild, {} is {} in {}'s section list ({} section(s) total)",
+                LOGGER.info("[CRT] after the rebuild, {} is {} in {}'s section list ({} section(s) total)",
                         recoveredId, stillThere ? "STILL" : "NO LONGER", parent,
                         finalSections == null ? 0 : finalSections.size());
             }
         }
+        ForeignSections.invalidate();
+        GridInvariants.check("organize");
         return true;
     }
 
+    // Reconciling against live tabs
     private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params) {
         reconcileAgainstLiveTab(params, null);
     }
 
-    private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params, ResourceLocation only) {
+    private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params,
+            ResourceLocation only) {
         boolean current = builtUnderCurrentParams(params);
         Map<ResourceLocation, ReconcilePlan.Result<ItemStack>> changed = new LinkedHashMap<>();
         List<ResourceLocation> emptied = new ArrayList<>();
@@ -446,9 +519,6 @@ public class ReTabbed {
         // Plan changes for each managed parent
         for (ResourceLocation parent : MANAGED_PARENTS) {
             if (only != null && !only.equals(parent)) {
-                continue;
-            }
-            if (SimulatedSupport.isMainTab(parent)) {
                 continue;
             }
             CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(parent);
@@ -624,7 +694,8 @@ public class ReTabbed {
     private static CreativeModeTab sourceTabOf(ResourceLocation parent, ResourceLocation sectionId) {
         if (sectionId == null || sectionId.equals(parent) || MANAGED_PARENTS.contains(sectionId)
                 || TabLayout.ownerOfSectionId(sectionId) != null
-                || FancyTabSections.REGISTERED_TABS.containsKey(sectionId)) {
+                || FancyTabSections.REGISTERED_TABS.containsKey(sectionId)
+                || NativeRegistry.isNativeSection(sectionId)) {
             return null;
         }
         TabLayout layout = TabLayoutStore.byId(sectionId);
@@ -653,6 +724,21 @@ public class ReTabbed {
         return out;
     }
 
+    // Reconciling when a tab is viewed
+    public static boolean reconcileOnTabView(ResourceLocation selectedTabId) {
+        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab) || !MANAGED_PARENTS.contains(selectedTabId)) {
+            return false;
+        }
+        lastReconciledTab = selectedTabId;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return false;
+        }
+        reconcileAgainstLiveTab(ClientRegistries.displayParams(), selectedTabId);
+        return true;
+    }
+
+    // Creative screen refresh
     private static void resetCreativeScrollIfOpen() {
         if (!(Minecraft.getInstance().screen instanceof CreativeModeInventoryScreen screen)) {
             return;
@@ -663,6 +749,7 @@ public class ReTabbed {
         }
     }
 
+    // Rebuilding tab contents
     private static void rebuildTabs(Collection<ResourceLocation> ids, CreativeModeTab.ItemDisplayParameters params) {
         for (ResourceLocation id : ids) {
             CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
@@ -674,16 +761,51 @@ public class ReTabbed {
                 ModernFixCompat.clearMemoizedParams(tab);
                 tab.buildContents(params);
             } catch (Throwable t) {
-                LOGGER.error("[CAO] creative tab {} threw while rebuilding its contents; leaving it as-is", id, t);
+                GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
+                        t);
             }
         }
     }
 
+    // Failed native hosts
+    private static void demoteFailedHosts() {
+        for (ResourceLocation tabId : NativeRegistry.failedHosts()) {
+            if (!MANAGED_PARENTS.remove(tabId)) {
+                continue;
+            }
+            OWN_SECTIONS.remove(tabId);
+            CUSTOM_SECTIONS.remove(tabId);
+            List<Section<?>> orphans = PENDING.remove(tabId);
+            List<ResourceLocation> moved = new ArrayList<>();
+            List<ResourceLocation> released = new ArrayList<>();
+            if (orphans != null) {
+                for (Section<?> orphan : orphans) {
+                    ResourceLocation target = Config.parentFor(orphan.id());
+                    if (target != null && !target.equals(tabId) && MANAGED_PARENTS.contains(target)) {
+                        PENDING.computeIfAbsent(target, k -> new ArrayList<>()).add(orphan);
+                        moved.add(orphan.id());
+                    } else {
+                        AbsorbedTabs.IDS.remove(orphan.id());
+                        released.add(orphan.id());
+                    }
+                }
+            }
+            GuardLog.report("native-demoted|" + tabId, tabId + " could not be read this time, so CRT leaves it as its "
+                    + "own mod draws it; sections routed there went to their next hub " + moved
+                    + " or back to their own tab " + released);
+        }
+    }
+
+    // Reading self-built tabs from live contents
     private static void keepTabsThatNeverReportedAsHubs(Set<ResourceLocation> touchedParents) {
         List<ResourceLocation> promoted = new ArrayList<>();
         List<ResourceLocation> folded = new ArrayList<>();
         for (ResourceLocation tabId : BuiltInRegistries.CREATIVE_MODE_TAB.keySet()) {
-            if (REPORTED_THIS_PASS.contains(tabId) || SimulatedSupport.isMainTab(tabId)) {
+            if (REPORTED_THIS_PASS.contains(tabId)) {
+                continue;
+            }
+            if (FOREIGN_FTS_TABS.contains(tabId) && !MANAGED_PARENTS.contains(tabId)
+                    && !Config.isAskedForByName(tabId)) {
                 continue;
             }
             boolean known = SELF_BUILT_HUBS.contains(tabId);
@@ -692,32 +814,31 @@ public class ReTabbed {
             }
             if (!known) {
                 candidatesSeen++;
-                String skipReason = AddonDetection.skipReason(tabId);
-                if (skipReason != null) {
-                    SKIP_EXAMPLES.computeIfAbsent(skipReason, k -> new ArrayList<>());
-                    List<ResourceLocation> examples = SKIP_EXAMPLES.get(skipReason);
-                    if (examples.size() < SKIP_EXAMPLES_PER_REASON) {
-                        examples.add(tabId);
-                    }
+                SkipRule skipRule = AddonDetection.skipRule(tabId);
+                if (skipRule != null) {
+                    noteSkip(skipRule, tabId);
                     continue;
                 }
             }
+
+            // Read the tab's live sections
             Section<?> section;
             try {
                 section = sectionFromLiveTab(tabId);
             } catch (Throwable t) {
-                LOGGER.warn("[CAO] {} builds its own tab contents and reading them back threw; leaving it alone",
-                        tabId, t);
+                GuardLog.report(tabId + " builds its own tab contents and reading them back threw; leaving it alone",
+                        t);
                 continue;
             }
             if (section == null || isEmptySection(section)) {
                 continue;
             }
             RECOVERED_TABS.add(tabId);
+
             if (Config.isAskedForByName(tabId)) {
                 ResourceLocation parent = Config.parentFor(tabId);
                 if (parent == null || !MANAGED_PARENTS.contains(parent)) {
-                    LOGGER.warn("[CAO] {} would fold into {}, which is not a tab we organize, so it stays where "
+                    LOGGER.debug("[CRT] {} would fold into {}, which is not a tab we organize, so it stays where "
                             + "it is", tabId, parent);
                     continue;
                 }
@@ -726,10 +847,11 @@ public class ReTabbed {
                 PENDING.computeIfAbsent(parent, k -> new ArrayList<>()).add(section);
                 AbsorbedTabs.IDS.add(tabId);
                 folded.add(tabId);
-                LOGGER.info("[CAO] folding {} into {} from its live contents, because it was asked for by name",
+                LOGGER.debug("[CRT] folding {} into {} from its live contents, because it was asked for by name",
                         tabId, parent);
                 continue;
             }
+
             SELF_BUILT_HUBS.add(tabId);
             MANAGED_PARENTS.add(tabId);
             touchedParents.add(tabId);
@@ -738,18 +860,24 @@ public class ReTabbed {
                 promoted.add(tabId);
             }
         }
+
+        // Log what changed
         if (!promoted.isEmpty()) {
-            LOGGER.info("[CAO] {} tab(s) build their own contents, so they keep their own tab and take a section "
+            LOGGER.debug("[CRT] {} tab(s) build their own contents, so they keep their own tab and take a section "
                     + "of ours there instead of being folded in: {}", promoted.size(), promoted);
         }
         if (!folded.isEmpty()) {
-            LOGGER.info("[CAO] {} tab(s) never fired a contents event but were asked for by name; read their "
+            LOGGER.debug("[CRT] {} tab(s) never fired a contents event but were asked for by name; read their "
                     + "sections off the live tab instead: {}", folded.size(), folded);
         }
     }
 
+    // Section helpers
     private static boolean isEmptySection(Section<?> section) {
-        return section.items().getStacks().isEmpty();
+        if (section instanceof CrtSection) {
+            return section.items().getStacks().isEmpty();
+        }
+        return ForeignSections.stacksOf(section).isEmpty();
     }
 
     private static boolean addSection(ResourceLocation parent, Section<?> section) {
@@ -761,13 +889,53 @@ public class ReTabbed {
         return true;
     }
 
+    // Diagnostic logging
     private static void logEmptySections() {
         if (EMPTY_SECTIONS.isEmpty()) {
             return;
         }
-        LOGGER.info("[CAO] {} tab(s) had no items to show{}, so they were left out rather than given a banner with "
-                + "no rows under it -- one of those costs every banner below it a row of alignment: {}",
-                EMPTY_SECTIONS.size(), ItemObliteratorSupport.emptyNote(), EMPTY_SECTIONS);
+        LOGGER.debug("[CRT] {} tab(s) had no items to show, so they were left out rather than given a banner with "
+                + "no rows under it (each one costs every banner below it a row of alignment): {}",
+                EMPTY_SECTIONS.size(), EMPTY_SECTIONS);
+    }
+
+    private static void logAbortedDispatches() {
+        if (ABORTED_DISPATCHES.size() <= 1) {
+            return;
+        }
+        List<ResourceLocation> examples = ABORTED_DISPATCHES.stream().limit(ABORTED_DISPATCH_EXAMPLES).toList();
+        LOGGER.debug("[CRT] {} tab(s) had their contents event aborted by another mod's listener before it reached "
+                + "us, so they were captured directly instead: {}{}", ABORTED_DISPATCHES.size(), examples,
+                ABORTED_DISPATCHES.size() > examples.size() ? " (+more)" : "");
+    }
+
+    // Diagnostic accessors
+    public static Set<ResourceLocation> abortedDispatches() {
+        return Collections.unmodifiableSet(ABORTED_DISPATCHES);
+    }
+
+    public static Set<ResourceLocation> emptySections() {
+        return Collections.unmodifiableSet(EMPTY_SECTIONS);
+    }
+
+    public static Set<ResourceLocation> selfBuiltHubs() {
+        return Collections.unmodifiableSet(SELF_BUILT_HUBS);
+    }
+
+    public static Map<SkipRule, List<ResourceLocation>> skipExamples() {
+        return Collections.unmodifiableMap(SKIP_EXAMPLES);
+    }
+
+    public static int candidatesConsidered() {
+        return candidatesSeen;
+    }
+
+    // Skip tracking
+    private static void noteSkip(SkipRule rule, ResourceLocation tabId) {
+        List<ResourceLocation> examples = SKIP_EXAMPLES.computeIfAbsent(rule, k -> new ArrayList<>());
+        if (examples.size() < SKIP_EXAMPLES_PER_REASON) {
+            examples.add(tabId);
+        }
     }
 
     private static void logSkipDiagnostics() {
@@ -776,30 +944,34 @@ public class ReTabbed {
         }
         int skipped = SKIP_EXAMPLES.values().stream().mapToInt(List::size).sum();
         StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, List<ResourceLocation>> e : SKIP_EXAMPLES.entrySet()) {
+        for (Map.Entry<SkipRule, List<ResourceLocation>> e : SKIP_EXAMPLES.entrySet()) {
             if (!sb.isEmpty()) {
                 sb.append("; ");
             }
-            sb.append('"').append(e.getKey()).append("\": ").append(e.getValue());
+            sb.append(e.getKey().name()).append(' ').append(e.getValue());
             if (e.getValue().size() >= SKIP_EXAMPLES_PER_REASON) {
                 sb.append(" (+more, capped at ").append(SKIP_EXAMPLES_PER_REASON).append(" examples)");
             }
         }
-        LOGGER.info("[CAO] {} candidate tab(s) considered, at least {} skipped -- {}", candidatesSeen, skipped, sb);
+        LOGGER.debug("[CRT] {} candidate tab(s) considered, at least {} skipped: {}", candidatesSeen, skipped, sb);
     }
 
+    // Forcing tab rebuilds
     private static void ensureContentsEventCanFire(ResourceLocation id) {
-        if (id == null || SimulatedSupport.isMainTab(id) || !needsCapture(id)) {
+        if (id == null || !needsCapture(id)) {
             return;
         }
         if (FancyTabSections.REGISTERED_TABS.containsKey(id)) {
-            LOGGER.warn("[CAO] {} was registered with FancyTabSections again mid-pass, which would have "
+            LOGGER.debug("[CRT] {} was registered with FancyTabSections again mid-pass, which would have "
                     + "suppressed its contents event; dropping it so the tab can report itself", id);
             dropParentSections(id);
         }
     }
 
     private static boolean needsCapture(ResourceLocation id) {
+        if (ForeignSections.hasSnapshot(id)) {
+            return false;
+        }
         return collecting ? MANAGED_PARENTS.contains(id) : LIVE_RELAYOUT.contains(id);
     }
 
@@ -828,15 +1000,16 @@ public class ReTabbed {
                 tab.buildContents(params);
                 completed++;
             } catch (Throwable t) {
-                LOGGER.error("[CAO] creative tab {} threw while rebuilding its contents; leaving it as-is",
-                        id, t);
+                GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
+                        t);
             }
         }
-        LOGGER.info("[CAO] forceRebuild: {}/{} tab(s) completed without throwing", completed, order.size());
+        LOGGER.debug("[CRT] forceRebuild: {}/{} tab(s) completed without throwing", completed, order.size());
         CreativeModeTabsAccessor.setCachedParameters(params);
         refreshSearchTrees(params);
     }
 
+    // Search tree refresh
     private static void refreshSearchTrees(CreativeModeTab.ItemDisplayParameters params) {
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
         if (connection == null) {
@@ -847,11 +1020,27 @@ public class ReTabbed {
         connection.searchTrees().updateCreativeTags(searchItems);
     }
 
+    // Public refresh entry points
     public static void refreshTabLayout(CreativeModeTab.ItemDisplayParameters params) {
         refreshTabLayout(params, null);
     }
 
     public static void refreshTabLayout(CreativeModeTab.ItemDisplayParameters params, ResourceLocation alsoRebuild) {
+        if (HubHosts.settle() && params != null && organize(params)) {
+            if (alsoRebuild != null && !MANAGED_PARENTS.contains(alsoRebuild)) {
+                rebuildTabs(Set.of(alsoRebuild), params);
+                refreshOpenCreativeScreen();
+            }
+            return;
+        }
+        if (AutoCombines.refresh(params)) {
+            if (alsoRebuild != null && !MANAGED_PARENTS.contains(alsoRebuild)) {
+                rebuildTabs(Set.of(alsoRebuild), params);
+                refreshOpenCreativeScreen();
+            }
+            return;
+        }
+        syncForeignTabs(params);
         Set<ResourceLocation> ids = MANAGED_PARENTS;
         if (alsoRebuild != null && !MANAGED_PARENTS.contains(alsoRebuild)) {
             ids = new HashSet<>(MANAGED_PARENTS);
@@ -862,8 +1051,9 @@ public class ReTabbed {
         reconcileAgainstLiveTab(params);
         refreshOpenCreativeScreen();
         BannerRenderer.CURRENT_TAB = null;
-        CondensedCreativeSupport.requestResync();
+        ForeignSections.invalidate();
         NativeItemsStore.flush();
+        GridInvariants.check("refreshTabLayout");
     }
 
     public static void rebuildTab(CreativeModeTab.ItemDisplayParameters params, ResourceLocation tabId) {
@@ -873,18 +1063,19 @@ public class ReTabbed {
     }
 
     public static void refreshTabRows(CreativeModeTab.ItemDisplayParameters params, ResourceLocation tabId) {
-        lastReconciledTab = null;
         if (tabId == null || params == null) {
             return;
         }
         Set<ResourceLocation> ids = Set.of(tabId);
         relayoutComposites(ids, params);
         rebuildTabs(ids, params);
+        lastReconciledTab = null;
         BannerRenderer.CURRENT_TAB = null;
         refreshOpenCreativeScreen();
-        CondensedCreativeSupport.requestResync();
+        GridInvariants.check("refreshTabRows");
     }
 
+    // Open creative screen refresh
     private static void refreshOpenCreativeScreen() {
         if (!(Minecraft.getInstance().screen instanceof CreativeModeInventoryScreen screen)) {
             return;
@@ -893,17 +1084,28 @@ public class ReTabbed {
         if (selected == null || selected.getDisplayItems() == null) {
             return;
         }
+        lastReconciledTab = null;
         ((CreativeModeInventoryScreenAccessor) screen)
                 .invokeRefreshCurrentTabContents(selected.getDisplayItems());
     }
 
+    // Relayout of composite tabs
     private static void relayoutComposites(Collection<ResourceLocation> ids,
             CreativeModeTab.ItemDisplayParameters params) {
+        Map<ResourceLocation, List<Section<?>>> imported = importedHostSections();
+        settleHostSections(imported);
+
+        // Find tabs that need a relayout
         List<ResourceLocation> composites = new ArrayList<>();
         for (ResourceLocation id : ids) {
+            if (MANAGED_PARENTS.contains(id) && NativeRegistry.host(id) != null) {
+                relayoutHost(id, imported);
+                continue;
+            }
             TabLayout layout = TabLayoutStore.byId(id);
             if (layout != null && !layout.isCustom() && layout.sectionCount() > 0
-                    && !SimulatedSupport.isMainTab(id)) {
+                    && NativeRegistry.host(id) == null && !NativeRegistry.captureFailed(id)
+                    && !ForeignSections.hasSnapshot(id)) {
                 composites.add(id);
             }
         }
@@ -911,6 +1113,7 @@ public class ReTabbed {
             return;
         }
 
+        // Rebuild the composite tabs
         LIVE_SECTIONS.clear();
         LIVE_RELAYOUT.addAll(composites);
         Map<ResourceLocation, List<Section<?>>> previous = new LinkedHashMap<>();
@@ -927,12 +1130,13 @@ public class ReTabbed {
             LIVE_RELAYOUT.clear();
         }
 
+        // Re-add the derived sections
         for (ResourceLocation parent : composites) {
             List<Section<?>> sections = LIVE_SECTIONS.get(parent);
             if (sections == null || sections.isEmpty()) {
                 List<Section<?>> restore = previous.get(parent);
                 if (restore != null) {
-                    LOGGER.warn("[CAO] could not re-derive sections for {}; keeping the previous ones", parent);
+                    LOGGER.warn("[CRT] could not re-derive sections for {}; keeping the previous ones", parent);
                     for (Section<?> section : restore) {
                         addSection(parent, section);
                     }
@@ -944,7 +1148,8 @@ public class ReTabbed {
                 addSection(parent, section);
                 covered.add(section.id());
             }
-            for (Section<?> addon : orderedById(PENDING.getOrDefault(parent, List.of()))) {
+            for (Section<?> addon : orderedById(withImported(PENDING.getOrDefault(parent, List.of()),
+                    imported.get(parent)))) {
                 if (!covered.contains(addon.id())) {
                     addSection(parent, addon);
                 }
@@ -953,40 +1158,332 @@ public class ReTabbed {
         LIVE_SECTIONS.clear();
     }
 
-    public static void dropParentSections(ResourceLocation parent) {
-        FancyTabSections.REGISTERED_TABS.remove(parent);
+    // Native host relayout
+    private static void relayoutHost(ResourceLocation parent, Map<ResourceLocation, List<Section<?>>> imported) {
+        NativeRegistry.NativeHost host = NativeRegistry.host(parent);
+        if (host == null) {
+            return;
+        }
+        List<Section<?>> live = FancyTabSections.REGISTERED_TABS.get(parent);
+        if (live != null && host.kind() == NativeRegistry.HostKind.FOREIGN) {
+            ForeignSections.remember(parent, live, true);
+        }
+        List<Section<?>> source = live != null ? new ArrayList<>(live) : PENDING.getOrDefault(parent, List.of());
+        List<Section<?>> incoming = new ArrayList<>();
+        for (Section<?> section : source) {
+            ResourceLocation id = section.id();
+            if (!(section instanceof CrtSection) || id == null || id.equals(parent)
+                    || NativeRegistry.isNativeSection(id) || TabLayout.ownerOfSectionId(id) != null) {
+                continue;
+            }
+            incoming.add(section);
+        }
+        dropParentSections(parent);
+        addNativeHost(parent, host, withImported(incoming, imported.get(parent)));
     }
 
+    // Imported host sections
+    private static List<Section<?>> withImported(List<Section<?>> addons, List<Section<?>> imported) {
+        if (imported == null || imported.isEmpty()) {
+            return addons;
+        }
+        List<Section<?>> out = new ArrayList<>(addons);
+        Set<ResourceLocation> ids = new HashSet<>();
+        for (Section<?> addon : addons) {
+            ids.add(addon.id());
+        }
+        for (Section<?> section : imported) {
+            if (ids.add(section.id())) {
+                out.add(section);
+            }
+        }
+        return out;
+    }
+
+    private static Map<ResourceLocation, List<Section<?>>> importedHostSections() {
+        Map<ResourceLocation, List<Section<?>>> out = new LinkedHashMap<>();
+        for (Map.Entry<ResourceLocation, List<ResourceLocation>> e : importedHostIds().entrySet()) {
+            List<Section<?>> sections = new ArrayList<>();
+            for (ResourceLocation id : e.getValue()) {
+                NativeRegistry.NativeSection section = NativeRegistry.section(id);
+                if (section != null) {
+                    sections.add(hostSection(section));
+                }
+            }
+            out.put(e.getKey(), sections);
+        }
+        return out;
+    }
+
+    private static Map<ResourceLocation, List<ResourceLocation>> importedHostIds() {
+        Map<ResourceLocation, List<ResourceLocation>> byHost = new LinkedHashMap<>();
+        for (NativeRegistry.NativeHost host : NativeRegistry.hosts()) {
+            if (!MANAGED_PARENTS.contains(host.tabId())) {
+                continue;
+            }
+            List<ResourceLocation> ids = new ArrayList<>();
+            for (NativeRegistry.NativeSection section : sortedSections(host)) {
+                ids.add(section.id());
+            }
+            byHost.put(host.tabId(), ids);
+        }
+        return HostAssembly.imports(byHost, ReTabbed::hostRoute, MANAGED_PARENTS::contains,
+                Config::isForceExcluded);
+    }
+
+    // Settling host sections
+    private static void settleHostSections(Map<ResourceLocation, List<Section<?>>> imported) {
+        for (ResourceLocation parent : new ArrayList<>(FancyTabSections.REGISTERED_TABS.keySet())) {
+            if (!MANAGED_PARENTS.contains(parent) || NativeRegistry.host(parent) != null) {
+                continue;
+            }
+            List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(parent);
+            if (sections == null) {
+                continue;
+            }
+            List<Section<?>> kept = new ArrayList<>(sections.size());
+            for (Section<?> section : sections) {
+                if (!hostSectionElsewhere(section.id(), parent)) {
+                    kept.add(section);
+                }
+            }
+            if (kept.isEmpty()) {
+                FancyTabSections.REGISTERED_TABS.remove(parent);
+            } else if (kept.size() != sections.size()) {
+                FancyTabSections.REGISTERED_TABS.put(parent, kept);
+            }
+        }
+        for (Map.Entry<ResourceLocation, List<Section<?>>> e : imported.entrySet()) {
+            ResourceLocation target = e.getKey();
+            if (NativeRegistry.host(target) != null) {
+                continue;
+            }
+            for (Section<?> section : e.getValue()) {
+                if (!target.equals(LiveColors.findParent(section.id()))) {
+                    LiveColors.remove(section.id());
+                    addSection(target, section);
+                }
+            }
+        }
+    }
+
+    // Host section placement
+    private static boolean hostSectionElsewhere(ResourceLocation sectionId, ResourceLocation parent) {
+        if (!NativeRegistry.isNativeSection(sectionId) || BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(sectionId)) {
+            return false;
+        }
+        return !parent.equals(placementOf(sectionId));
+    }
+
+    public static ResourceLocation placementOf(ResourceLocation sectionId) {
+        ResourceLocation host = NativeRegistry.hostOf(sectionId);
+        if (host == null || !MANAGED_PARENTS.contains(host)) {
+            return null;
+        }
+        return HostAssembly.placementOf(sectionId, host, ReTabbed::hostRoute, MANAGED_PARENTS::contains,
+                Config::isForceExcluded);
+    }
+
+    private static ResourceLocation hostRoute(ResourceLocation sectionId) {
+        if (sectionId == null || BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(sectionId)) {
+            return null;
+        }
+        return HubHosts.resolve(Config.explicitRouteFor(sectionId));
+    }
+
+    // Host tab queries
+    public static ResourceLocation hostTabOf(ResourceLocation sectionId) {
+        if (sectionId == null) {
+            return null;
+        }
+        ResourceLocation host = NativeRegistry.hostOf(sectionId);
+        return host != null ? host : ForeignSections.ownerOf(sectionId);
+    }
+
+    public static boolean isHostSection(ResourceLocation sectionId) {
+        return sectionId != null && !BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(sectionId)
+                && hostTabOf(sectionId) != null;
+    }
+
+    // Routing sections
+    public static void routeSection(ResourceLocation sectionId, ResourceLocation hub) {
+        if (sectionId == null || hub == null) {
+            return;
+        }
+        ResourceLocation host = isHostSection(sectionId) ? hostTabOf(sectionId) : null;
+        if (host == null) {
+            Config.routeTo(sectionId, hub);
+        } else if (hub.equals(host)) {
+            Config.clearRoute(sectionId);
+        } else {
+            Config.setRoute(sectionId, hub);
+        }
+    }
+
+    // Adopting foreign tabs
+    public static boolean adoptForeignTab(ResourceLocation tabId) {
+        if (!ForeignSections.hasSnapshot(tabId)) {
+            return false;
+        }
+        if (MANAGED_PARENTS.contains(tabId) && NativeRegistry.host(tabId) != null) {
+            return true;
+        }
+        NativeRegistry.NativeHost host = NativeRegistry.adoptForeign(tabId);
+        if (host == null) {
+            return false;
+        }
+        MANAGED_PARENTS.add(tabId);
+        ForeignSections.invalidate();
+        List<Section<?>> live = FancyTabSections.REGISTERED_TABS.get(tabId);
+        List<Section<?>> incoming = new ArrayList<>();
+        if (live != null) {
+            for (Section<?> section : live) {
+                if (section instanceof CrtSection && !NativeRegistry.isNativeSection(section.id())) {
+                    incoming.add(section);
+                }
+            }
+        }
+        dropParentSections(tabId);
+        addNativeHost(tabId, host, withImported(incoming, importedHostSections().get(tabId)));
+        LOGGER.debug("[CRT] {} lays out its own sections with Fancy Tab Sections; CRT now manages it from the "
+                + "sections it had before CRT touched it", tabId);
+        return true;
+    }
+
+    public static void adoptForeignHostOf(ResourceLocation sectionId) {
+        ResourceLocation owner = ForeignSections.ownerOf(sectionId);
+        if (owner != null && !MANAGED_PARENTS.contains(owner) && adoptForeignTab(owner)) {
+            rebuildTab(ClientRegistries.displayParams(), owner);
+        }
+    }
+
+    // Releasing and syncing foreign tabs
+    private static void releaseForeignTab(ResourceLocation tabId) {
+        MANAGED_PARENTS.remove(tabId);
+        NativeRegistry.dropForeign(tabId);
+        restoreForeign(tabId);
+        ForeignSections.invalidate();
+    }
+
+    private static void syncForeignTabs(CreativeModeTab.ItemDisplayParameters params) {
+        Set<ResourceLocation> snapshots = ForeignSections.snapshotTabs();
+        if (snapshots.isEmpty()) {
+            return;
+        }
+        Set<ResourceLocation> wanted = wantedParents(true);
+        List<ResourceLocation> changed = new ArrayList<>();
+        for (ResourceLocation tabId : snapshots) {
+            boolean managed = MANAGED_PARENTS.contains(tabId);
+            boolean hosted = NativeRegistry.host(tabId) != null;
+            if (wanted.contains(tabId) || (managed && !hosted)) {
+                if (!(managed && hosted) && adoptForeignTab(tabId)) {
+                    changed.add(tabId);
+                }
+            } else if (managed || hosted) {
+                releaseForeignTab(tabId);
+                changed.add(tabId);
+            }
+        }
+        if (!changed.isEmpty() && params != null) {
+            rebuildTabs(changed, params);
+        }
+    }
+
+    // Restoring foreign sections
+    public static void restoreForeign(ResourceLocation tabId) {
+        restoreForeign(tabId, id -> true, section -> true);
+    }
+
+    private static void restoreForeign(ResourceLocation tabId, Predicate<ResourceLocation> stays,
+            Predicate<Section<?>> hasItems) {
+        List<Section<?>> snapshot = ForeignSections.snapshot(tabId);
+        if (snapshot == null) {
+            return;
+        }
+        List<Section<?>> restored = HostAssembly.restorable(snapshot, section -> section.id(), stays, hasItems,
+                Config::applyOrderStable);
+        if (restored.isEmpty()) {
+            FancyTabSections.REGISTERED_TABS.remove(tabId);
+        } else {
+            FancyTabSections.REGISTERED_TABS.put(tabId, new ArrayList<>(restored));
+        }
+        ForeignSections.invalidate();
+    }
+
+    private static void restoreStayingForeign(ResourceLocation tabId) {
+        restoreForeign(tabId, sectionId -> staysWithHost(sectionId, tabId),
+                section -> !ForeignSections.stacksOf(section).isEmpty());
+    }
+
+    public static Set<ResourceLocation> restoreUnmanagedForeign() {
+        Set<ResourceLocation> restored = new LinkedHashSet<>();
+        for (ResourceLocation tabId : ForeignSections.snapshotTabs()) {
+            if (!MANAGED_PARENTS.contains(tabId)) {
+                restoreForeign(tabId);
+                restored.add(tabId);
+            }
+        }
+        return restored;
+    }
+
+    // Section conversion
+    public static Section<?> toCrtSection(Section<?> section) {
+        if (section == null || section instanceof CrtSection) {
+            return section;
+        }
+        List<ItemStack> stacks = NativeRegistry.itemsOf(section.id());
+        if (stacks.isEmpty()) {
+            stacks = ForeignSections.stacksOf(section);
+        }
+        return sectionFromItems(section.id(), stacks, CrtSection.titleOf(section));
+    }
+
+    // Dropping sections
+    public static void dropParentSections(ResourceLocation parent) {
+        if (FancyTabSections.REGISTERED_TABS.remove(parent) != null) {
+            ForeignSections.invalidate();
+        }
+    }
+
+    // Re-applying absorption
     public static void reapplyAbsorption(CreativeModeTab.ItemDisplayParameters params) {
-        Set<ResourceLocation> stillWanted = new HashSet<>();
-        if (createPresent()) {
-            stillWanted.add(CREATE_BASE);
+        if (HubHosts.settle() && params != null && organize(params)) {
+            return;
         }
-        stillWanted.addAll(Config.allRouteTargets());
-        stillWanted.addAll(Config.extraMainSections());
-        stillWanted.addAll(AddonGroups.hubs());
-        stillWanted.addAll(AutoCombines.wantedHubs());
-        if (SimulatedSupport.isLoaded()) {
-            stillWanted.add(SimulatedSupport.MAIN_TAB);
+        if (AutoCombines.refresh(params)) {
+            return;
         }
-        stillWanted.removeIf(Config::isForceExcluded);
+
+        Set<ResourceLocation> stillWanted = wantedParents(true);
 
         Set<ResourceLocation> dropped = new HashSet<>();
         for (ResourceLocation parent : new ArrayList<>(MANAGED_PARENTS)) {
             if (!stillWanted.contains(parent)) {
                 MANAGED_PARENTS.remove(parent);
                 dropped.add(parent);
-                if (SimulatedSupport.isMainTab(parent)) {
-                    SimulatedHub.releaseAll();
+                if (ForeignSections.hasSnapshot(parent)) {
+                    releaseForeignTab(parent);
+                } else if (FOREIGN_FTS_TABS.contains(parent)) {
+                    dropOurSections(parent);
                 } else {
                     dropParentSections(parent);
                 }
             }
         }
         rebuildTabs(dropped, params);
+
+        // Set up the parents still wanted
         MANAGED_PARENTS.addAll(stillWanted);
+        ForeignSections.invalidate();
+        Map<ResourceLocation, List<Section<?>>> imported = importedHostSections();
         for (ResourceLocation parent : stillWanted) {
-            if (SimulatedSupport.isMainTab(parent)) {
+            if (ForeignSections.hasSnapshot(parent) && NativeRegistry.host(parent) == null) {
+                adoptForeignTab(parent);
+                continue;
+            }
+            NativeRegistry.NativeHost host = NativeRegistry.host(parent);
+            if (host != null) {
+                relayoutHost(parent, imported);
                 continue;
             }
             if (!FancyTabSections.REGISTERED_TABS.containsKey(parent)) {
@@ -996,13 +1493,22 @@ public class ReTabbed {
                 }
             }
         }
+        settleHostSections(imported);
 
+        // Re-place absorbed tabs
         for (CreativeModeTab tab : CreativeModeTabs.allTabs()) {
             if (tab.getType() != CreativeModeTab.Type.CATEGORY) {
                 continue;
             }
             ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
             if (id == null || MANAGED_PARENTS.contains(id)) {
+                continue;
+            }
+            if (FOREIGN_FTS_TABS.contains(id) && !Config.isAskedForByName(id)) {
+                continue;
+            }
+            if (NativeRegistry.captureFailed(id)
+                    || (NativeRegistry.isNativeSection(id) && NativeRegistry.host(id) == null)) {
                 continue;
             }
             ResourceLocation currentParent = LiveColors.findParent(id);
@@ -1015,15 +1521,9 @@ public class ReTabbed {
             }
             ResourceLocation desiredParent = Config.parentFor(id);
             if (currentParent == null) {
-                if (SimulatedSupport.isMainTab(desiredParent)) {
-                    CreativeModeTab liveTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
-                    SimulatedHub.inject(id, liveTab.getDisplayName());
-                    SimulatedHub.foldItems(id, liveTab.getDisplayItems());
-                } else {
-                    Section<?> section = sectionFromLiveTab(id);
-                    if (section != null) {
-                        addSection(desiredParent, section);
-                    }
+                Section<?> section = sectionFromLiveTab(id);
+                if (section != null) {
+                    addSection(desiredParent, section);
                 }
             } else if (!currentParent.equals(desiredParent)) {
                 LiveColors.moveToParent(id, desiredParent);
@@ -1031,11 +1531,160 @@ public class ReTabbed {
             AbsorbedTabs.IDS.add(id);
         }
 
+        // Rebuild and refresh
         Set<ResourceLocation> toRebuild = new HashSet<>(stillWanted);
         toRebuild.addAll(dropped);
         rebuildTabs(toRebuild, params);
         reconcileAgainstLiveTab(params);
         resetCreativeScrollIfOpen();
+        fixSelectedTab();
+        EmiPlusPlusCompat.refreshTabs();
+    }
+
+    // Native host sections
+    private static List<NativeRegistry.NativeSection> sortedSections(NativeRegistry.NativeHost host) {
+        List<NativeRegistry.NativeSection> natives = new ArrayList<>(host.sections());
+        natives.sort(java.util.Comparator.comparingInt(NativeRegistry.NativeSection::priority)
+                .thenComparing(section -> section.id().toString()));
+        return natives;
+    }
+
+    private static boolean staysWithHost(ResourceLocation sectionId, ResourceLocation host) {
+        return HostAssembly.staysWithHost(sectionId, host, ReTabbed::hostRoute, MANAGED_PARENTS::contains,
+                Config::isForceExcluded);
+    }
+
+    private static Section<?> hostSection(NativeRegistry.NativeSection section) {
+        DeclaredLook declared = DeclaredLooks.of(section.id());
+        return sectionFromItems(section.id(), section.items(),
+                nativeTitle(section, declared == null ? null : declared.title()));
+    }
+
+    // Adding native host sections
+    private static void addNativeHost(ResourceLocation parent, NativeRegistry.NativeHost host,
+            List<Section<?>> addons) {
+        boolean foreign = host.kind() == NativeRegistry.HostKind.FOREIGN;
+        if (foreign) {
+            dropParentSections(parent);
+        }
+        TabLayout layout = TabLayoutStore.byId(parent);
+        if (layout != null && !layout.isCustom() && layout.sectionCount() > 0) {
+            addHostLayout(parent, host, layout, addons);
+        } else {
+            addHostSections(parent, host, addons);
+        }
+        if (foreign && !FancyTabSections.REGISTERED_TABS.containsKey(parent)) {
+            restoreStayingForeign(parent);
+        }
+    }
+
+    private static void addHostSections(ResourceLocation parent, NativeRegistry.NativeHost host,
+            List<Section<?>> addons) {
+        Map<ResourceLocation, Section<?>> byId = new LinkedHashMap<>();
+        for (NativeRegistry.NativeSection section : sortedSections(host)) {
+            if (!staysWithHost(section.id(), parent)) {
+                continue;
+            }
+            byId.putIfAbsent(section.id(), hostSection(section));
+        }
+        for (Section<?> addon : orderedById(addons)) {
+            if (byId.putIfAbsent(addon.id(), addon) != null && !NativeRegistry.isNativeSection(addon.id())) {
+                AbsorbedTabs.IDS.remove(addon.id());
+                GuardLog.report("native-collision|" + addon.id(), addon.id() + " shares its id with a section "
+                        + parent + " draws itself, so it keeps its own tab instead of folding in there");
+            }
+        }
+        for (ResourceLocation id : Config.applyOrderStable(new ArrayList<>(byId.keySet()))) {
+            addSection(parent, byId.get(id));
+        }
+    }
+
+    private static void addHostLayout(ResourceLocation parent, NativeRegistry.NativeHost host, TabLayout layout,
+            List<Section<?>> addons) {
+        // Read the saved layout
+        Set<ResourceLocation> layoutIds = new HashSet<>();
+        Set<String> listed = new HashSet<>(layout.removedSet());
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            if (entry.isSection()) {
+                layoutIds.add(layout.sectionIdFor(entry));
+            } else if (entry.isItem()) {
+                listed.add(entry.item());
+            }
+        }
+
+        // Split native items into real and lookup-only
+        List<NativeRegistry.NativeSection> natives = sortedSections(host);
+        List<ItemStack> real = new ArrayList<>();
+        List<ItemStack> lookup = new ArrayList<>();
+        for (NativeRegistry.NativeSection section : natives) {
+            boolean stays = staysWithHost(section.id(), parent);
+            if (stays && layoutIds.contains(section.id())) {
+                real.addAll(section.items());
+            } else {
+                lookup.addAll(section.items());
+            }
+        }
+        for (Section<?> addon : addons) {
+            lookup.addAll(addon.items().getStacks());
+        }
+        CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(parent);
+        String ownTitle = layout.nameOverride() != null ? layout.nameOverride()
+                : tab != null ? SectionCatalog.labelFor(parent, null).getString() : parent.toString();
+
+        // Build groups from the layout
+        Set<ResourceLocation> covered = new HashSet<>();
+        for (TabLayout.Group group : LayoutApplier.groupsOf(layout, real, ownTitle, lookup)) {
+            ResourceLocation sectionId = layout.idForGroup(group);
+            if (hostSectionElsewhere(sectionId, parent) || !covered.add(sectionId)) {
+                continue;
+            }
+            Section<?> section = sectionFromItems(sectionId, group.items(), Component.literal(group.title()), true);
+            addSection(parent, section);
+        }
+
+        // Add host sections the layout leaves out
+        List<ResourceLocation> hostIds = new ArrayList<>();
+        Map<ResourceLocation, NativeRegistry.NativeSection> byId = new HashMap<>();
+        for (NativeRegistry.NativeSection section : natives) {
+            hostIds.add(section.id());
+            byId.putIfAbsent(section.id(), section);
+        }
+        for (ResourceLocation id : HostAssembly.uncovered(hostIds, covered, sectionId -> staysWithHost(sectionId,
+                parent))) {
+            NativeRegistry.NativeSection section = byId.get(id);
+            List<ItemStack> unlisted = new ArrayList<>();
+            for (ItemStack stack : section.items()) {
+                ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                if (key == null || !listed.contains(key.toString())) {
+                    unlisted.add(stack);
+                }
+            }
+            DeclaredLook declared = DeclaredLooks.of(id);
+            if (addSection(parent, sectionFromItems(id, unlisted,
+                    nativeTitle(section, declared == null ? null : declared.title())))) {
+                covered.add(id);
+            }
+        }
+
+        // Add the remaining addon sections
+        for (Section<?> addon : orderedById(addons)) {
+            if (covered.add(addon.id())) {
+                addSection(parent, addon);
+            }
+        }
+    }
+
+    // Titles and ordering
+    private static Component nativeTitle(NativeRegistry.NativeSection section, Component declared) {
+        if (declared != null && !declared.getString().isBlank()) {
+            return declared;
+        }
+        if (BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(section.id()) || section.items().isEmpty()) {
+            return SectionCatalog.labelFor(section.id(), declared);
+        }
+        Component owner = SectionCatalog.labelFor(section.id(), null);
+        return Component.translatable("creativeretabbed.section.untitledNative", owner,
+                section.items().get(0).getHoverName());
     }
 
     private static List<Section<?>> orderedById(List<Section<?>> addons) {
@@ -1055,21 +1704,198 @@ public class ReTabbed {
         return out;
     }
 
+    // Building sections
     private static Section<?> sectionOf(BuildCreativeModeTabContentsEvent event, ResourceLocation id) {
-        return sectionFromItems(id, event.getParentEntries(), event.getTab().getDisplayName());
+        return sectionFromItems(id, event.getParentEntries(), baseTitle(event.getTab(), id));
+    }
+
+    // Automatic tab names
+    private static boolean namingTab;
+
+    public static Component autoTabName(ResourceLocation id) {
+        if (namingTab || id == null || !MANAGED_PARENTS.contains(id) || TabLayout.slotOf(id) >= 0) {
+            return null;
+        }
+        List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(id);
+        if (sections == null || sections.isEmpty()) {
+            return null;
+        }
+        namingTab = true;
+        try {
+            Component title = CrtSection.titleOf(sections.get(0));
+            return title == null || title.getString().isBlank() ? null : title;
+        } finally {
+            namingTab = false;
+        }
+    }
+
+    public static Component unrenamedTabName(ResourceLocation id) {
+        Component auto = autoTabName(id);
+        return auto != null ? auto : SectionCatalog.labelFor(id, null);
+    }
+
+    // Reading sections from live tabs
+    public static Component baseTitle(CreativeModeTab tab, ResourceLocation id) {
+        return MANAGED_PARENTS.contains(id) ? SectionCatalog.labelFor(id, null) : tab.getDisplayName();
     }
 
     public static Section<?> sectionFromLiveTab(ResourceLocation id) {
         CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
         if (tab == null) {
-            LOGGER.warn("[CAO] config references unknown creative tab {}; skipping its section", id);
+            if (UNKNOWN_TABS_REPORTED.add(id)) {
+                LOGGER.warn("[CRT] config references unknown creative tab {}; skipping its section", id);
+            }
             return null;
         }
-        return sectionFromItems(id, tab.getDisplayItems(), tab.getDisplayName());
+        List<Section<?>> foreign = ForeignSections.snapshot(id);
+        if (foreign == null && FOREIGN_FTS_TABS.contains(id)) {
+            foreign = FancyTabSections.REGISTERED_TABS.get(id);
+        }
+        if (foreign != null && !foreign.isEmpty()) {
+            List<List<ItemStack>> parts = new ArrayList<>(foreign.size());
+            for (Section<?> section : foreign) {
+                if (!(section instanceof CrtSection)) {
+                    parts.add(ForeignSections.stacksOf(section));
+                }
+            }
+            return sectionFromItems(id, SectionItems.flatten(parts, ItemStack::isEmpty), baseTitle(tab, id));
+        }
+        return sectionFromItems(id, tab.getDisplayItems(), baseTitle(tab, id));
     }
 
+    // Foreign Fancy Tab Sections tabs
+    private static final Set<ResourceLocation> FOREIGN_FTS_TABS = ConcurrentHashMap.newKeySet();
+
+    public static boolean isForeignFtsTab(ResourceLocation id) {
+        if (id == null) {
+            return false;
+        }
+        if (FOREIGN_FTS_TABS.contains(id)) {
+            return true;
+        }
+        List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(id);
+        if (sections != null) {
+            for (Section<?> section : sections) {
+                if (!(section instanceof CrtSection)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void noteForeignFtsTabs(Set<ResourceLocation> previouslyManaged) {
+        for (Map.Entry<ResourceLocation, List<Section<?>>> entry : FancyTabSections.REGISTERED_TABS.entrySet()) {
+            ResourceLocation tabId = entry.getKey();
+            for (Section<?> section : entry.getValue()) {
+                if (!(section instanceof CrtSection)) {
+                    if (FOREIGN_FTS_TABS.add(tabId)) {
+                        LOGGER.debug("[CRT] {} lays out its own sections with Fancy Tab Sections; CRT keeps a copy "
+                                + "of them and only takes the tab over when it is edited, made a hub or routed into",
+                                tabId);
+                    }
+                    ForeignSections.remember(tabId, entry.getValue(), previouslyManaged.contains(tabId));
+                    break;
+                }
+            }
+        }
+    }
+
+    private static void dropOurSections(ResourceLocation parent) {
+        List<Section<?>> sections = FancyTabSections.REGISTERED_TABS.get(parent);
+        if (sections != null) {
+            sections.removeIf(section -> section instanceof CrtSection);
+            if (sections.isEmpty()) {
+                FancyTabSections.REGISTERED_TABS.remove(parent);
+            }
+        }
+    }
+
+    // Releasing tabs
+    public static void releaseTab(ResourceLocation tabId) {
+        if (ForeignSections.hasSnapshot(tabId)) {
+            restoreForeign(tabId);
+        } else if (isForeignFtsTab(tabId)) {
+            dropOurSections(tabId);
+        } else {
+            dropParentSections(tabId);
+        }
+    }
+
+    // Wanted parent tabs
+    private static Set<ResourceLocation> wantedParents(boolean includeSelfBuiltAndLayouts) {
+        Set<ResourceLocation> wanted = legacyWantedParents(includeSelfBuiltAndLayouts);
+        for (ResourceLocation raw : AutoCombines.wantedHubs()) {
+            ResourceLocation hub = HubHosts.resolve(raw);
+            if (!NativeRegistry.captureFailed(hub) && !Config.isForceExcluded(hub)) {
+                wanted.add(hub);
+            }
+        }
+        return wanted;
+    }
+
+    private static boolean keepsWhenEmpty(ResourceLocation parent) {
+        Set<ResourceLocation> extraMain = Config.extraMainSections();
+        for (ResourceLocation id : HubHosts.hubIdsOf(parent)) {
+            if (CREATE_BASE.equals(id) || extraMain.contains(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<ResourceLocation> legacyWantedParents(boolean includeSelfBuiltAndLayouts) {
+        // Fixed and configured hubs
+        Set<ResourceLocation> wanted = new HashSet<>();
+        if (createPresent() && (HubHosts.isMovedKey(CREATE_BASE) || !AddonDetection.foldsOnRequest(CREATE_BASE))) {
+            wanted.add(CREATE_BASE);
+        }
+        wanted.addAll(Config.allRouteTargets());
+        wanted.addAll(Config.extraMainSections());
+        wanted.addAll(AddonGroups.hubs());
+
+        // Self-built and layout hubs
+        if (includeSelfBuiltAndLayouts) {
+            for (ResourceLocation selfBuilt : SELF_BUILT_HUBS) {
+                if (BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(selfBuilt)) {
+                    wanted.add(selfBuilt);
+                }
+            }
+            for (TabLayout layout : TabLayoutStore.all()) {
+                if (layout.sectionCount() > 0) {
+                    wanted.add(layout.id());
+                }
+            }
+        }
+
+        // Simulated and foreign hubs
+        ResourceLocation simulatedHub = NativeRegistry.simulatedHubId();
+        if (simulatedHub != null && !AddonDetection.foldsOnRequest(simulatedHub)) {
+            wanted.add(simulatedHub);
+        }
+        for (ResourceLocation foreign : ForeignSections.snapshotTabs()) {
+            List<ResourceLocation> ids = new ArrayList<>();
+            for (Section<?> section : ForeignSections.snapshot(foreign)) {
+                ids.add(section.id());
+            }
+            if (HostAssembly.wantsManaging(ids, ReTabbed::hostRoute, Config::isForceExcluded)) {
+                wanted.add(foreign);
+            }
+        }
+
+        // Resolve moved hosts
+        Set<ResourceLocation> resolved = new HashSet<>();
+        for (ResourceLocation id : wanted) {
+            resolved.add(HubHosts.resolve(id));
+        }
+        resolved.removeIf(Config::isForceExcluded);
+        resolved.removeIf(NativeRegistry::captureFailed);
+        return resolved;
+    }
+
+    // Layout-driven sections
     private static List<Section<?>> layoutSectionsOf(TabLayout tab, BuildCreativeModeTabContentsEvent event) {
-        return layoutSectionsOf(tab, event.getParentEntries(), event.getTab().getDisplayName());
+        return layoutSectionsOf(tab, event.getParentEntries(), SectionCatalog.labelFor(tab.id(), null));
     }
 
     private static List<Section<?>> layoutSectionsOf(TabLayout tab, Collection<ItemStack> parentEntries,
@@ -1081,21 +1907,33 @@ public class ReTabbed {
         List<Section<?>> pending = PENDING.get(tab.id());
         if (pending != null) {
             for (Section<?> section : pending) {
-                if (section instanceof CrtSection cao) {
-                    List<ItemStack> stacks = cao.items().getStacks();
+                if (section instanceof CrtSection crt) {
+                    List<ItemStack> stacks = crt.items().getStacks();
                     if (stacks != null) {
                         borrowed.addAll(stacks);
                     }
                 }
             }
         }
+        for (ResourceLocation imported : importedHostIds().getOrDefault(tab.id(), List.of())) {
+            borrowed.addAll(NativeRegistry.itemsOf(imported));
+        }
         List<Section<?>> out = new ArrayList<>();
         for (TabLayout.Group group : LayoutApplier.groupsOf(tab, parentEntries, ownTitle, borrowed)) {
             ResourceLocation sectionId = tab.idForGroup(group);
+            if (hostSectionElsewhere(sectionId, tab.id())) {
+                continue;
+            }
             out.add(sectionFromItems(sectionId, group.items(), Component.literal(group.title())));
-            ItemGroupRuntime.register(sectionId, group.safeFolds());
         }
         return out;
+    }
+
+    // Recovered sections
+    private static List<Section<?>> recoveredOwnSections(ResourceLocation parent) {
+        List<Section<?>> recovered = new ArrayList<>(recoveredSectionsFor(parent));
+        recovered.removeIf(ReTabbed::isEmptySection);
+        return recovered;
     }
 
     private static List<Section<?>> recoveredSectionsFor(ResourceLocation parent) {
@@ -1106,13 +1944,18 @@ public class ReTabbed {
         List<ItemStack> items = LayoutApplier.stacksOf(nativeItemsOf(parent));
         TabLayout layout = TabLayoutStore.byId(parent);
         if (layout != null && layout.sectionCount() > 0) {
-            return layoutSectionsOf(layout, items, tab.getDisplayName());
+            return layoutSectionsOf(layout, items, SectionCatalog.labelFor(parent, null));
         }
-        return List.of(sectionFromItems(parent, items, tab.getDisplayName()));
+        return List.of(sectionFromItems(parent, items, baseTitle(tab, parent)));
     }
 
+    // Building sections from items
     private static Section<?> sectionFromItems(ResourceLocation id, Collection<ItemStack> items, Component tabDisplayName) {
-        ItemGroupRuntime.clear(id);
+        return sectionFromItems(id, items, tabDisplayName, false);
+    }
+
+    private static Section<?> sectionFromItems(ResourceLocation id, Collection<ItemStack> items,
+            Component tabDisplayName, boolean givenTitleWins) {
         ConglomerateOfItems conglomerate = ConglomerateOfItems.create();
         for (ItemStack stack : items) {
             if (stack.isEmpty()) {
@@ -1122,10 +1965,11 @@ public class ReTabbed {
         }
         conglomerate.resolveStacks(ClientRegistries.access());
         String nameOverride = Config.sectionNameOverride(id);
-        Component title = nameOverride != null ? Component.literal(nameOverride) : tabDisplayName;
-        ShippedBanners.seedFor(id);
-        String bannerRef = Config.bannerRefFor(id);
-        ResourceLocation texture = bannerRef == null ? null : BannerTextures.resolve(bannerRef);
+        boolean given = givenTitleWins && tabDisplayName != null && !tabDisplayName.getString().isBlank();
+        DeclaredLook declared = nameOverride == null && !given ? DeclaredLooks.of(id) : null;
+        Component title = nameOverride != null ? Component.literal(nameOverride)
+                : declared != null && declared.title() != null ? declared.title() : tabDisplayName;
+        ResourceLocation texture = SectionArt.textureFor(id);
         CrtSection section = new CrtSection(id, title, Config.bannerColorFor(id), texture,
                 Config.textColorFor(id), conglomerate);
         if (Config.showCollapseToggle() && Config.isSectionCollapsed(id)) {
@@ -1134,19 +1978,296 @@ public class ReTabbed {
         return section;
     }
 
-    private static ResourceLocation lastReconciledTab = null;
+    // Snapshot for rolling back a failed pass
+    private static final class PassSnapshot {
+        private final Set<ResourceLocation> managed = new HashSet<>(MANAGED_PARENTS);
+        private final Set<ResourceLocation> absorbed = new HashSet<>(AbsorbedTabs.IDS);
+        private final Map<ResourceLocation, List<Section<?>>> registered = new LinkedHashMap<>();
+        private final Map<ResourceLocation, List<Section<?>>> pending = new LinkedHashMap<>();
+        private final Map<ResourceLocation, Section<?>> own = new LinkedHashMap<>(OWN_SECTIONS);
+        private final Map<ResourceLocation, List<Section<?>>> custom = new LinkedHashMap<>();
+        private final Set<ResourceLocation> empty = new LinkedHashSet<>(EMPTY_SECTIONS);
+        private final Set<ResourceLocation> selfBuilt = new HashSet<>(SELF_BUILT_HUBS);
 
-    public static boolean reconcileOnTabView(ResourceLocation selectedTabId) {
-        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab) || !MANAGED_PARENTS.contains(selectedTabId)) {
+        PassSnapshot() {
+            for (Map.Entry<ResourceLocation, List<Section<?>>> e : FancyTabSections.REGISTERED_TABS.entrySet()) {
+                registered.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
+            for (Map.Entry<ResourceLocation, List<Section<?>>> e : PENDING.entrySet()) {
+                pending.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
+            for (Map.Entry<ResourceLocation, List<Section<?>>> e : CUSTOM_SECTIONS.entrySet()) {
+                custom.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
+        }
+
+        // Restoring the snapshot
+        void restore(CreativeModeTab.ItemDisplayParameters params) {
+            Set<ResourceLocation> touched = new HashSet<>(MANAGED_PARENTS);
+            touched.addAll(managed);
+            MANAGED_PARENTS.clear();
+            MANAGED_PARENTS.addAll(managed);
+            AbsorbedTabs.IDS.clear();
+            AbsorbedTabs.IDS.addAll(absorbed);
+            FancyTabSections.REGISTERED_TABS.clear();
+            FancyTabSections.REGISTERED_TABS.putAll(registered);
+            PENDING.clear();
+            PENDING.putAll(pending);
+            OWN_SECTIONS.clear();
+            OWN_SECTIONS.putAll(own);
+            CUSTOM_SECTIONS.clear();
+            CUSTOM_SECTIONS.putAll(custom);
+            EMPTY_SECTIONS.clear();
+            EMPTY_SECTIONS.addAll(empty);
+            SELF_BUILT_HUBS.clear();
+            SELF_BUILT_HUBS.addAll(selfBuilt);
+            ForeignSections.invalidate();
+            try {
+                if (params != null) {
+                    rebuildTabs(touched, params);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                GuardLog.report("could not rebuild the tabs after an unfinished organize pass", e);
+            }
+            BannerRenderer.CURRENT_TAB = null;
+        }
+    }
+
+    // Settling the auto plan
+    private static boolean settleAutoPlan(Map<ResourceLocation, List<Section<?>>> sectionsBeforePass,
+            boolean allowSecond) {
+        AutoPlan plan = AutoCombines.passPlan();
+        if (plan == null || plan.isEmpty()) {
             return false;
         }
-        lastReconciledTab = selectedTabId;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) {
+        try {
+            // Find hubs that came up empty
+            Set<String> unavailable = new LinkedHashSet<>();
+            Set<String> demoted = new LinkedHashSet<>();
+            boolean again = false;
+            if (plan.withLevel()) {
+                Set<ResourceLocation> legacy = legacyWantedParents(true);
+                for (AutoPlan.Hub hub : plan.hubs()) {
+                    ResourceLocation hubId = HubHosts.resolve(ResourceLocation.tryParse(hub.tabId()));
+                    if (hub.state() != AutoPlan.HubState.ACTIVE || hubId == null
+                            || !MANAGED_PARENTS.contains(hubId) || legacy.contains(hubId)) {
+                        continue;
+                    }
+                    boolean healthy = hubHealthy(hubId, sectionsBeforePass);
+                    boolean survivor = false;
+                    for (String member : plan.foldMembers(hub.tabId())) {
+                        ResourceLocation memberId = ResourceLocation.tryParse(member);
+                        if (memberId == null || Config.isForceExcluded(memberId)) {
+                            continue;
+                        }
+                        if (!REPORTED_THIS_PASS.contains(memberId) || !holdsSection(hubId, memberId)) {
+                            unavailable.add(member);
+                        } else {
+                            survivor = true;
+                        }
+                    }
+                    if (healthy && survivor) {
+                        continue;
+                    }
+                    demoted.add(hub.tabId());
+                    if (!healthy && allowSecond && canRepick(hub)) {
+                        AutoCombines.markDead(hub.tabId());
+                        again = true;
+                    }
+                }
+            }
+
+            // Apply the settled plan
+            AutoPlan settled = plan.settled(unavailable, demoted);
+            AutoCombines.replacePass(settled);
+
+            // Drop demoted hubs
+            for (String hubTab : demoted) {
+                ResourceLocation hubId = HubHosts.resolve(ResourceLocation.parse(hubTab));
+                MANAGED_PARENTS.remove(hubId);
+                OWN_SECTIONS.remove(hubId);
+                CUSTOM_SECTIONS.remove(hubId);
+                List<Section<?>> orphans = PENDING.remove(hubId);
+                if (orphans != null) {
+                    for (Section<?> orphan : orphans) {
+                        AbsorbedTabs.IDS.remove(orphan.id());
+                    }
+                }
+            }
+
+            // Remove sections the plan no longer folds
+            for (Map.Entry<ResourceLocation, List<Section<?>>> e : PENDING.entrySet()) {
+                ResourceLocation parent = e.getKey();
+                e.getValue().removeIf(section -> {
+                    ResourceLocation id = section.id();
+                    AutoPlan.Verdict verdict = id == null ? null : settled.verdict(id.toString());
+                    if (verdict == null || Config.isAskedForByName(id) || LegacyLane.owns(id)) {
+                        return false;
+                    }
+                    if (verdict.isFold() && parent.equals(HubHosts.resolve(ResourceLocation.tryParse(verdict.hub())))) {
+                        return false;
+                    }
+                    AbsorbedTabs.IDS.remove(id);
+                    return true;
+                });
+            }
+
+            // Log demoted hubs
+            if (!demoted.isEmpty()) {
+                LOGGER.info("[CRT] auto-combines left {} hub(s) alone this time because they had nothing to show{}: {}",
+                        demoted.size(), again ? "; trying the next main tab" : "", demoted);
+            }
+            return again;
+        } catch (RuntimeException | LinkageError e) {
+            GuardLog.report("auto-combines could not check its hubs this time; keeping the plan as built", e);
             return false;
         }
-        reconcileAgainstLiveTab(ClientRegistries.displayParams(), selectedTabId);
-        return true;
+    }
+
+    // Hub health checks
+    private static boolean hubHealthy(ResourceLocation hubId,
+            Map<ResourceLocation, List<Section<?>>> sectionsBeforePass) {
+        Section<?> own = OWN_SECTIONS.get(hubId);
+        if (own != null && !isEmptySection(own)) {
+            return true;
+        }
+        List<Section<?>> custom = CUSTOM_SECTIONS.get(hubId);
+        if (custom != null) {
+            for (Section<?> section : custom) {
+                if (!isEmptySection(section)) {
+                    return true;
+                }
+            }
+        }
+        if (own != null || custom != null) {
+            return false;
+        }
+        if (!recoveredOwnSections(hubId).isEmpty()) {
+            return true;
+        }
+        List<Section<?>> before = sectionsBeforePass.get(hubId);
+        return before != null && !before.isEmpty();
+    }
+
+    private static boolean holdsSection(ResourceLocation hubId, ResourceLocation memberId) {
+        for (Section<?> section : PENDING.getOrDefault(hubId, List.of())) {
+            if (memberId.equals(section.id())) {
+                return !isEmptySection(section);
+            }
+        }
+        return false;
+    }
+
+    private static boolean canRepick(AutoPlan.Hub hub) {
+        if (hub.kind() == AutoPlan.HubKind.DISCOVERED) {
+            return false;
+        }
+        if (hub.kind() == AutoPlan.HubKind.CURATED) {
+            ProfileSet.Profile profile = FamilyProfiles.get().profile(hub.modId());
+            if (profile != null && hub.tabId().equals(profile.hub())) {
+                return false;
+            }
+        }
+        for (String candidate : hub.pickCandidates()) {
+            if (!candidate.equals(hub.tabId()) && !AutoCombines.deadHubs().contains(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Final auto-combine check
+    private static void finalAutoCheck(CreativeModeTab.ItemDisplayParameters params) {
+        AutoPlan plan = AutoCombines.passPlan();
+        if (plan == null || plan.isEmpty() || !plan.withLevel()) {
+            return;
+        }
+        try {
+            // Find hubs with nothing left to show
+            Set<String> unavailable = new LinkedHashSet<>();
+            Set<String> demoted = new LinkedHashSet<>();
+            Set<ResourceLocation> legacy = legacyWantedParents(true);
+            for (AutoPlan.Hub hub : plan.hubs()) {
+                ResourceLocation hubId = HubHosts.resolve(ResourceLocation.tryParse(hub.tabId()));
+                if (hub.state() != AutoPlan.HubState.ACTIVE || hubId == null || !MANAGED_PARENTS.contains(hubId)) {
+                    continue;
+                }
+                for (String member : plan.foldMembers(hub.tabId())) {
+                    ResourceLocation memberId = ResourceLocation.tryParse(member);
+                    if (memberId != null && EMPTY_SECTIONS.contains(memberId)) {
+                        unavailable.add(member);
+                        AbsorbedTabs.IDS.remove(memberId);
+                    }
+                }
+                List<Section<?>> shown = FancyTabSections.REGISTERED_TABS.get(hubId);
+                if (!legacy.contains(hubId) && (shown == null || shown.isEmpty())) {
+                    demoted.add(hub.tabId());
+                    MANAGED_PARENTS.remove(hubId);
+                    for (String member : plan.foldMembers(hub.tabId())) {
+                        ResourceLocation memberId = ResourceLocation.tryParse(member);
+                        if (memberId != null) {
+                            AbsorbedTabs.IDS.remove(memberId);
+                        }
+                    }
+                }
+            }
+
+            // Apply the final plan
+            if (unavailable.isEmpty() && demoted.isEmpty()) {
+                return;
+            }
+            AutoCombines.replacePass(plan.settled(unavailable, demoted));
+            if (!demoted.isEmpty()) {
+                LOGGER.info("[CRT] auto-combines left {} hub(s) alone because every section ended up empty: {}",
+                        demoted.size(), demoted);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            GuardLog.report("auto-combines could not run its last check; keeping the plan as built", e);
+        }
+    }
+
+    // Fixing the selected tab
+    public static void fixSelectedTab() {
+        CreativeModeTab selected = CreativeModeInventoryScreenAccessor.getSelectedTab();
+        if (selected == null) {
+            return;
+        }
+        List<CreativeModeTab> visible = CreativeModeTabs.tabs();
+        if (visible.isEmpty() || visible.contains(selected)) {
+            return;
+        }
+
+        // Pick a visible replacement tab
+        ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selected);
+        CreativeModeTab target = null;
+        AutoPlan.Verdict verdict = id == null ? null : AutoCombines.current().verdict(id.toString());
+        ResourceLocation parent = verdict != null && verdict.isFold()
+                ? HubHosts.resolve(ResourceLocation.tryParse(verdict.hub()))
+                : id == null ? null : LiveColors.findParent(id);
+        if (parent != null) {
+            CreativeModeTab hub = BuiltInRegistries.CREATIVE_MODE_TAB.get(parent);
+            if (hub != null && visible.contains(hub)) {
+                target = hub;
+            }
+        }
+        if (target == null) {
+            for (CreativeModeTab tab : visible) {
+                if (tab.getType() == CreativeModeTab.Type.CATEGORY) {
+                    target = tab;
+                    break;
+                }
+            }
+        }
+        if (target == null) {
+            target = visible.get(0);
+        }
+
+        // Select the replacement tab
+        if (Minecraft.getInstance().screen instanceof CreativeModeInventoryScreen screen) {
+            ((CreativeModeInventoryScreenAccessor) screen).invokeSelectTab(target);
+            resetCreativeScrollIfOpen();
+        } else {
+            CreativeModeInventoryScreenAccessor.setSelectedTab(target);
+        }
     }
 }
-

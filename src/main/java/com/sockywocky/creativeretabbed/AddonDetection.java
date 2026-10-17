@@ -1,11 +1,8 @@
 package com.sockywocky.creativeretabbed;
 
-import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
-
 import java.util.Locale;
 import java.util.Set;
 
-import net.mcexpanded.fancytabsections.FancyTabSections;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -16,11 +13,13 @@ import net.neoforged.neoforgespi.language.IModInfo;
 import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
 
 public final class AddonDetection {
+    // Constants
     static final String CREATE = "create";
     private static final String MINECRAFT = "minecraft";
 
     private AddonDetection() {}
 
+    // Absorb and offer checks
     public static boolean isAbsorbTarget(ResourceLocation tabId) {
         return skipReason(tabId) == null;
     }
@@ -29,61 +28,29 @@ public final class AddonDetection {
         return isAbsorbTarget(tabId) || KubeJsSupport.isPackTab(tabId);
     }
 
-    public static String skipReason(ResourceLocation tabId) {
-        String ns = tabId.getNamespace();
-        if (CREATE.equals(ns)) {
-            return "Create-owned tab";
+    public static boolean foldsOnRequest(ResourceLocation tabId) {
+        if (!Config.userAskedFor(tabId)) {
+            return false;
         }
-        if (SimulatedSupport.isLoaded() && SimulatedSupport.isMainTab(tabId)) {
-            return "Simulated's own main tab, never an absorb target";
+        ResourceLocation parent = Config.parentFor(tabId);
+        if (parent == null || parent.equals(tabId)) {
+            return false;
         }
-        if (TabLayout.slotOf(tabId) >= 0 && !Config.isForceIncluded(tabId)) {
-            return "custom tab; only folded when you ask for it";
-        }
-        if (Config.isForceExcluded(tabId)) {
-            return PackDefaults.excludes(tabId) ? "left alone by this pack's script" : "force-excluded in config";
-        }
-        if (Config.parentFor(tabId) == null) {
-            return "target hub is excluded";
-        }
-        if (Config.isAskedForByName(tabId)) {
-            return null;
-        }
-        if (ReTabbed.buildsItsOwnContents(tabId)) {
-            return "builds its own tab contents, so it keeps its own tab";
-        }
-        if (FancyTabSections.REGISTERED_TABS.containsKey(tabId)) {
-            return "already organized with Fancy Tab Sections";
-        }
-        if (KubeJsSupport.isPackTab(tabId)) {
-            return "KubeJS pack tab -- fold it from this screen, or with CreateAddonOrganizer.fold('"
-                    + tabId + "', 'create:base') in a startup script";
-        }
-        AutoPlan.Verdict verdict = AutoCombines.verdict(tabId);
-        if (verdict != null) {
-            return verdict.isFold() ? null : AutoCombines.describe(verdict);
-        }
-        ModContainer container = ModList.get().getModContainerById(ns).orElse(null);
-        if (container == null) {
-            return "no loaded mod owns namespace '" + ns + "'";
-        }
-        IModInfo.DependencyType onCreate = dependencyType(container, CREATE);
-        IModInfo.DependencyType onSimulated = SimulatedSupport.isLoaded()
-                ? dependencyType(container, SimulatedSupport.MOD_ID) : null;
-        if (onCreate == null && onSimulated == null) {
-            return "mod '" + ns + "' declares no Create or Simulated dependency";
-        }
-        if (onCreate != IModInfo.DependencyType.REQUIRED && onSimulated != IModInfo.DependencyType.REQUIRED
-                && !looksLikeAddon(container, ns)) {
-            String linkedTo = onCreate != null ? CREATE : SimulatedSupport.MOD_ID;
-            return "mod '" + ns + "' lists " + linkedTo + " only as an optional dependency and nothing else marks "
-                    + "it as an addon, so it is left alone as a standalone mod with " + linkedTo
-                    + " compatibility -- force-include its tab if you want it folded in anyway";
-        }
-        return null;
+        return !tabId.equals(Config.explicitRouteFor(parent));
     }
 
-    private static boolean looksLikeAddon(ModContainer container, String namespace) {
+    // Skip rules
+    public static SkipRule skipRule(ResourceLocation tabId) {
+        return SkipRule.firstBlocking(tabId);
+    }
+
+    public static String skipReason(ResourceLocation tabId) {
+        SkipRule rule = SkipRule.firstBlocking(tabId);
+        return rule == null ? null : rule.message(tabId);
+    }
+
+    // Addon and dependency detection
+    static boolean looksLikeAddon(ModContainer container, String namespace) {
         if (KnownAddonCatalog.lists(namespace)) {
             return true;
         }
@@ -104,6 +71,7 @@ public final class AddonDetection {
         return container != null && dependsOn(container, modId);
     }
 
+    // Sub-section and hub candidates
     public static boolean isSubSectionCandidate(ResourceLocation id) {
         return isSubSectionCandidate(id, SectionCatalog.knownHubs());
     }
@@ -111,12 +79,14 @@ public final class AddonDetection {
     public static boolean isSubSectionCandidate(ResourceLocation id, Set<ResourceLocation> knownHubs) {
         CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
         return tab != null && tab.getType() == CreativeModeTab.Type.CATEGORY
-                && !CREATE.equals(id.getNamespace())
                 && !MINECRAFT.equals(id.getNamespace())
-                && !knownHubs.contains(id)
+                && (!knownHubs.contains(id) || offerableHub(id))
                 && !Config.isBuiltinExcluded(id)
-                && !isUnusedCustomSlot(id)
-                && !SimulatedSupport.isMainTab(id);
+                && !isUnusedCustomSlot(id);
+    }
+
+    private static boolean offerableHub(ResourceLocation id) {
+        return Config.isBuiltinHub(id) && !id.equals(ReTabbed.defaultHub());
     }
 
     public static boolean isUnusedCustomSlot(ResourceLocation id) {
@@ -137,15 +107,17 @@ public final class AddonDetection {
                 && !isUnusedCustomSlot(id);
     }
 
+    // Placement checks
     public static boolean isPlaced(ResourceLocation id) {
         return AbsorbedTabs.IDS.contains(id) || isAbsorbTarget(id);
     }
 
+    // Mod dependency lookup
     private static boolean dependsOn(ModContainer container, String modId) {
         return dependencyType(container, modId) != null;
     }
 
-    private static IModInfo.DependencyType dependencyType(ModContainer container, String modId) {
+    static IModInfo.DependencyType dependencyType(ModContainer container, String modId) {
         IModInfo.DependencyType best = null;
         for (IModInfo.ModVersion dependency : container.getModInfo().getDependencies()) {
             if (!modId.equals(dependency.getModId())) {

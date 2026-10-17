@@ -1,36 +1,43 @@
 package com.sockywocky.creativeretabbed;
 
-import com.sockywocky.creativeretabbed.client.SectionIndexPanel;
-import com.sockywocky.creativeretabbed.client.WhiteTooltip;
-import com.sockywocky.creativeretabbed.client.CreativeTabTools;
+import com.sockywocky.creativeretabbed.client.TourMirror;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
-import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
+import com.sockywocky.creativeretabbed.client.CreativeTabTools;
+import com.sockywocky.creativeretabbed.client.SectionIndexPanel;
+import com.sockywocky.creativeretabbed.client.ScreenNav;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
-import com.sockywocky.creativeretabbed.client.RemoteShoutouts;
-import com.sockywocky.creativeretabbed.client.BannerStudioTiles;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.sockywocky.creativeretabbed.client.ClearCacheCooldown;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
+import com.sockywocky.creativeretabbed.client.ColorEditorScreen;
 import com.sockywocky.creativeretabbed.client.DevMode;
-import com.sockywocky.creativeretabbed.client.FpsMonitor;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
+import com.sockywocky.creativeretabbed.client.LegacyKeybinds;
 import com.sockywocky.creativeretabbed.client.LoadingSpinner;
 import com.sockywocky.creativeretabbed.client.MenuPixels;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.client.MenuSkin;
+import com.sockywocky.creativeretabbed.client.MusicNotificationSupport;
 import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
 import com.sockywocky.creativeretabbed.client.TextEditScreen;
 import com.sockywocky.creativeretabbed.client.TextEditorOverlay;
+import com.sockywocky.creativeretabbed.client.BannerStudioTiles;
 import com.sockywocky.creativeretabbed.client.ModBannerCatalog;
 import com.sockywocky.creativeretabbed.client.Notice;
 import com.sockywocky.creativeretabbed.client.RemoteBannerPools;
 import com.sockywocky.creativeretabbed.client.RemoteBanners;
 import com.sockywocky.creativeretabbed.client.RemoteBoxTextures;
 import com.sockywocky.creativeretabbed.client.RemoteCache;
+import com.sockywocky.creativeretabbed.client.RemoteShoutouts;
 import com.sockywocky.creativeretabbed.client.SectionColorsScreen;
+import com.sockywocky.creativeretabbed.client.ShippedBanners;
 import com.sockywocky.creativeretabbed.client.TabEditorScreen;
+import com.sockywocky.creativeretabbed.client.TitleThemes;
 import com.sockywocky.creativeretabbed.client.UpdateCheck;
+import com.sockywocky.creativeretabbed.client.WhiteTooltip;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeInventoryScreenAccessor;
+
+import java.util.List;
 
 import org.lwjgl.glfw.GLFW;
 
@@ -56,7 +63,6 @@ import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
@@ -65,6 +71,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = ReTabbed.MODID, dist = Dist.CLIENT)
 public class ReTabbedClient {
 
+    // Constants
     private static final int REQUIRED_STABLE_TICKS = 5;
 
     private static final int ARROW_W = 16;
@@ -76,10 +83,8 @@ public class ReTabbedClient {
 
     private static final int MAX_ORGANIZE_ATTEMPTS = 10;
 
+    // Key mappings
     private static final KeyMapping OPEN_CONFIG_KEY = new KeyMapping("key.creativeretabbed.openConfig",
-            InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.creativeretabbed");
-
-    private static final KeyMapping EDIT_TAB_KEY = new KeyMapping("key.creativeretabbed.editTab",
             InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.creativeretabbed");
 
     private static final KeyMapping EDIT_TEXT_KEY = new KeyMapping("key.creativeretabbed.editText",
@@ -87,6 +92,21 @@ public class ReTabbedClient {
 
     private static final KeyMapping TEXT_OVERLAY_KEY = new KeyMapping("key.creativeretabbed.textOverlay",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F7, "key.categories.creativeretabbed");
+
+    private static final KeyMapping SCREENSHOT_KEY = new KeyMapping("key.creativeretabbed.screenshot",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8, "key.categories.creativeretabbed");
+
+    private static final KeyMapping SCREENSHOT_TEXT_KEY = new KeyMapping("key.creativeretabbed.screenshotText",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, "key.categories.creativeretabbed");
+
+    private static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_CONFIG_KEY, EDIT_TEXT_KEY,
+            TEXT_OVERLAY_KEY, SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY);
+
+    private static final List<KeyMapping> DEV_KEY_MAPPINGS = List.of(EDIT_TEXT_KEY, TEXT_OVERLAY_KEY,
+            SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY);
+
+    // State
+    private static boolean keybindsChecked = false;
 
     private static Button clearCacheButton;
     private static String clearCacheLabel;
@@ -97,35 +117,42 @@ public class ReTabbedClient {
     private static int stableTicks = 0;
     private static int organizeAttempts = 0;
 
+    // Setup and event registration
     public ReTabbedClient(ModContainer container, IEventBus modEventBus) {
-
+        LegacyRename.run();
+        LegacyKeybinds.capture();
         DeclaredLooks.install(NativeRegistry::lookFor);
         NativeHostHooks.install(NativeRegistry::isConvertedHost, NativeRegistry::isBareForeignHost,
                 NativeRegistry::searchOnly);
 
         container.registerExtensionPoint(IConfigScreenFactory.class,
                 (modContainer, parent) -> {
-                    ScreenSwoosh.reveal(Config.SWOOSH_CONFIG_MENU);
+                    ScreenSwoosh.reveal();
                     return new SectionColorsScreen(parent, modContainer);
                 });
 
         modEventBus.addListener((RegisterKeyMappingsEvent event) -> {
-            event.register(OPEN_CONFIG_KEY);
-            event.register(EDIT_TAB_KEY);
-            event.register(EDIT_TEXT_KEY);
-            event.register(TEXT_OVERLAY_KEY);
+            KEY_MAPPINGS.stream()
+                    .filter(k -> DevMode.ENABLED || !DEV_KEY_MAPPINGS.contains(k))
+                    .forEach(event::register);
         });
         modEventBus.addListener((RegisterClientReloadListenersEvent event) ->
                 event.registerReloadListener((ResourceManagerReloadListener) manager -> {
                     IconAtlas.invalidate();
                     AddonGroups.invalidate();
+                    FamilyProfiles.invalidate();
                     MenuPixels.invalidate();
                     ModBannerCatalog.invalidate();
-                    FamilyProfiles.invalidate();
+                    ShippedBanners.invalidate();
+                    BannerStudioTiles.invalidateAll();
+                    NativeRegistry.invalidateLooks();
+                    CreativePageButton.invalidate();
+                    CreativeTabTools.invalidate();
+                    SectionIndexPanel.invalidate();
                 }));
 
-        NeoForge.EVENT_BUS.addListener(ReTabbedClient::onFrameStart);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onClientTick);
+        NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Pre event) -> IconAtlas.uploadPending(event.getGuiGraphics()));
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onHudRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenInit);
@@ -135,14 +162,16 @@ public class ReTabbedClient {
                 CreativeTabTools.onMenuClosed();
             }
         });
-        WhiteTooltip.register();
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenKeyPressed);
-        NeoForge.EVENT_BUS.addListener((ScreenEvent.MouseScrolled.Pre event) ->
-                MenuSkin.bumpCog(event.getScrollDeltaY()));
+        WhiteTooltip.register();
     }
 
+    // Screen setup
     private static void onScreenInit(ScreenEvent.Init.Post event) {
         Screen screen = event.getScreen();
+        if (TourMirror.active()) {
+            return;
+        }
         if (screen instanceof CreativeModeInventoryScreen creative) {
             CreativePageButton.install(event, creative);
             CreativeTabTools.install(event, creative);
@@ -170,27 +199,16 @@ public class ReTabbedClient {
                 .build());
     }
 
+    // Key input
     private static void onScreenKeyPressed(ScreenEvent.KeyPressed.Pre event) {
         if (handleTextEditorKey(event.getScreen(), event.getKeyCode(), event.getScanCode())) {
             event.setCanceled(true);
             return;
         }
-        if (!(event.getScreen() instanceof CreativeModeInventoryScreen screen)) {
+        if (handleScreenshotKey(event.getScreen(), event.getKeyCode(), event.getScanCode())) {
+            event.setCanceled(true);
             return;
         }
-        if (screen.getFocused() instanceof EditBox box && box.canConsumeInput()) {
-            return;
-        }
-        if (!EDIT_TAB_KEY.isActiveAndMatches(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
-            return;
-        }
-        CreativeModeTab tab = CreativeModeInventoryScreenAccessor.getSelectedTab();
-        ResourceLocation tabId = tab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
-        if (tabId == null) {
-            return;
-        }
-        Minecraft.getInstance().setScreen(new TabEditorScreen(screen, tabId));
-        event.setCanceled(true);
     }
 
     private static boolean handleTextEditorKey(Screen screen, int keyCode, int scanCode) {
@@ -209,6 +227,28 @@ public class ReTabbedClient {
         return false;
     }
 
+    private static boolean handleScreenshotKey(Screen screen, int keyCode, int scanCode) {
+        if (!DevMode.isUnlocked()) {
+            return false;
+        }
+        InputConstants.Key key = InputConstants.getKey(keyCode, scanCode);
+        boolean full = SCREENSHOT_KEY.isActiveAndMatches(key);
+        boolean text = !full && SCREENSHOT_TEXT_KEY.isActiveAndMatches(key);
+        if (!full && !text) {
+            return false;
+        }
+        if (screen instanceof SectionColorsScreen colors) {
+            colors.quickScreenshot(text);
+            return true;
+        }
+        if (screen instanceof ColorEditorScreen picker) {
+            picker.quickScreenshot(text);
+            return true;
+        }
+        return false;
+    }
+
+    // Clear cache button
     private static void refreshClearCacheButton() {
         if (clearCacheButton == null) {
             return;
@@ -226,36 +266,43 @@ public class ReTabbedClient {
                         ClearCacheCooldown.remainingLabel())));
     }
 
-    private static void onFrameStart(RenderFrameEvent.Pre event) {
-    }
-
+    // Rendering
     private static void onScreenRender(ScreenEvent.Render.Post event) {
         Minecraft mc = Minecraft.getInstance();
         refreshClearCacheButton();
         LoadingSpinner.renderPreview(event.getGuiGraphics(), mc);
         Notice.render(event.getGuiGraphics(), mc);
-        FpsMonitor.render(event.getGuiGraphics(), mc);
         TextEditorOverlay.render(event.getGuiGraphics(), mc);
     }
 
     private static void onHudRender(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen == null) {
-            FpsMonitor.render(event.getGuiGraphics(), mc);
             TextEditorOverlay.render(event.getGuiGraphics(), mc);
         }
     }
 
+    // Client tick
     private static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+
+        if (!keybindsChecked && mc.getOverlay() == null) {
+            keybindsChecked = true;
+            LegacyKeybinds.migrate(mc, KEY_MAPPINGS);
+        }
+
+        // Open settings key
         while (OPEN_CONFIG_KEY.consumeClick()) {
             ModList.get().getModContainerById(ReTabbed.MODID)
                     .ifPresent(modContainer -> {
-                        ScreenSwoosh.reveal(Config.SWOOSH_CONFIG_MENU);
+                        ScreenSwoosh.reveal();
                         mc.setScreen(new SectionColorsScreen(mc.screen, modContainer));
                     });
         }
+
+        // Per-tick updates
         ScreenSwoosh.update();
+        MusicNotificationSupport.keepAudible();
         DevMode.tick(mc);
         TextEditorOverlay.tick();
         while (EDIT_TEXT_KEY.consumeClick()) {
@@ -265,7 +312,8 @@ public class ReTabbedClient {
             TextEditorOverlay.toggleBoxes();
         }
         LoadingSpinner.tickPreview(mc);
-        MenuSkin.tickCog();
+
+        // Start remote data sync
         if (!remoteSyncStarted) {
             remoteSyncStarted = true;
             ClientRegistries.warmUp();
@@ -277,15 +325,18 @@ public class ReTabbedClient {
             RemoteBoxTextures.syncAsync();
             RemoteShoutouts.loadCacheFromDisk();
             RemoteShoutouts.syncAsync();
+            TitleThemes.loadCacheFromDisk();
+            TitleThemes.syncAsync();
             UpdateCheck.syncAsync();
         }
-        if (done) {
-            AutoCombines.refresh(ClientRegistries.displayParams());
-            return;
-        }
+
+        // Wait for the world to settle
         if (mc.level == null || mc.player == null) {
             lastSeenLevel = null;
             stableTicks = 0;
+            return;
+        }
+        if (done) {
             return;
         }
         if (mc.level == lastSeenLevel) {
@@ -298,8 +349,18 @@ public class ReTabbedClient {
             return;
         }
 
+        // Organize the creative tabs
         organizeAttempts++;
-        boolean succeeded = ReTabbed.organize(ClientRegistries.displayParams());
+        boolean succeeded;
+        try {
+            succeeded = ReTabbed.organize(ClientRegistries.displayParams());
+        } catch (RuntimeException | LinkageError e) {
+            GuardLog.report("organizing the creative tabs failed; trying again shortly", e);
+            succeeded = false;
+        }
+        if (succeeded) {
+            EmiPlusPlusCompat.refreshTabs();
+        }
         if (succeeded || organizeAttempts >= MAX_ORGANIZE_ATTEMPTS) {
             done = true;
         } else {

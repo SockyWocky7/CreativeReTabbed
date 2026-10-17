@@ -2,7 +2,6 @@ package com.sockywocky.creativeretabbed;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,12 +17,14 @@ import net.neoforged.fml.loading.FMLPaths;
 
 public final class NativeItemsStore {
 
+    // Constants
     private static final int VERSION = 1;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed");
     private static final Path FILE = DIR.resolve("native_items.json");
 
+    // File data and state
     private record StoreData(int version, Map<String, List<String>> tabs) {}
 
     private static final Map<ResourceLocation, List<String>> ITEMS = new LinkedHashMap<>();
@@ -33,6 +34,7 @@ public final class NativeItemsStore {
 
     private NativeItemsStore() {}
 
+    // Loading
     private static synchronized void load() {
         if (loaded) {
             return;
@@ -53,11 +55,14 @@ public final class NativeItemsStore {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read native_items.json, starting empty", e);
             ITEMS.clear();
+            Path aside = AtomicFiles.quarantine(FILE);
+            ReTabbed.LOGGER.warn("[CRT] failed to read native_items.json, starting empty{}",
+                    aside == null ? "" : " and keeping the old file as " + aside.getFileName(), e);
         }
     }
 
+    // Item access
     public static synchronized List<String> get(ResourceLocation tabId) {
         load();
         return tabId == null ? List.of() : ITEMS.getOrDefault(tabId, List.of());
@@ -76,6 +81,7 @@ public final class NativeItemsStore {
         dirty = true;
     }
 
+    // Saving
     public static synchronized void flush() {
         if (!dirty) {
             return;
@@ -86,12 +92,9 @@ public final class NativeItemsStore {
             out.put(entry.getKey().toString(), entry.getValue());
         }
         try {
-            Files.createDirectories(DIR);
-            try (Writer writer = Files.newBufferedWriter(FILE, StandardCharsets.UTF_8)) {
-                GSON.toJson(new StoreData(VERSION, out), writer);
-            }
+            AtomicFiles.writeString(FILE, GSON.toJson(new StoreData(VERSION, out)));
         } catch (IOException e) {
-            ReTabbed.LOGGER.error("[CAO] failed to write native_items.json", e);
+            ReTabbed.LOGGER.error("[CRT] failed to write native_items.json", e);
         }
     }
 }

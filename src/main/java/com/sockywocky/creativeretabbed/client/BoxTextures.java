@@ -20,6 +20,7 @@ import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.sockywocky.creativeretabbed.LegacyIds;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.Minecraft;
@@ -31,24 +32,33 @@ import net.minecraft.util.Mth;
 import net.neoforged.fml.loading.FMLPaths;
 
 public final class BoxTextures {
+
+    // Constants
     public static final int HEIGHT = 14;
     public static final int CAP_WIDTH = HEIGHT / 2;
 
-    private static final Path BOX_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/text_banners");
+    // Upload folder
+    static final Path BOX_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/text_banners");
 
+    // State
     private static final Map<String, ResourceLocation> FILE_REGISTERED = new HashMap<>();
     private static final Map<String, ResourceLocation> REMOTE_REGISTERED = new HashMap<>();
+    private static final Set<String> FILE_FAILED = new HashSet<>();
+    private static final Set<String> REMOTE_FAILED = new HashSet<>();
+    private static int seenRemoteContentVersion;
     private static final Map<ResourceLocation, Integer> WIDTH_CACHE = new HashMap<>();
     private static final Set<ResourceLocation> BUNDLED_REGISTERED = new HashSet<>();
 
+    // Construction
     private BoxTextures() {}
 
+    // Reference lookup
     public static ResourceLocation resolve(String ref) {
         if (ref == null) {
             return null;
         }
         if (ref.startsWith("res:")) {
-            ResourceLocation rl = ResourceLocation.tryParse(ref.substring(4));
+            ResourceLocation rl = LegacyIds.tryParse(ref.substring(4));
             if (rl != null) {
                 ensureBundledRegistered(rl);
             }
@@ -57,21 +67,29 @@ public final class BoxTextures {
         if (ref.startsWith("file:")) {
             String fileName = ref.substring(5);
             ResourceLocation cached = FILE_REGISTERED.get(fileName);
-            return cached != null ? cached : loadFileAndCache(BOX_DIR.resolve(fileName), fileName);
+            if (cached != null || FILE_FAILED.contains(fileName)) {
+                return cached;
+            }
+            return loadFileAndCache(BOX_DIR.resolve(fileName), fileName);
         }
         if (ref.startsWith("remote:")) {
+            if (seenRemoteContentVersion != RemoteBoxTextures.contentVersion()) {
+                seenRemoteContentVersion = RemoteBoxTextures.contentVersion();
+                invalidateRemoteCache();
+            }
             String fileName = ref.substring(7);
             ResourceLocation cached = REMOTE_REGISTERED.get(fileName);
-            if (cached != null) {
+            if (cached != null || REMOTE_FAILED.contains(fileName)) {
                 return cached;
             }
             return RemoteBoxTextures.isCachedOnDisk(fileName)
                     ? loadRemoteAndCache(RemoteBoxTextures.fileFor(fileName), fileName)
                     : null;
         }
-        return ResourceLocation.tryParse(ref);
+        return LegacyIds.tryParse(ref);
     }
 
+    // Gallery listing
     public static List<String> gallery() {
         Map<ResourceLocation, Resource> found = Minecraft.getInstance().getResourceManager()
                 .listResources("textures/text_banner", p -> p.getPath().endsWith(".png"));
@@ -89,7 +107,7 @@ public final class BoxTextures {
                 files.filter(p -> p.getFileName().toString().endsWith(".png"))
                         .forEach(p -> uploads.add("file:" + p.getFileName()));
             } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to list uploaded box textures", e);
+                ReTabbed.LOGGER.warn("[CRT] failed to list uploaded box textures", e);
             }
         }
         uploads.sort(String.CASE_INSENSITIVE_ORDER);
@@ -107,6 +125,7 @@ public final class BoxTextures {
         return out;
     }
 
+    // Texture size and reference
     public static String resRef(ResourceLocation texture) {
         return "res:" + texture;
     }
@@ -128,11 +147,12 @@ public final class BoxTextures {
             WIDTH_CACHE.put(texture, width);
             return OptionalInt.of(width);
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to read box texture dimensions for {}", texture, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to read box texture dimensions for {}", texture, e);
             return OptionalInt.empty();
         }
     }
 
+    // File picking
     public static Optional<Path> chooseFile() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             PointerBuffer filters = stack.mallocPointer(1);
@@ -145,34 +165,42 @@ public final class BoxTextures {
                 return Optional.empty();
             }
             return Optional.of(Path.of(result));
-        } catch (Throwable t) {
-            ReTabbed.LOGGER.warn("[CAO] native file dialog unavailable", t);
+        } catch (Throwable e) {
+            ReTabbed.LOGGER.warn("[CRT] native file dialog unavailable", e);
             return Optional.empty();
         }
     }
 
+    // Cache invalidation
     public static void invalidateRemoteCache() {
         for (ResourceLocation rl : REMOTE_REGISTERED.values()) {
             Minecraft.getInstance().getTextureManager().release(rl);
             WIDTH_CACHE.remove(rl);
         }
         REMOTE_REGISTERED.clear();
+        REMOTE_FAILED.clear();
     }
 
+    // Uploads
     public static void deleteFile(String ref) {
         if (ref == null || !ref.startsWith("file:")) {
             return;
         }
         String fileName = ref.substring(5);
+        invalidateUpload(fileName);
+        try {
+            Files.deleteIfExists(BOX_DIR.resolve(fileName));
+        } catch (IOException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to delete box texture image {}", fileName, e);
+        }
+    }
+
+    static void invalidateUpload(String fileName) {
+        FILE_FAILED.remove(fileName);
         ResourceLocation registered = FILE_REGISTERED.remove(fileName);
         if (registered != null) {
             Minecraft.getInstance().getTextureManager().release(registered);
             WIDTH_CACHE.remove(registered);
-        }
-        try {
-            Files.deleteIfExists(BOX_DIR.resolve(fileName));
-        } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to delete box texture image {}", fileName, e);
         }
     }
 
@@ -181,10 +209,12 @@ public final class BoxTextures {
         String fileName = dedupedName(sanitizeStem(source.getFileName().toString()));
         Path dst = BOX_DIR.resolve(fileName);
         Files.copy(source, dst, StandardCopyOption.REPLACE_EXISTING);
+        FILE_FAILED.remove(fileName);
         loadFileAndCache(dst, fileName);
         return "file:" + fileName;
     }
 
+    // Registration and loading
     private static void ensureBundledRegistered(ResourceLocation rl) {
         if (BUNDLED_REGISTERED.contains(rl)) {
             return;
@@ -198,7 +228,7 @@ public final class BoxTextures {
             Minecraft.getInstance().getTextureManager().register(rl, new DynamicTexture(image));
             BUNDLED_REGISTERED.add(rl);
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to register bundled text-banner texture {}", rl, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to register bundled text-banner texture {}", rl, e);
         }
     }
 
@@ -212,7 +242,8 @@ public final class BoxTextures {
             FILE_REGISTERED.put(fileName, rl);
             return rl;
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to load box texture image {}", path, e);
+            FILE_FAILED.add(fileName);
+            ReTabbed.LOGGER.warn("[CRT] failed to load box texture image {}", path, e);
             return null;
         }
     }
@@ -227,11 +258,13 @@ public final class BoxTextures {
             REMOTE_REGISTERED.put(fileName, rl);
             return rl;
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to load remote box texture image {}", path, e);
+            REMOTE_FAILED.add(fileName);
+            ReTabbed.LOGGER.warn("[CRT] failed to load remote box texture image {}", path, e);
             return null;
         }
     }
 
+    // Image helpers
     private static NativeImage resizeForImport(NativeImage src) {
         if (src.getHeight() == HEIGHT) {
             return src;
@@ -247,6 +280,7 @@ public final class BoxTextures {
         return dst;
     }
 
+    // Name helpers
     private static String sanitizeStem(String rawFileName) {
         String stem = rawFileName.replaceFirst("(?i)\\.png$", "");
         return stem.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
@@ -262,6 +296,7 @@ public final class BoxTextures {
         return name;
     }
 
+    // Drawing
     public static void blit3Slice(GuiGraphics g, ResourceLocation tex, int x, int y, int destW, int destH, int texW, int texH) {
         int cap = CAP_WIDTH;
         int middleSrcW = texW - cap * 2;
@@ -278,13 +313,7 @@ public final class BoxTextures {
         while (drawn < middleDestW) {
             int tileW = Math.min(middleSrcW, middleDestW - drawn);
             int dx = x + cap + drawn;
-            if (tileW < middleSrcW) {
-                TwoToneText.beginScissor(g, dx, y, dx + tileW, y + destH);
-                g.blit(tex, dx, y, middleSrcW, destH, (float) cap, 0f, middleSrcW, texH, texW, texH);
-                TwoToneText.endScissor(g);
-            } else {
-                g.blit(tex, dx, y, tileW, destH, (float) cap, 0f, tileW, texH, texW, texH);
-            }
+            g.blit(tex, dx, y, tileW, destH, (float) cap, 0f, tileW, texH, texW, texH);
             drawn += tileW;
         }
     }

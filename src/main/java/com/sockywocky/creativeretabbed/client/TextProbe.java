@@ -21,6 +21,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 public final class TextProbe {
 
+    // Hit record
     public record Hit(String key, String text, int x, int y, int width, int height, boolean tooltip) {
 
         public boolean contains(double mouseX, double mouseY) {
@@ -28,9 +29,11 @@ public final class TextProbe {
         }
     }
 
+    // Constants
     private static final int STACK_LIMIT = 16;
     private static final int FRAME_LIMIT = 4096;
 
+    // State
     private static final Object[] CONTEXT = new Object[STACK_LIMIT];
     private static int contextDepth;
 
@@ -46,8 +49,10 @@ public final class TextProbe {
     private static boolean capturing;
     private static boolean suspended;
 
+    // Construction
     private TextProbe() {}
 
+    // Capture control
     public static void setCapturing(boolean value) {
         if (capturing == value) {
             return;
@@ -72,6 +77,7 @@ public final class TextProbe {
         return lastFrame;
     }
 
+    // Frame lifecycle
     public static void endFrame() {
         if (!capturing) {
             return;
@@ -81,19 +87,28 @@ public final class TextProbe {
         contextDepth = 0;
     }
 
+    // Context stack
     public static void push(Object source) {
-        if (!capturing() || contextDepth >= STACK_LIMIT) {
+        if (!capturing) {
             return;
         }
-        CONTEXT[contextDepth++] = source;
+        if (contextDepth < STACK_LIMIT) {
+            CONTEXT[contextDepth] = suspended ? null : source;
+        }
+        contextDepth++;
     }
 
     public static void pop() {
-        if (contextDepth > 0) {
-            CONTEXT[--contextDepth] = null;
+        if (!capturing || contextDepth == 0) {
+            return;
+        }
+        contextDepth--;
+        if (contextDepth < STACK_LIMIT) {
+            CONTEXT[contextDepth] = null;
         }
     }
 
+    // Recording
     public static void rememberSplit(FormattedText source, List<FormattedCharSequence> lines) {
         if (!capturing() || lines == null || lines.isEmpty() || !(source instanceof Component component)) {
             return;
@@ -123,6 +138,63 @@ public final class TextProbe {
         record(font, text, font.width(text), null, x, y, matrix);
     }
 
+    public static void recordAs(Font font, String key, String text, float x, float y, Matrix4f matrix) {
+        if (!capturing() || key == null || text == null) {
+            return;
+        }
+        record(font, text, font.width(text), key, x, y, matrix);
+    }
+
+    public static void recordAs(Font font, String key, FormattedCharSequence line, float x, float y,
+            Matrix4f matrix) {
+        if (!capturing() || key == null || line == null) {
+            return;
+        }
+        record(font, flatten(line), font.width(line), key, x, y, matrix);
+    }
+
+    // Hit trimming
+    static int mark() {
+        return capturing() ? collecting.size() : -1;
+    }
+
+    static void keepInside(int mark, int x, int y, int width, int height) {
+        if (mark < 0 || !capturing() || mark > collecting.size()) {
+            return;
+        }
+        List<Hit> added = collecting.subList(mark, collecting.size());
+        added.removeIf(hit -> {
+            if (hit.tooltip()) {
+                return false;
+            }
+            float cx = hit.x() + hit.width() / 2f;
+            float cy = hit.y() + hit.height() / 2f;
+            return cx < x || cx >= x + width || cy < y || cy >= y + height;
+        });
+    }
+
+    // Occlusion
+    public static void occlude(int x, int y, int width, int height, Matrix4f matrix) {
+        if (!capturing() || collecting.isEmpty()) {
+            return;
+        }
+        Vector3f min = matrix.transformPosition(new Vector3f(x, y, 0f));
+        Vector3f max = matrix.transformPosition(new Vector3f(x + width, y + height, 0f));
+        float left = Math.min(min.x, max.x);
+        float top = Math.min(min.y, max.y);
+        float right = Math.max(min.x, max.x);
+        float bottom = Math.max(min.y, max.y);
+        collecting.removeIf(hit -> {
+            if (hit.tooltip()) {
+                return false;
+            }
+            float cx = hit.x() + hit.width() / 2f;
+            float cy = hit.y() + hit.height() / 2f;
+            return cx >= left && cx < right && cy >= top && cy < bottom;
+        });
+    }
+
+    // Helpers
     private static void record(Font font, String text, int width, String knownKey, float x, float y,
             Matrix4f matrix) {
         if (text.isBlank() || width <= 0 || collecting.size() >= FRAME_LIMIT) {
@@ -141,6 +213,7 @@ public final class TextProbe {
         collecting.add(new Hit(key, text, left, top, Math.max(1, right - left), Math.max(1, bottom - top), false));
     }
 
+    // Tooltip recording
     public static void recordTooltip(Object source) {
         if (!capturing()) {
             return;
@@ -152,9 +225,10 @@ public final class TextProbe {
         }
     }
 
+    // Attribution
     private static String attribute(String rendered) {
         Set<String> keys = new LinkedHashSet<>();
-        for (int i = contextDepth - 1; i >= 0 && keys.isEmpty(); i--) {
+        for (int i = Math.min(contextDepth, STACK_LIMIT) - 1; i >= 0 && keys.isEmpty(); i--) {
             gather(CONTEXT[i], keys);
         }
         if (keys.isEmpty()) {
@@ -176,6 +250,7 @@ public final class TextProbe {
         return fallback != null ? fallback : keys.iterator().next();
     }
 
+    // Key gathering
     private static void gather(Object source, Set<String> out) {
         if (source instanceof Component component) {
             gather(component, out);
@@ -204,6 +279,7 @@ public final class TextProbe {
         }
     }
 
+    // Reverse index
     private static Map<String, String> reverseIndex() {
         Language language = Language.getInstance();
         if (language == indexedWith) {
@@ -221,6 +297,7 @@ public final class TextProbe {
         return index;
     }
 
+    // Text flattening
     private static String flatten(FormattedCharSequence text) {
         StringBuilder out = new StringBuilder();
         text.accept((index, style, codePoint) -> {

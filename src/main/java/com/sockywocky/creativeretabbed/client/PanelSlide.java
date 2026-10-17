@@ -9,13 +9,16 @@ import net.minecraft.util.Mth;
 
 final class PanelSlide {
 
+    // Constants
     private static final long MS = 210L;
     private static final float TRAVEL = 16f;
 
+    // State
     private long start;
     private int direction;
     private boolean open;
 
+    // Starting
     void play(int fromIndex, int toIndex) {
         play(Integer.compare(toIndex, fromIndex));
     }
@@ -29,6 +32,7 @@ final class PanelSlide {
         start = System.currentTimeMillis();
     }
 
+    // Progress
     boolean running() {
         return start != 0L && System.currentTimeMillis() - start < MS;
     }
@@ -50,6 +54,7 @@ final class PanelSlide {
         return direction * TRAVEL * (1f - progress());
     }
 
+    // Rendering
     void begin(GuiGraphics g) {
         if (!running()) {
             return;
@@ -73,6 +78,7 @@ final class PanelSlide {
         g.pose().popPose();
     }
 
+    // Helpers
     private static float ambient() {
         return ScreenSwoosh.appliesTo(Minecraft.getInstance().screen) ? ScreenSwoosh.opacity() : 1f;
     }

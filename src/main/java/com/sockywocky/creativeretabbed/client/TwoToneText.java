@@ -335,6 +335,10 @@ public final class TwoToneText {
     // Scissor helpers
     public static void beginScissor(GuiGraphics g, int x1, int y1, int x2, int y2) {
         g.flush();
+        if (TourMirror.poseScissor() && targetHeight == null) {
+            g.enableScissor(x1, y1, x2, y2);
+            return;
+        }
         if (poseScissor && targetHeight == null) {
             org.joml.Matrix4f m = g.pose().last().pose();
             org.joml.Vector3f a = m.transformPosition(new org.joml.Vector3f(x1, y1, 0));

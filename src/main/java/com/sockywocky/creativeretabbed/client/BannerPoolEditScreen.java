@@ -9,7 +9,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.Minecraft;
@@ -23,10 +22,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 public class BannerPoolEditScreen extends Screen {
+
+    // Constants
     private static final int PAD = 10;
     private static final float TITLE_SCALE = 1.6f;
 
-    private final Screen parent;
+    // State
     private final ResourceLocation tabId;
     private final Set<String> pool;
     private final Set<String> originalPool;
@@ -46,14 +47,15 @@ public class BannerPoolEditScreen extends Screen {
     private int searchY;
     private int searchW;
 
-    public BannerPoolEditScreen(Screen parent, ResourceLocation tabId, String label) {
+    // Construction
+    public BannerPoolEditScreen(ResourceLocation tabId, String label) {
         super(Component.translatable("creativeretabbed.bannerPool.title", label));
-        this.parent = parent;
         this.tabId = tabId;
         this.pool = new LinkedHashSet<>(BannerPools.poolFor(tabId));
         this.originalPool = Set.copyOf(this.pool);
     }
 
+    // Layout
     @Override
     protected void init() {
         panelW = MenuLayout.panelWidth(this.width);
@@ -99,6 +101,7 @@ public class BannerPoolEditScreen extends Screen {
                 Component.translatable("gui.cancel"), b -> onClose()));
     }
 
+    // Search
     private void onQueryChanged(String value) {
         if (value.equals(query)) {
             return;
@@ -138,6 +141,7 @@ public class BannerPoolEditScreen extends Screen {
         return matches;
     }
 
+    // Upload and save
     private void upload() {
         Optional<Path> chosen = BannerTextures.chooseFile();
         if (chosen.isEmpty()) {
@@ -155,22 +159,23 @@ public class BannerPoolEditScreen extends Screen {
             }
             rebuildWidgets();
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to import banner image", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to import banner image", e);
         }
     }
 
     private void save() {
         try {
             BannerPools.setPool(tabId, List.copyOf(pool));
-            Notice.show(Component.translatable("creativeretabbed.bannerPool.saved"), Notice.GREEN);
+            Feedback.applied(Component.translatable("creativeretabbed.bannerPool.saved"));
             onClose();
         } catch (BannerPools.DevWriteException e) {
-            Notice.show(Component.translatable("creativeretabbed.devmode.writeFailed", e.getMessage()), Notice.RED);
+            Feedback.error(Component.translatable("creativeretabbed.devmode.writeFailed", e.getMessage()));
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to save banner pool for {}", tabId, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to save banner pool for {}", tabId, e);
         }
     }
 
+    // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
@@ -194,7 +199,7 @@ public class BannerPoolEditScreen extends Screen {
         g.drawString(this.font, description, this.width / 2 - this.font.width(description) / 2,
                 MenuLayout.DESC_Y, GlassSkin.bodyTextColor(), GlassSkin.shadow());
 
-        GlassSkin.widgetBox(g, searchX, searchY, searchW, MenuLayout.ROW_H, search.isFocused());
+        GlassSkin.textField(g, searchX, searchY, searchW, MenuLayout.ROW_H, search.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
         g.pose().pushPose();
         g.pose().translate(0f, (MenuLayout.ROW_H - 8) / 2f, 0f);
@@ -212,6 +217,7 @@ public class BannerPoolEditScreen extends Screen {
         }
     }
 
+    // Helpers
     private static String displayFilename(String ref) {
         if (ref.startsWith("file:") || ref.startsWith("remote:")) {
             return ref.substring(ref.indexOf(':') + 1);
@@ -220,18 +226,24 @@ public class BannerPoolEditScreen extends Screen {
         return slash >= 0 ? ref.substring(slash + 1) : ref;
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 
+    // Banner grid list
     private class PoolList extends ContainerObjectSelectionList<PoolList.Row> {
+
+        // State
         private final ListGlide glide = new ListGlide();
 
+        // Construction
         PoolList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
         }
 
+        // Scroll glide
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             glide.beginScroll(this);
@@ -248,12 +260,14 @@ public class BannerPoolEditScreen extends Screen {
             return handled;
         }
 
+        // Rendering
         @Override
         public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             glide.beforeRender(this);
             super.renderWidget(g, mouseX, mouseY, partialTick);
         }
 
+        // Rows
         void setRows(List<String> refs) {
             clearEntries();
             for (List<String> group : BannerGrid.chunk(refs, columns)) {
@@ -275,18 +289,23 @@ public class BannerPoolEditScreen extends Screen {
             return BannerGrid.rowWidth(columns);
         }
 
+        // Scrollbar
         @Override
         protected int getScrollbarPosition() {
             return this.getX() + this.getWidth() - 6;
         }
 
         private class Row extends ContainerObjectSelectionList.Entry<Row> {
+
+            // State
             private final List<String> refs;
 
+            // Construction
             Row(List<String> refs) {
                 this.refs = refs;
             }
 
+            // Focus and narration
             @Override
             public List<? extends GuiEventListener> children() {
                 return RowChildren.none();
@@ -297,6 +316,7 @@ public class BannerPoolEditScreen extends Screen {
                 return RowChildren.none();
             }
 
+            // Toggling a banner in the pool
             @Override
             public boolean mouseClicked(double mx, double my, int button) {
                 if (button != 0) {
@@ -313,6 +333,7 @@ public class BannerPoolEditScreen extends Screen {
                 return true;
             }
 
+            // Drawing banner cells
             @Override
             public void render(GuiGraphics g, int index, int top, int left, int rowWidth, int rowHeight,
                     int mouseX, int mouseY, boolean hovered, float partialTick) {
@@ -338,11 +359,11 @@ public class BannerPoolEditScreen extends Screen {
                         BannerPoolEditScreen.this.hoverBannerTooltip = Component.literal(displayFilename(ref));
                     }
                     if (inPool) {
-                        Component check = Component.literal("✓");
-                        int cx = bx + BannerTextures.WIDTH - font.width(check) - 3;
-                        int cy = by + BannerTextures.HEIGHT - 11;
-                        g.fill(cx - 2, cy - 2, cx + font.width(check) + 2, cy + 10, 0xC0000000);
-                        g.drawString(font, check, cx, cy, accent, false);
+                        ToolGlyph check = ToolGlyph.CHECK;
+                        int cx = bx + BannerTextures.WIDTH - check.width() - 3;
+                        int cy = by + BannerTextures.HEIGHT - 10;
+                        g.fill(cx - 2, cy - 2, cx + check.width() + 2, cy + check.height() + 2, 0xC0000000);
+                        check.draw(g, cx, cy, accent, false);
                     }
                 }
             }

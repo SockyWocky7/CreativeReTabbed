@@ -24,15 +24,7 @@ public record ArrangerSkin(int panel, int panelEdgeLight, int panelEdgeDark, int
             0xFF6F6F6F, 0xFF909090, 0xFF000000, 0xFFC0C0C0);
 
     public static ArrangerSkin current() {
-        ArrangerSkin base = switch (com.sockywocky.creativeretabbed.Config.arrangerStyle()) {
-            case VANILLA -> VANILLA;
-            case DARK -> DARK;
-            default -> OUTLINE;
-        };
-        if (!MenuSkin.active()) {
-            return base;
-        }
-        return lerp(base, MenuSkin.arrangerSkin(), MenuSkin.blend());
+        return OUTLINE;
     }
 
     private static ArrangerSkin lerp(ArrangerSkin from, ArrangerSkin to, float t) {

@@ -35,4 +35,6 @@ public final class TabOrder {
         out.addAll(remaining.values());
         return out;
     }
+
+    public static final int PER_PAGE = 10;
 }

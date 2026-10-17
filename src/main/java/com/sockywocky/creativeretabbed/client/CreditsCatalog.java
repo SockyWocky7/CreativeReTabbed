@@ -17,6 +17,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 
 public final class CreditsCatalog {
+
+    // Constants
     private static final Gson GSON = new Gson();
     private static final ResourceLocation MANIFEST =
             ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "credits/credits.json");
@@ -24,14 +26,17 @@ public final class CreditsCatalog {
             ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "credits/text_banner_credits.json");
     private static final int DEFAULT_NAME_COLOR = 0xFFFFFFFF;
 
+    // Construction
     private CreditsCatalog() {}
 
+    // Records
     public record Contributor(String name, List<String> banners, String color) {}
 
     public record Entry(boolean header, String label, int nameColor, ResourceLocation texture, String filename) {}
 
     private record UnifiedContributor(String name, String color, List<String> files) {}
 
+    // Row building
     public static List<Entry> rows() {
         List<UnifiedContributor> source = RemoteBanners.hasEverCached()
                 ? toUnifiedBanner(RemoteBanners.contributors())
@@ -57,7 +62,7 @@ public final class CreditsCatalog {
                     textures.add(texture);
                     filenames.add(filename);
                 } else {
-                    ReTabbed.LOGGER.warn("[CAO] credits manifest entry for '{}' references unresolvable texture '{}'",
+                    ReTabbed.LOGGER.warn("[CRT] credits manifest entry for '{}' references unresolvable texture '{}'",
                             contributor.name(), filename);
                 }
             }
@@ -73,6 +78,7 @@ public final class CreditsCatalog {
         return out;
     }
 
+    // Source conversion
     private static List<UnifiedContributor> toUnifiedFromJar(List<Contributor> contributors) {
         List<UnifiedContributor> out = new ArrayList<>(contributors.size());
         for (Contributor c : contributors) {
@@ -99,6 +105,7 @@ public final class CreditsCatalog {
         return out;
     }
 
+    // Name color
     private static int nameColor(String color) {
         if (color == null) {
             return DEFAULT_NAME_COLOR;
@@ -107,20 +114,22 @@ public final class CreditsCatalog {
         return parsed != null ? parsed : DEFAULT_NAME_COLOR;
     }
 
+    // Manifest loading
     private static List<Contributor> loadJarContributors(ResourceLocation manifest) {
         try (InputStream in = Minecraft.getInstance().getResourceManager().open(manifest);
                 Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
             Contributor[] parsed = GSON.fromJson(reader, Contributor[].class);
             return parsed != null ? List.of(parsed) : List.of();
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to load credits manifest {}", manifest, e);
+            ReTabbed.LOGGER.warn("[CRT] failed to load credits manifest {}", manifest, e);
             return List.of();
         } catch (RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] malformed credits manifest {}", manifest, e);
+            ReTabbed.LOGGER.warn("[CRT] malformed credits manifest {}", manifest, e);
             return List.of();
         }
     }
 
+    // Texture resolving
     private static ResourceLocation resolveBanner(String filename) {
         ResourceLocation bundled = BannerTextures.resolve("res:" + ReTabbed.MODID + ":textures/banner/" + filename);
         if (bundled != null && bundledResourceExists(bundled)) {
@@ -143,6 +152,7 @@ public final class CreditsCatalog {
         return null;
     }
 
+    // Resource checks
     private static boolean bundledResourceExists(ResourceLocation texture) {
         return Minecraft.getInstance().getResourceManager().getResource(texture).isPresent();
     }

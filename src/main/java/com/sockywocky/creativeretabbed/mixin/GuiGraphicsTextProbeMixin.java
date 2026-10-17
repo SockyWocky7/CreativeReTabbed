@@ -20,6 +20,7 @@ import net.minecraft.world.item.ItemStack;
 @Mixin(GuiGraphics.class)
 public abstract class GuiGraphicsTextProbeMixin {
 
+    // Track text calls that take components
     @Inject(method = "drawString(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)I",
             at = @At("HEAD"))
     private void creativeretabbed$pushComponent(Font font, Component text, int x, int y, int color,
@@ -62,6 +63,7 @@ public abstract class GuiGraphicsTextProbeMixin {
         TextProbe.pop();
     }
 
+    // Record drawn text
     @Inject(method = "drawString(Lnet/minecraft/client/gui/Font;Lnet/minecraft/util/FormattedCharSequence;FFIZ)I",
             at = @At("HEAD"))
     private void creativeretabbed$recordSequence(Font font, FormattedCharSequence text, float x, float y,
@@ -75,6 +77,7 @@ public abstract class GuiGraphicsTextProbeMixin {
         TextProbe.record(font, text, x, y, ((GuiGraphics) (Object) this).pose().last().pose());
     }
 
+    // Record tooltips
     @Inject(method = "renderTooltip(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;II)V",
             at = @At("HEAD"))
     private void creativeretabbed$recordTooltip(Font font, Component text, int mouseX, int mouseY,

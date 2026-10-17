@@ -1,7 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
 
-import com.sockywocky.creativeretabbed.Config;
-
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -9,8 +7,13 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class GlassSkin {
 
-    public static final int DEFAULT_ACCENT = 0xFF8A9AA8;
-    public static final int DEFAULT_ACCENT_LIT = 0xFFB9C2CA;
+    // Colors
+    public static final int DEFAULT_ACCENT = 0xFF899BA8;
+    public static final int DEFAULT_ACCENT_LIT = 0xFFB9C3CA;
+    public static final int DEFAULT_ACCENT_BRIGHT = 0xFFB7CFE0;
+    public static final int DEFAULT_ACCENT_PALE = 0xFFDBF0FF;
+    public static final int DEFAULT_ACCENT_DEEP = 0xFF0B1E2B;
+    public static final int DEFAULT_ACCENT_INK = 0xFF010B12;
     public static final int GLASS_LINE = 0x4DFFFFFF;
     public static final int GLASS_LINE_HOVER = 0x99FFFFFF;
     public static final int DANGER = 0xFFAA2E24;
@@ -20,79 +23,87 @@ public final class GlassSkin {
             ResourceLocation.withDefaultNamespace("widget/button");
     public static final ResourceLocation VANILLA_BUTTON_HOVER =
             ResourceLocation.withDefaultNamespace("widget/button_highlighted");
+    public static final ResourceLocation VANILLA_BUTTON_DISABLED =
+            ResourceLocation.withDefaultNamespace("widget/button_disabled");
+    public static final ResourceLocation VANILLA_FIELD =
+            ResourceLocation.withDefaultNamespace("widget/text_field");
+    public static final ResourceLocation VANILLA_FIELD_FOCUS =
+            ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
 
+    // Construction
     private GlassSkin() {}
 
-    public static boolean vanilla() {
-        return !MenuSkin.active();
-    }
-
-    public static boolean glass() {
-        return Config.menuStyle() == Config.MenuStyle.DEFAULT_MODERN;
-    }
-
+    // Shadow and accent
     public static boolean shadow() {
-        return vanilla();
+        return true;
     }
 
     public static int accent() {
         return MenuSkin.accent(DEFAULT_ACCENT);
     }
 
+    public static int accent(int alpha) {
+        return (alpha << 24) | (accent() & 0x00FFFFFF);
+    }
+
+    public static int accentBright() {
+        return MenuSkin.accent(DEFAULT_ACCENT_BRIGHT);
+    }
+
+    public static int accentBright(int alpha) {
+        return (alpha << 24) | (accentBright() & 0x00FFFFFF);
+    }
+
+    public static int accentPale() {
+        return MenuSkin.accent(DEFAULT_ACCENT_PALE);
+    }
+
+    public static int accentDeep(int alpha) {
+        return (alpha << 24) | (MenuSkin.accent(DEFAULT_ACCENT_DEEP) & 0x00FFFFFF);
+    }
+
+    public static int accentInk() {
+        return MenuSkin.accent(DEFAULT_ACCENT_INK);
+    }
+
+    // Text and panel colors
     public static int titleTextColor() {
-        return MenuSkin.active() ? MenuSkin.palette().textHover() : 0xFFFFFFFF;
+        return 0xFFFFFFFF;
     }
 
     public static int bodyTextColor() {
-        return vanilla() ? 0xFFA0A0A0 : MenuSkin.mutedColor(0xFF9A9A9A);
+        return 0xFFA0A0A0;
     }
 
     public static int headingColor() {
-        return vanilla() ? 0xFFFFFFFF : MenuSkin.bodyColor(0xFFB4B4B4);
+        return 0xFFFFFFFF;
     }
 
     public static int rowTextColor() {
-        return vanilla() ? 0xFFC6C6C6 : MenuSkin.bodyColor(0xFFB0B0B0);
+        return 0xFFC6C6C6;
     }
 
     public static int panelColor() {
-        return MenuSkin.active() ? MenuSkin.tint(MenuSkin.palette().listBackground()) : 0xD0101010;
+        return 0xD0101010;
     }
 
     public static int cardColor(boolean hovered) {
-        if (vanilla()) {
-            return hovered ? 0x70000000 : 0x50000000;
-        }
-        return MenuSkin.tint(hovered ? MenuSkin.palette().boxBackgroundHover() : MenuSkin.palette().boxBackground());
+        return hovered ? 0x70000000 : 0x50000000;
     }
 
     public static int cardBorder(boolean hovered) {
-        if (vanilla()) {
-            return hovered ? 0xFFFFFFFF : 0xFF000000;
-        }
-        if (glass()) {
-            return hovered ? GLASS_LINE_HOVER : GLASS_LINE;
-        }
-        return borderColor();
+        return hovered ? 0xFFFFFFFF : 0xFF000000;
     }
 
     public static int borderColor() {
-        if (vanilla()) {
-            return 0xFF6E6E6E;
-        }
-        if (glass()) {
-            return GLASS_LINE;
-        }
-        return MenuSkin.mixColor(0xFF000000 | (panelColor() & 0x00FFFFFF), 0xFFFFFFFF, 0.14f);
+        return 0xFF6E6E6E;
     }
 
     public static int hoverLine(boolean lit) {
-        if (glass()) {
-            return lit ? GLASS_LINE_HOVER : GLASS_LINE;
-        }
         return lit ? accent() : borderColor();
     }
 
+    // Panels and boxes
     public static void outline(GuiGraphics g, int x, int y, int width, int height, int color) {
         g.fill(x, y, x + width, y + 1, color);
         g.fill(x, y + height - 1, x + width, y + height, color);
@@ -108,26 +119,12 @@ public final class GlassSkin {
         if (alpha <= 0.01f) {
             return;
         }
-        if (vanilla()) {
-            if (alpha >= 0.99f) {
-                MenuSkin.contrastArea(g, x + 1, y + 1, width - 2, height - 2);
-            } else {
-                g.fill(x + 1, y + 1, x + width - 1, y + height - 1, MenuSkin.fade(0xB0000000, alpha));
-            }
-            outline(g, x, y, width, height, MenuSkin.fade(0xFF000000, alpha));
-            return;
+        if (alpha >= 0.99f) {
+            MenuSkin.contrastArea(g, x + 1, y + 1, width - 2, height - 2);
+        } else {
+            g.fill(x + 1, y + 1, x + width - 1, y + height - 1, MenuSkin.fade(0xB0000000, alpha));
         }
-        g.fill(x, y, x + width, y + height, MenuSkin.fade(panelColor(), alpha));
-        outline(g, x, y, width, height, MenuSkin.fade(borderColor(), alpha));
-    }
-
-    public static int opaquePanelColor() {
-        return MenuSkin.active() ? MenuSkin.tint(MenuSkin.palette().opaqueBackground()) : 0xFF101010;
-    }
-
-    public static void popupPanel(GuiGraphics g, int x, int y, int width, int height) {
-        g.fill(x, y, x + width, y + height, opaquePanelColor());
-        panel(g, x, y, width, height);
+        outline(g, x, y, width, height, MenuSkin.fade(0xFF000000, alpha));
     }
 
     public static void widgetBox(GuiGraphics g, int x, int y, int width, int height, boolean hovered) {
@@ -138,52 +135,44 @@ public final class GlassSkin {
         if (alpha <= 0.01f) {
             return;
         }
-        if (vanilla()) {
-            g.setColor(1f, 1f, 1f, alpha);
-            g.blitSprite(hovered ? VANILLA_BUTTON_HOVER : VANILLA_BUTTON, x, y, width, height);
-            g.setColor(1f, 1f, 1f, 1f);
-            return;
-        }
-        g.fill(x, y, x + width, y + height, MenuSkin.fade(cardColor(hovered), alpha));
-        outline(g, x, y, width, height, MenuSkin.fade(hoverLine(hovered), alpha));
+        g.setColor(1f, 1f, 1f, alpha);
+        g.blitSprite(hovered ? VANILLA_BUTTON_HOVER : VANILLA_BUTTON, x, y, width, height);
+        g.setColor(1f, 1f, 1f, 1f);
     }
 
-    public static void accentBox(GuiGraphics g, int x, int y, int width, int height, boolean hovered, float alpha) {
+    public static void disabledBox(GuiGraphics g, int x, int y, int width, int height, float alpha) {
         if (alpha <= 0.01f) {
             return;
         }
-        if (vanilla()) {
-            g.setColor(1f, 1f, 1f, alpha);
-            g.blitSprite(hovered ? VANILLA_BUTTON_HOVER : VANILLA_BUTTON, x, y, width, height);
-            g.setColor(1f, 1f, 1f, 1f);
-            return;
-        }
-        if (glass()) {
-            g.fill(x, y, x + width, y + height, MenuSkin.fade(accent(), (hovered ? 0.55f : 0.3f) * alpha));
-            outline(g, x, y, width, height, MenuSkin.fade(hoverLine(hovered), alpha));
-            return;
-        }
-        int face = hovered ? accent() : MenuSkin.mixColor(accent(), 0xFF000000, 0.28f);
-        g.fill(x, y, x + width, y + height, MenuSkin.fade(face, alpha));
-        outline(g, x, y, width, height, MenuSkin.fade(MenuSkin.mixColor(face, 0xFFFFFFFF, 0.2f), alpha));
+        g.setColor(1f, 1f, 1f, alpha);
+        g.blitSprite(VANILLA_BUTTON_DISABLED, x, y, width, height);
+        g.setColor(1f, 1f, 1f, 1f);
+    }
+
+    public static void textField(GuiGraphics g, int x, int y, int width, int height, boolean focused) {
+        g.blitSprite(focused ? VANILLA_FIELD_FOCUS : VANILLA_FIELD, x, y, width, height);
+    }
+
+    // Disabled text and accent boxes
+    public static int disabledTextColor() {
+        return 0xFFA0A0A0;
+    }
+
+    public static void accentBox(GuiGraphics g, int x, int y, int width, int height, boolean hovered, float alpha) {
+        widgetBox(g, x, y, width, height, hovered, alpha);
     }
 
     public static void changedBar(GuiGraphics g, int x, int y, int height, float alpha) {
         g.fill(x + 1, y + 1, x + 3, y + height - 1, MenuSkin.fade(accent(), 0.65f * alpha));
     }
 
+    // Headers and dividers
     public static int headerHeight() {
         return 14;
     }
 
     public static void header(GuiGraphics g, Font font, Component label, int x, int y, int width, float alpha) {
         if (alpha <= 0.01f) {
-            return;
-        }
-        if (glass()) {
-            g.drawString(font, label, x, y, MenuSkin.fade(accent(), alpha), shadow());
-            int ruleY = y + 10;
-            g.fill(x, ruleY, x + width, ruleY + 1, MenuSkin.fade(accent(), 0.45f * alpha));
             return;
         }
         int textWidth = font.width(label);
@@ -198,52 +187,19 @@ public final class GlassSkin {
     }
 
     public static void divider(GuiGraphics g, int x, int y, int width, float alpha) {
-        g.fill(x, y, x + width, y + 1, MenuSkin.fade(vanilla() ? 0x60FFFFFF : borderColor(), alpha));
+        g.fill(x, y, x + width, y + 1, MenuSkin.fade(0x60FFFFFF, alpha));
     }
 
+    // Muted and danger styles
     public static int mutedTextColor() {
-        return vanilla() ? 0xFF707070 : MenuSkin.mutedColor(0xFF707070);
+        return 0xFF707070;
     }
 
     public static int dangerTextColor(boolean hovered) {
-        return hovered ? DANGER_LIT : rowTextColor();
+        return hovered ? DANGER_LIT : titleTextColor();
     }
 
     public static void dangerBox(GuiGraphics g, int x, int y, int width, int height, boolean hovered, float alpha) {
-        if (alpha <= 0.01f) {
-            return;
-        }
-        if (vanilla()) {
-            widgetBox(g, x, y, width, height, hovered, alpha);
-            return;
-        }
-        g.fill(x, y, x + width, y + height, MenuSkin.fade(DANGER, (hovered ? 0.45f : 0.22f) * alpha));
-        outline(g, x, y, width, height, MenuSkin.fade(hovered ? DANGER_LIT : borderColor(), alpha));
-    }
-
-    public static void disabledBox(GuiGraphics g, int x, int y, int width, int height, float alpha) {
-        if (alpha <= 0.01f) {
-            return;
-        }
-        g.setColor(1f, 1f, 1f, alpha);
-        g.blitSprite(VANILLA_BUTTON_DISABLED, x, y, width, height);
-        g.setColor(1f, 1f, 1f, 1f);
-    }
-
-    public static int disabledTextColor() {
-        return 0xFFA0A0A0;
-    }
-
-    public static final ResourceLocation VANILLA_BUTTON_DISABLED =
-            ResourceLocation.withDefaultNamespace("widget/button_disabled");
-
-    public static final ResourceLocation VANILLA_FIELD =
-            ResourceLocation.withDefaultNamespace("widget/text_field");
-
-    public static final ResourceLocation VANILLA_FIELD_FOCUS =
-            ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
-
-    public static void textField(GuiGraphics g, int x, int y, int width, int height, boolean focused) {
-        g.blitSprite(focused ? VANILLA_FIELD_FOCUS : VANILLA_FIELD, x, y, width, height);
+        widgetBox(g, x, y, width, height, hovered, alpha);
     }
 }

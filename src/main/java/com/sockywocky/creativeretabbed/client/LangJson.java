@@ -7,13 +7,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.sockywocky.creativeretabbed.AtomicFiles;
+
 public final class LangJson {
 
+    // Construction
     private LangJson() {}
 
+    // Writing keys
     public static void put(Path file, String key, String value) throws IOException {
         String raw = Files.readString(file, StandardCharsets.UTF_8);
-        Files.writeString(file, put(raw, key, value), StandardCharsets.UTF_8);
+        AtomicFiles.writeString(file, put(raw, key, value));
     }
 
     public static String put(String raw, String key, String value) throws IOException {
@@ -34,6 +38,7 @@ public final class LangJson {
             return String.join(newline, lines);
         }
 
+        // Append before the closing brace
         int close = -1;
         for (int i = lines.size() - 1; i >= 0; i--) {
             if (lines.get(i).strip().startsWith("}")) {
@@ -63,9 +68,10 @@ public final class LangJson {
         return String.join(newline, lines);
     }
 
+    // Removing keys
     public static void remove(Path file, String key) throws IOException {
         String raw = Files.readString(file, StandardCharsets.UTF_8);
-        Files.writeString(file, remove(raw, key), StandardCharsets.UTF_8);
+        AtomicFiles.writeString(file, remove(raw, key));
     }
 
     public static String remove(String raw, String key) {
@@ -97,6 +103,7 @@ public final class LangJson {
         return raw;
     }
 
+    // Helpers
     private static boolean startsWithKey(String trimmed, String quotedKey) {
         if (!trimmed.startsWith(quotedKey)) {
             return false;

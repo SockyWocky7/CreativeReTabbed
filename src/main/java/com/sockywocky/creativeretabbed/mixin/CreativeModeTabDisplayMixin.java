@@ -12,21 +12,25 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 
 import com.sockywocky.creativeretabbed.TabLayoutStore;
+import com.sockywocky.creativeretabbed.ReTabbed;
 
 @Mixin(CreativeModeTab.class)
 public abstract class CreativeModeTabDisplayMixin {
 
+    // Override the tab name
     @Inject(method = "getDisplayName", at = @At("HEAD"), cancellable = true)
     private void creativeretabbed$nameOverride(CallbackInfoReturnable<Component> cir) {
-        if (!TabLayoutStore.hasOverrides()) {
-            return;
+        ResourceLocation id = creativeretabbed$id();
+        Component override = TabLayoutStore.hasOverrides() ? TabLayoutStore.nameOverride(id) : null;
+        if (override == null) {
+            override = ReTabbed.autoTabName(id);
         }
-        Component override = TabLayoutStore.nameOverride(creativeretabbed$id());
         if (override != null) {
             cir.setReturnValue(override);
         }
     }
 
+    // Override the tab icon
     @Inject(method = "getIconItem", at = @At("HEAD"), cancellable = true)
     private void creativeretabbed$iconOverride(CallbackInfoReturnable<ItemStack> cir) {
         if (!TabLayoutStore.hasOverrides()) {
@@ -38,6 +42,7 @@ public abstract class CreativeModeTabDisplayMixin {
         }
     }
 
+    // Helpers
     private ResourceLocation creativeretabbed$id() {
         return BuiltInRegistries.CREATIVE_MODE_TAB.getKey((CreativeModeTab) (Object) this);
     }

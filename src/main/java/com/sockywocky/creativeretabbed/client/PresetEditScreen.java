@@ -4,7 +4,6 @@ import java.io.IOException;
 
 import com.sockywocky.creativeretabbed.client.Presets.PresetData;
 import com.sockywocky.creativeretabbed.client.Presets.PresetRef;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,11 +12,13 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public class PresetEditScreen extends Screen {
+
+    // Constants
     private static final int PAD = 10;
     private static final int HEADER_H = 18;
     private static final int FOOTER_GAP = 6;
 
-    private final Screen parent;
+    // State
     private final PresetRef ref;
 
     private int chromeX;
@@ -27,12 +28,13 @@ public class PresetEditScreen extends Screen {
     private int headerY;
     private int dividerY;
 
-    public PresetEditScreen(Screen parent, PresetRef ref) {
+    // Construction
+    public PresetEditScreen(PresetRef ref) {
         super(Component.literal(ref.name()));
-        this.parent = parent;
         this.ref = ref;
     }
 
+    // Layout and widgets
     @Override
     protected void init() {
         int panelW = MenuLayout.panelWidth(this.width);
@@ -67,20 +69,16 @@ public class PresetEditScreen extends Screen {
                 Component.translatable("gui.done"), b -> onClose()).style(GlassButton.Style.ACCENT));
     }
 
+    // Action rows
     private int action(int y, int x, int width, String key, Runnable onPress, GlassButton.Style style) {
         addRenderableWidget(new GlassButton(x, y, width, MenuLayout.ROW_H, Component.translatable(key),
                 b -> onPress.run()).style(style));
         return MenuLayout.nextRow(y);
     }
 
+    // Preset operations
     private void apply() {
-        PresetData data = Presets.load(ref.ref());
-        if (data == null) {
-            return;
-        }
-        Presets.applyToConfig(data);
-        Presets.applyLive();
-        Notice.show(Component.translatable("creativeretabbed.colors.presets.applied", ref.name()), Notice.GREEN);
+        PresetsScreen.confirmApply(ref, () -> this);
     }
 
     private void saveCurrent() {
@@ -90,11 +88,12 @@ public class PresetEditScreen extends Screen {
             } else {
                 Presets.overwrite(ref.ref(), Presets.captureCurrent(ref.name()));
             }
-            Notice.show(Component.translatable("creativeretabbed.colors.presets.saveCurrent.success"), Notice.GREEN);
+            Feedback.applied(Component.translatable("creativeretabbed.colors.presets.saveCurrent.success"));
         } catch (Presets.DevWriteException e) {
-            Notice.show(Component.translatable("creativeretabbed.devmode.writeFailed", e.getMessage()), Notice.RED);
-        } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to save preset {}", ref.ref(), e);
+            Feedback.error(Component.translatable("creativeretabbed.devmode.writeFailed", e.getMessage()));
+        } catch (IOException | RuntimeException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to save preset {}", ref.ref(), e);
+            Feedback.error(Component.translatable("creativeretabbed.colors.presets.save.failed"));
         }
     }
 
@@ -106,10 +105,10 @@ public class PresetEditScreen extends Screen {
         Presets.chooseExportFile(Presets.suggestedFileName(ref.name())).ifPresent(path -> {
             try {
                 Presets.exportToFile(path, data);
-                Notice.show(Component.translatable("creativeretabbed.colors.presets.export.success"), Notice.GREEN);
+                Feedback.info(Component.translatable("creativeretabbed.colors.presets.export.success"));
             } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to export preset {}", ref.ref(), e);
-                Notice.show(Component.translatable("creativeretabbed.colors.presets.export.failed", e.getMessage()), Notice.RED);
+                ReTabbed.LOGGER.warn("[CRT] failed to export preset {}", ref.ref(), e);
+                Feedback.error(Component.translatable("creativeretabbed.colors.presets.export.failed", e.getMessage()));
             }
         });
     }
@@ -118,7 +117,7 @@ public class PresetEditScreen extends Screen {
         this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
             if (confirmed) {
                 Presets.delete(ref.ref());
-                Notice.show(Component.translatable("creativeretabbed.colors.presets.deleted"), Notice.RED);
+                Feedback.removed(Component.translatable("creativeretabbed.colors.presets.deleted"));
                 onClose();
             } else {
                 this.minecraft.setScreen(this);
@@ -127,6 +126,7 @@ public class PresetEditScreen extends Screen {
                 Component.translatable("creativeretabbed.colors.presets.delete.message", ref.name())));
     }
 
+    // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
@@ -135,8 +135,9 @@ public class PresetEditScreen extends Screen {
         GlassSkin.divider(g, chromeX + PAD, dividerY, chromeW - PAD * 2, 1f);
     }
 
+    // Closing
     @Override
     public void onClose() {
-        ScreenSwoosh.surface(() -> parent, Config.SWOOSH_BACK);
+        ScreenNav.back();
     }
 }

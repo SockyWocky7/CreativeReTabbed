@@ -1,15 +1,11 @@
 package com.sockywocky.creativeretabbed.client;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.net.URI;
+import java.lang.reflect.Type;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,42 +16,129 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonSyntaxException;
-import com.mojang.blaze3d.platform.NativeImage;
+import com.google.gson.reflect.TypeToken;
+import com.sockywocky.creativeretabbed.Links;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.loading.FMLPaths;
 
 public final class RemoteBanners {
-    private static final Gson GSON = new Gson();
+    // Constants
+    private static final Type STRING_LIST = new TypeToken<List<String>>() {}.getType();
+    private static final Gson GSON = new GsonBuilder()
+            .registerTypeAdapter(STRING_LIST, (JsonDeserializer<List<String>>) (json, type, context) -> {
+                if (json.isJsonArray()) {
+                    List<String> out = new ArrayList<>();
+                    for (JsonElement element : json.getAsJsonArray()) {
+                        if (element.isJsonPrimitive()) {
+                            out.add(element.getAsString());
+                        }
+                    }
+                    return out;
+                }
+                return json.isJsonPrimitive() ? List.of(json.getAsString()) : null;
+            })
+            .create();
+    // Paths
     private static final Path REMOTE_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/remote_banners");
-    private static final Path MANIFEST_CACHE = REMOTE_DIR.resolve("manifest.json");
-    private static final Path ETAG_FILE = REMOTE_DIR.resolve("manifest.etag");
+    private static final Path LEGACY_MANIFEST_CACHE = REMOTE_DIR.resolve("manifest.json");
+    private static final Path MANIFEST_CACHE = REMOTE_DIR.resolve("manifest-v2.json");
+    private static final Path ETAG_FILE = REMOTE_DIR.resolve("manifest-v2.etag");
     private static final String RAW_FALLBACK_URL =
-            "https://raw.githubusercontent.com/SockyWocky7/creativeretabbed/master/banners/index.json";
+            Links.RAW + "banners/index.json";
 
+    // Sync flags
     private static final AtomicBoolean SYNC_STARTED = new AtomicBoolean(false);
     private static final AtomicInteger CONTENT_VERSION = new AtomicInteger();
 
+    // State
     private static volatile List<RemoteContributor> contributors = List.of();
     private static volatile Set<String> availableFiles = Set.of();
     private static volatile boolean everCached = false;
     private static volatile boolean localTesting = false;
 
+    // Construction
     private RemoteBanners() {}
 
-    public record RemoteBannerFile(String file, int v) {}
+    // Tab matching
+    public static final String ALL_MODS = "*";
 
+    public enum Match { NONE, ALL, PATTERN, MOD }
+
+    public record RemoteBannerFile(String file, int v, List<String> mod, List<String> tabs) {
+        public Match matchFor(ResourceLocation tabId) {
+            String namespace = tabId.getNamespace();
+            if (tabs != null) {
+                if (tabs.contains(tabId.toString())) {
+                    return Match.MOD;
+                }
+                for (String tab : tabs) {
+                    if (tab != null && tab.startsWith(namespace + ":")) {
+                        return Match.NONE;
+                    }
+                }
+            }
+            if (mod == null) {
+                return Match.NONE;
+            }
+            Match best = Match.NONE;
+            for (String pattern : mod) {
+                if (pattern == null) {
+                    continue;
+                }
+                if (pattern.equals(namespace)) {
+                    return Match.MOD;
+                }
+                if (pattern.indexOf('*') >= 0 && globMatches(pattern, namespace)) {
+                    Match found = pattern.equals(ALL_MODS) ? Match.ALL : Match.PATTERN;
+                    if (found.compareTo(best) > 0) {
+                        best = found;
+                    }
+                }
+            }
+            return best;
+        }
+    }
+
+    static boolean globMatches(String pattern, String text) {
+        String[] parts = pattern.split("\\*", -1);
+        if (!text.startsWith(parts[0])) {
+            return false;
+        }
+        int at = parts[0].length();
+        for (int i = 1; i < parts.length - 1; i++) {
+            int found = text.indexOf(parts[i], at);
+            if (found < 0) {
+                return false;
+            }
+            at = found + parts[i].length();
+        }
+        String last = parts[parts.length - 1];
+        return text.length() - last.length() >= at && text.endsWith(last);
+    }
+
+    // Manifest records
     public record RemoteContributor(String name, String color, List<RemoteBannerFile> banners) {}
 
+    // Cache loading
     public static void loadCacheFromDisk() {
+        if (localTesting) {
+            refreshLocal();
+            return;
+        }
         try {
-            if (!Files.exists(MANIFEST_CACHE)) {
+            Path cached = Files.isRegularFile(MANIFEST_CACHE) ? MANIFEST_CACHE : LEGACY_MANIFEST_CACHE;
+            if (!Files.isRegularFile(cached)) {
                 everCached = false;
                 return;
             }
-            List<RemoteContributor> parsed = parseManifest(Files.readAllBytes(MANIFEST_CACHE));
+            List<RemoteContributor> parsed = parseManifest(Files.readAllBytes(cached));
             if (parsed == null) {
                 contributors = List.of();
                 availableFiles = Set.of();
@@ -66,19 +149,40 @@ public final class RemoteBanners {
             availableFiles = computeAvailable(parsed, REMOTE_DIR);
             everCached = true;
         } catch (IOException | RuntimeException e) {
-            ReTabbed.LOGGER.warn("[CAO] failed to load cached remote banner manifest", e);
+            ReTabbed.LOGGER.warn("[CRT] failed to load cached remote banner manifest", e);
             contributors = List.of();
             availableFiles = Set.of();
             everCached = false;
         }
     }
 
+    // Sync
     public static void syncAsync() {
         RemoteFetch.startDaemon("creativeretabbed-banner-sync", RemoteBanners::sync, SYNC_STARTED);
     }
 
+    // Queries
     public static List<RemoteContributor> contributors() {
         return contributors;
+    }
+
+    public static List<String> assignedRefs(ResourceLocation tabId) {
+        List<String> refs = new ArrayList<>();
+        List<String> byPattern = new ArrayList<>();
+        List<String> forAll = new ArrayList<>();
+        for (RemoteContributor contributor : contributors) {
+            for (RemoteBannerFile file : contributor.banners()) {
+                switch (file.matchFor(tabId)) {
+                    case MOD -> refs.add("remote:" + file.file());
+                    case PATTERN -> byPattern.add("remote:" + file.file());
+                    case ALL -> forAll.add("remote:" + file.file());
+                    case NONE -> {}
+                }
+            }
+        }
+        refs.addAll(byPattern);
+        refs.addAll(forAll);
+        return refs;
     }
 
     public static boolean isAvailable(String filename) {
@@ -101,6 +205,7 @@ public final class RemoteBanners {
         return everCached;
     }
 
+    // Local testing
     public static boolean isLocalTesting() {
         return localTesting;
     }
@@ -114,6 +219,7 @@ public final class RemoteBanners {
         }
     }
 
+    // Cache clearing
     public static int clearCache() {
         int removed = RemoteCache.wipe(REMOTE_DIR);
         contributors = List.of();
@@ -124,15 +230,16 @@ public final class RemoteBanners {
         return removed;
     }
 
+    // Local banner folder
     public static void refreshLocal() {
         Path dir = localDir();
         if (dir == null) {
-            ReTabbed.LOGGER.warn("[CAO] local testing: could not resolve project root (not running from source)");
+            ReTabbed.LOGGER.warn("[CRT] local testing: could not resolve project root (not running from source)");
             return;
         }
         Path manifest = dir.resolve("index.json");
         if (!Files.exists(manifest)) {
-            ReTabbed.LOGGER.warn("[CAO] local testing: no index.json found at {}", manifest);
+            ReTabbed.LOGGER.warn("[CRT] local testing: no index.json found at {}", manifest);
             contributors = List.of();
             availableFiles = Set.of();
             everCached = true;
@@ -147,10 +254,11 @@ public final class RemoteBanners {
             availableFiles = computeAvailable(parsed, dir);
             everCached = true;
         } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CAO] local testing: failed to read {}", manifest, e);
+            ReTabbed.LOGGER.warn("[CRT] local testing: failed to read {}", manifest, e);
         }
     }
 
+    // Paths
     private static Path resolveDir() {
         if (localTesting) {
             Path dir = localDir();
@@ -167,26 +275,37 @@ public final class RemoteBanners {
         return projectRoot == null ? null : projectRoot.resolve("banners");
     }
 
+    // Remote sync
     private static void sync() {
         try {
             if (!Config.fetchOnlineBanners()) {
                 return;
             }
             HttpClient client = RemoteFetch.newClient();
-            String etag = RemoteFetch.readEtag(ETAG_FILE, "banner manifest");
+            List<RemoteContributor> saved = Files.isRegularFile(MANIFEST_CACHE)
+                    ? parseManifest(Files.readAllBytes(MANIFEST_CACHE)) : null;
+            String etag = saved == null ? null : RemoteFetch.readEtag(ETAG_FILE, "banner manifest");
 
             RemoteFetch.FetchResult result = RemoteFetch.fetchWithFallback(
                     client, Config.bannerManifestUrl(), RAW_FALLBACK_URL, etag, "banner manifest");
             if (result == null) {
-                ReTabbed.LOGGER.warn("[CAO] remote banner manifest fetch failed (primary and fallback)");
+                ReTabbed.LOGGER.debug("[CRT] remote banner manifest fetch failed (primary and fallback)");
                 return;
             }
 
-            Map<String, Integer> previousVersions = versionsOf(contributors);
+            Map<String, Integer> previousVersions = saved == null ? Map.of() : versionsOf(saved);
 
             if (result.notModified()) {
-                downloadMissingOrChanged(client, result.baseUrl(), contributors, previousVersions);
-                availableFiles = computeAvailable(contributors, REMOTE_DIR);
+                if (saved == null) {
+                    return;
+                }
+                downloadMissingOrChanged(client, result.baseUrl(), saved, previousVersions);
+                if (localTesting) {
+                    return;
+                }
+                contributors = saved;
+                availableFiles = computeAvailable(saved, REMOTE_DIR);
+                everCached = true;
                 return;
             }
 
@@ -194,23 +313,31 @@ public final class RemoteBanners {
             if (newContributors == null) {
                 return;
             }
-            downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
+            boolean complete = downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
 
-            RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
-            if (result.etag() != null) {
-                RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
+            if (complete) {
+                Files.deleteIfExists(ETAG_FILE);
+                RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
+                if (result.etag() != null) {
+                    RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
+                }
             }
 
+            if (localTesting) {
+                return;
+            }
             contributors = newContributors;
             availableFiles = computeAvailable(newContributors, REMOTE_DIR);
             everCached = true;
         } catch (Exception e) {
-            ReTabbed.LOGGER.warn("[CAO] remote banner sync failed", e);
+            ReTabbed.LOGGER.warn("[CRT] remote banner sync failed", e);
         }
     }
 
-    private static void downloadMissingOrChanged(HttpClient client, String baseUrl,
+    // Downloads
+    private static boolean downloadMissingOrChanged(HttpClient client, String baseUrl,
             List<RemoteContributor> targetContributors, Map<String, Integer> previousVersions) {
+        boolean complete = true;
         for (RemoteContributor contributor : targetContributors) {
             for (RemoteBannerFile file : contributor.banners()) {
                 Path target = REMOTE_DIR.resolve(file.file());
@@ -219,56 +346,29 @@ public final class RemoteBanners {
                 if (!missing && !changed) {
                     continue;
                 }
-                downloadPng(client, baseUrl + file.file(), target, !missing);
+                boolean downloaded = RemoteFetch.downloadPng(client, baseUrl + file.file(), target, "banner");
+                complete &= downloaded;
+                if (downloaded && !missing) {
+                    CONTENT_VERSION.incrementAndGet();
+                }
             }
         }
+        return complete;
     }
 
-    private static void downloadPng(HttpClient client, String url, Path target, boolean replacing) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(8))
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() != 200) {
-                ReTabbed.LOGGER.warn("[CAO] remote banner download failed ({}): {}", response.statusCode(), url);
-                return;
-            }
-            byte[] bytes = response.body();
-            if (!isReadablePng(bytes)) {
-                ReTabbed.LOGGER.warn("[CAO] remote banner is not a readable PNG, discarding: {}", url);
-                return;
-            }
-            RemoteFetch.writeAtomic(target, bytes);
-            if (replacing) {
-                CONTENT_VERSION.incrementAndGet();
-            }
-        } catch (IOException | InterruptedException e) {
-            ReTabbed.LOGGER.warn("[CAO] remote banner download failed: {}", url, e);
-        }
-    }
-
-    private static boolean isReadablePng(byte[] bytes) {
-        try (ByteArrayInputStream in = new ByteArrayInputStream(bytes);
-                NativeImage ignored = NativeImage.read(in)) {
-            return true;
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
-    }
-
+    // Content version
     public static int contentVersion() {
         return CONTENT_VERSION.get();
     }
 
+    // Manifest parsing
     private static List<RemoteContributor> parseManifest(byte[] bytes) {
         String json = new String(bytes, StandardCharsets.UTF_8);
         RemoteContributor[] parsed;
         try {
             parsed = GSON.fromJson(json, RemoteContributor[].class);
         } catch (JsonSyntaxException e) {
-            ReTabbed.LOGGER.warn("[CAO] remote banner manifest is not valid JSON; ignoring it", e);
+            ReTabbed.LOGGER.warn("[CRT] remote banner manifest is not valid JSON; ignoring it", e);
             return null;
         }
         if (parsed == null) {
@@ -277,13 +377,13 @@ public final class RemoteBanners {
         List<RemoteContributor> sanitized = new ArrayList<>(parsed.length);
         for (RemoteContributor contributor : parsed) {
             if (contributor == null || contributor.name() == null || contributor.banners() == null) {
-                ReTabbed.LOGGER.warn("[CAO] skipping malformed contributor entry in banner manifest: {}", contributor);
+                ReTabbed.LOGGER.warn("[CRT] skipping malformed contributor entry in banner manifest: {}", contributor);
                 continue;
             }
             List<RemoteBannerFile> files = new ArrayList<>(contributor.banners().size());
             for (RemoteBannerFile file : contributor.banners()) {
                 if (file == null || file.file() == null || !isSafeFilename(file.file())) {
-                    ReTabbed.LOGGER.warn("[CAO] skipping malformed banner entry {} for contributor \"{}\"",
+                    ReTabbed.LOGGER.warn("[CRT] skipping malformed banner entry {} for contributor \"{}\"",
                             file, contributor.name());
                     continue;
                 }
@@ -299,6 +399,7 @@ public final class RemoteBanners {
         return name.matches("[A-Za-z0-9._-]+\\.png");
     }
 
+    // Helpers
     private static Set<String> computeAvailable(List<RemoteContributor> manifestContributors, Path dir) {
         Set<String> listed = new HashSet<>();
         for (RemoteContributor contributor : manifestContributors) {
@@ -313,7 +414,7 @@ public final class RemoteBanners {
                         .filter(listed::contains)
                         .forEach(present::add);
             } catch (IOException e) {
-                ReTabbed.LOGGER.warn("[CAO] failed to list cached remote banners", e);
+                ReTabbed.LOGGER.warn("[CRT] failed to list cached remote banners", e);
             }
         }
         return present;

@@ -64,7 +64,7 @@ public final class LoadingSpinner {
 
     // Dev preview toggle
     public static void tickPreview(Minecraft mc) {
-        if (mc.screen == null || !DevMode.isUnlocked()) {
+        if (mc.screen == null || !DevMode.showsTools()) {
             previewOn = false;
             previewComboDown = false;
             return;

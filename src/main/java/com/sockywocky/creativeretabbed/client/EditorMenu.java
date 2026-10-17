@@ -82,7 +82,7 @@ final class EditorMenu {
         }
         int row = rowAt(mouseX, mouseY);
         if (row >= 0 && items.get(row).enabled().getAsBoolean()) {
-            Sfx.uiClick();
+            UiSound.click();
             items.get(row).action().run();
         }
         return true;

@@ -7,7 +7,7 @@ public final class Feedback {
 
     // Sounds
     public static void click() {
-        Sfx.uiClick();
+        UiSound.click();
     }
 
     // Notices
