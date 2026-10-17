@@ -10,6 +10,7 @@ import java.util.Set;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.client.HoverFade;
+import com.sockywocky.creativeretabbed.client.SmoothGrid;
 import com.sockywocky.creativeretabbed.client.SmoothScroll;
 
 import dev.emi.emi.EmiPort;
@@ -119,7 +120,7 @@ public final class EmiSidebarScroll {
         int lastRow = Math.min(state.rows.size() - 1, (state.shown + height - 1) / CELL);
         List<? extends EmiIngredient> stacks = space.getStacks();
         GuiGraphics g = context.raw();
-        g.enableScissor(space.tx, space.ty, space.tx + width, space.ty + height);
+        SmoothGrid.beginClip(g, space.tx, space.ty, width, height);
         try {
             context.enableDepthTest();
             EmiPort.setPositionTexShader();
@@ -130,7 +131,7 @@ public final class EmiSidebarScroll {
                 drawGroupBorders(state, space, context, stacks, firstRow, lastRow);
             }
         } finally {
-            g.disableScissor();
+            SmoothGrid.endClip(g);
         }
     }
 

@@ -33,7 +33,11 @@
     "GuiGraphicsTextProbeMixin",
     "FontSplitProbeMixin",
     "TooltipMessageAccessor",
-    "SectionTexturedAccessor"
+    "SectionTexturedAccessor",
+    "CreativeTabsScreenPageAccessor",
+    "RenderSystemScissorMixin",
+    "GuiGraphicsWhiteTooltipMixin",
+    "FTSInternalSearchMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -1,5 +1,9 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.client.SectionIndexPanel;
+import com.sockywocky.creativeretabbed.client.WhiteTooltip;
+import com.sockywocky.creativeretabbed.client.CreativeTabTools;
+import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.client.RemoteShoutouts;
@@ -125,6 +129,13 @@ public class ReTabbedClient {
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onHudRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenInit);
+        NeoForge.EVENT_BUS.addListener((ScreenEvent.Closing event) -> {
+            CreativePageButton.releaseCursor();
+            if (event.getScreen() instanceof CreativeModeInventoryScreen) {
+                CreativeTabTools.onMenuClosed();
+            }
+        });
+        WhiteTooltip.register();
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenKeyPressed);
         NeoForge.EVENT_BUS.addListener((ScreenEvent.MouseScrolled.Pre event) ->
                 MenuSkin.bumpCog(event.getScrollDeltaY()));
@@ -132,6 +143,10 @@ public class ReTabbedClient {
 
     private static void onScreenInit(ScreenEvent.Init.Post event) {
         Screen screen = event.getScreen();
+        if (screen instanceof CreativeModeInventoryScreen creative) {
+            CreativePageButton.install(event, creative);
+            CreativeTabTools.install(event, creative);
+        }
         clearCacheButton = null;
         clearCacheLabel = null;
         if (!MenuSkin.isModConfigScreen(screen)) {

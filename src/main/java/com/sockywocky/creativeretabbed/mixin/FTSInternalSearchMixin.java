@@ -1,0 +1,35 @@
+package com.sockywocky.creativeretabbed.mixin;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.sockywocky.creativeretabbed.client.CreativeTabTools;
+
+import net.mcexpanded.fancytabsections.FTSInternal;
+import net.mcexpanded.fancytabsections.Section.Section;
+import net.minecraft.resources.ResourceLocation;
+
+@Mixin(value = FTSInternal.class, remap = false)
+public class FTSInternalSearchMixin {
+
+    // Look up a section row quickly
+    @Inject(method = "getRowForSection", at = @At("HEAD"), cancellable = true)
+    private static void creativeretabbed$rowForSection(Section<?> section,
+            CallbackInfoReturnable<Integer> cir) {
+        if (CreativeTabTools.filtering()) {
+            cir.setReturnValue(-1);
+            return;
+        }
+    }
+
+    // Check banner rows quickly
+    @Inject(method = "isBannerRow", at = @At("HEAD"), cancellable = true)
+    private static void creativeretabbed$fastBannerRow(ResourceLocation tab, int row,
+            CallbackInfoReturnable<Boolean> cir) {
+        if (CreativeTabTools.filtering()) {
+            cir.setReturnValue(false);
+        }
+    }
+}

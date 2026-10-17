@@ -8,6 +8,7 @@ import net.minecraft.world.item.ItemStack;
 
 public interface IndexPanelSkin {
 
+    // Value types
     record Rect(int x, int y, int w, int h) {
         boolean contains(double mx, double my) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
@@ -19,13 +20,11 @@ public interface IndexPanelSkin {
 
     sealed interface Hit {
         record Entry(int sectionIndex) implements Hit {}
-        record ScrollUp() implements Hit {}
-        record ScrollDown() implements Hit {}
-
         record PanelBody() implements Hit {}
         record None() implements Hit {}
     }
 
+    // Hit testing and scrolling
     Hit hitTest(CreativeModeInventoryScreen screen, View view, double mouseX, double mouseY);
 
     boolean wheelOver(CreativeModeInventoryScreen screen, View view, double mouseX, double mouseY);
@@ -34,19 +33,6 @@ public interface IndexPanelSkin {
 
     float maxScroll(CreativeModeInventoryScreen screen, int sectionCount);
 
-    default float snap(float scroll) {
-        return scroll;
-    }
-
-    default boolean smoothScroll() {
-        return true;
-    }
-
-    default boolean drawsToggleItself() {
-        return false;
-    }
-
-    default void renderToggle(GuiGraphics gg, Rect rect, boolean expanded, boolean hovered) {}
-
+    // Rendering
     void render(CreativeModeInventoryScreen screen, GuiGraphics gg, View view, int mouseX, int mouseY);
 }

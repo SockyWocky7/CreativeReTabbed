@@ -243,6 +243,40 @@ public class Config {
                     "ARGB. The alpha sets its strength. The default matches vanilla.")
             .defineInRange("itemHighlightColor", 0x80FFFFFF, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
+    public static final ModConfigSpec.BooleanValue CREATIVE_SEARCH_BUTTON = BUILDER
+            .comment("Show a search button in the creative menu's title bar. It opens a search box over the title",
+                    "bar buttons that filters the open tab and the section index.")
+            .define("creativeSearchButton", true);
+
+    public static final ModConfigSpec.BooleanValue CREATIVE_SECTION_BUTTON = BUILDER
+            .comment("Show the button in the creative menu's title bar that swaps the scrollbar for the section list.",
+                    "Only used by the section rail, not the classic section sidebar.")
+            .define("creativeSectionButton", true);
+
+    public static final ModConfigSpec.BooleanValue FABRIC_PAGE_ARROWS = BUILDER
+            .comment("Where the creative menu's tab page arrows go. On (default) puts them in the title bar, Fabric",
+                    "style. Off keeps NeoForge's stock arrows above the menu. Takes effect the next time the creative",
+                    "menu opens.")
+            .define("fabricPageArrows", true);
+
+    public static final ModConfigSpec.EnumValue<ToolsLook> CREATIVE_TOOLS_LOOK = BUILDER
+            .comment("Icon set of the creative menu's search, edit and section list buttons: NORMAL (default) or",
+                    "ALTERNATE. Both follow the resource pack: buttons come from its Fabric page arrows and the",
+                    "search box from its tab_item_search.png, otherwise they are recolored from the menu palette.")
+            .defineEnum("creativeToolsLook", ToolsLook.NORMAL);
+
+    public static final ModConfigSpec.BooleanValue SMOOTH_CREATIVE_GRID = BUILDER
+            .comment("Glide the creative item grid and its section banners between rows when scrolling, like the",
+                    "section sidebar. Off snaps a whole row per wheel notch, as vanilla does. Follows the Smooth",
+                    "Scrolling animation toggle too.")
+            .define("smoothCreativeGrid", true);
+
+    public static final ModConfigSpec.BooleanValue CLASSIC_SECTION_SIDEBAR = BUILDER
+            .comment("Use the 1.5 section sidebar on the left of the creative menu instead of the section rail,",
+                    "which widens the scrollbar and swaps it for the section list on button press.",
+                    "Always matches indexPanelStyle. Takes effect the next time the creative menu opens.")
+            .define("classicSectionSidebar", false);
+
     static {
         BUILDER.pop();
         BUILDER.comment("This mod's own screens: the section list, tab studio, arranger and editors.")
@@ -558,6 +592,11 @@ public class Config {
     public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_FADE_OUT_MS = BUILDER
             .comment("How long the slot highlight takes to fade out, in milliseconds.")
             .defineInRange("itemHighlightFadeOutMs", 180, 0, 10000);
+
+    public static final ModConfigSpec.BooleanValue ANIM_TAB_MOTION = BUILDER
+            .comment("Creative menu and recipe book tabs rising when selected and sinking back when another is",
+                    "picked.")
+            .define("tabMotion", true);
 
     static {
         BUILDER.pop();
@@ -2782,6 +2821,32 @@ public class Config {
 
     public static float itemHighlightFadeOutMs() {
         return ITEM_HIGHLIGHT_FADE_OUT_MS.get();
+    }
+
+    public enum ToolsLook { NORMAL, ALTERNATE }
+
+    public static boolean creativeSearchButton() {
+        return CREATIVE_SEARCH_BUTTON.get();
+    }
+
+    public static boolean creativeSectionButton() {
+        return CREATIVE_SECTION_BUTTON.get();
+    }
+
+    public static boolean fabricPageArrows() {
+        return FABRIC_PAGE_ARROWS.get();
+    }
+
+    public static ToolsLook creativeToolsLook() {
+        return CREATIVE_TOOLS_LOOK.get();
+    }
+
+    public static boolean smoothCreativeGrid() {
+        return SMOOTH_CREATIVE_GRID.get();
+    }
+
+    public static boolean classicSectionSidebar() {
+        return CLASSIC_SECTION_SIDEBAR.get();
     }
 }
 

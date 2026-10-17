@@ -9,4 +9,7 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 public interface ItemPickerMenuAccessor {
     @Invoker("scrollTo")
     void invokeScrollTo(float scrollPercentage);
+
+    @Invoker("getRowIndexForScroll")
+    int invokeGetRowIndexForScroll(float scrollOffs);
 }

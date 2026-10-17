@@ -10,4 +10,10 @@ import net.minecraft.world.inventory.Slot;
 public interface AbstractContainerScreenAccessor {
     @Accessor("hoveredSlot")
     Slot getHoveredSlot();
+
+    @Accessor("imageWidth")
+    void setImageWidth(int width);
+
+    @Accessor("titleLabelX")
+    int getTitleLabelX();
 }
