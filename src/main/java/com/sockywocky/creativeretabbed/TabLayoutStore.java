@@ -45,6 +45,7 @@ public final class TabLayoutStore {
 
     private static boolean loaded;
     private static boolean dirty;
+    private static boolean writeBlocked;
     private static int registeredSlots;
     private static volatile boolean anyOverrides;
 
@@ -82,16 +83,31 @@ public final class TabLayoutStore {
             if (data == null || data.tabs() == null) {
                 return;
             }
+            int skipped = 0;
             for (TabLayout layout : data.tabs()) {
                 ResourceLocation id = layout == null || layout.tab() == null ? null
                         : ResourceLocation.tryParse(layout.tab());
-                if (id != null) {
-                    LAYOUTS.put(id, layout);
+                if (id == null || LAYOUTS.put(id, layout) != null) {
+                    skipped++;
                 }
+            }
+            if (skipped > 0) {
+                Path copy = AtomicFiles.keepCopy(FILE);
+                ReTabbed.LOGGER.warn("[CRT] tab_layouts.json had {} entr(ies) that could not be used; "
+                        + "they will be dropped on the next save{}", skipped,
+                        copy == null ? "" : ", the original is kept as " + copy.getFileName());
             }
         } catch (IOException | RuntimeException e) {
             LAYOUTS.clear();
-            ReTabbed.LOGGER.error("[CRT] tab_layouts.json could not be read; starting with an empty layout", e);
+            Path aside = AtomicFiles.quarantine(FILE);
+            if (aside == null) {
+                writeBlocked = true;
+                ReTabbed.LOGGER.error("[CRT] tab_layouts.json could not be read and could not be moved "
+                        + "aside; tab edits will not be saved this session so the file is not overwritten", e);
+            } else {
+                ReTabbed.LOGGER.error("[CRT] tab_layouts.json could not be read; starting empty and "
+                        + "keeping the old file as {}", aside.getFileName(), e);
+            }
         }
     }
 
@@ -121,6 +137,9 @@ public final class TabLayoutStore {
 
     // Saving
     public static synchronized void save() {
+        if (writeBlocked) {
+            return;
+        }
         try {
             writeLayouts(List.copyOf(LAYOUTS.values()));
         } catch (IOException e) {
@@ -133,6 +152,9 @@ public final class TabLayoutStore {
     }
 
     public static synchronized void replaceAll(List<TabLayout> layouts) throws IOException {
+        if (writeBlocked) {
+            throw new IOException("tab_layouts.json is write-protected for this session");
+        }
         Map<ResourceLocation, TabLayout> replacement = new LinkedHashMap<>();
         for (TabLayout layout : layouts) {
             replacement.put(layout.id(), layout);
