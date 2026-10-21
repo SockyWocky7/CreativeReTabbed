@@ -404,42 +404,24 @@ public final class NativeRegistry {
         List<ItemStack> search = new ArrayList<>();
         SimulatedSource.captureHub(display, search);
 
-        // Split items into segments
-        List<GapRowParser.Segment> segments = new ArrayList<>();
-        List<List<Integer>> slotLists = new ArrayList<>();
-        List<List<String>> declaredIds = new ArrayList<>();
-        Map<ResourceLocation, Integer> segmentOf = new HashMap<>();
-        ResourceLocation current = null;
-        List<Integer> slots = null;
-        List<String> ids = null;
-        for (int slot = 0; slot < display.size(); slot++) {
-            ItemStack stack = display.get(slot);
-            if (stack.isEmpty()) {
-                continue;
+        List<GapRowParser.Segment> segments = GapRowParser.withItems(GapRowParser.parse(emptyFlags(display), COLUMNS));
+        List<List<String>> declaredIds = new ArrayList<>(segments.size());
+        for (GapRowParser.Segment segment : segments) {
+            List<String> ids = new ArrayList<>(segment.slots().size());
+            for (int slot : segment.slots()) {
+                ResourceLocation section = SimulatedSource.sectionOf(display.get(slot).getItem());
+                ids.add(section == null ? null : section.toString());
             }
-            ResourceLocation section = SimulatedSource.sectionOf(stack.getItem());
-            if (slots == null || (section != null && !section.equals(current))) {
-                Integer existing = section == null ? null : segmentOf.get(section);
-                if (existing != null) {
-                    slots = slotLists.get(existing);
-                    ids = declaredIds.get(existing);
-                } else {
-                    slots = new ArrayList<>();
-                    ids = new ArrayList<>();
-                    slotLists.add(slots);
-                    segments.add(new GapRowParser.Segment(segments.size(), slots));
-                    declaredIds.add(ids);
-                    if (section != null) {
-                        segmentOf.put(section, segments.size() - 1);
-                    }
-                }
-                current = section;
-            }
-            slots.add(slot);
-            ids.add(section == null ? null : section.toString());
+            declaredIds.add(ids);
         }
-        // Match segments to sections
-        List<String> matched = SectionMatcher.match(declaredIds, List.of());
+        Set<ResourceLocation> inUse = SimulatedSource.sectionsInUse();
+        List<SectionMatcher.Candidate> candidates = new ArrayList<>();
+        for (SimulatedSource.Declared declared : SimulatedSource.declared()) {
+            if (inUse.contains(declared.id())) {
+                candidates.add(new SectionMatcher.Candidate(declared.id().toString(), declared.priority()));
+            }
+        }
+        List<String> matched = SectionMatcher.match(declaredIds, candidates);
         List<NativeSection> sections = toSections(hubId, display, segments, matched, Set.of());
         recordSearchOnly(hubId, display, search, searchOnlyOut);
         return new NativeHost(hubId, HostKind.SIMULATED_HUB, sections);

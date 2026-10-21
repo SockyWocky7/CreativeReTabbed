@@ -1,7 +1,10 @@
 package com.sockywocky.creativeretabbed.client.simulated;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import dev.simulated_team.simulated.client.sections.SimulatedSection;
 import dev.simulated_team.simulated.index.SimResourceManagers;
@@ -22,6 +25,11 @@ public final class SimulatedSource {
 
     // Constants
     public static final int PARKED_ROW = Integer.MIN_VALUE / 2;
+
+    // State
+    private static Method padMenuItems;
+    private static boolean padResolved;
+    private static boolean capturing;
 
     // Declared section type
     public record Declared(ResourceLocation id, int priority, ResourceLocation sprite, boolean hoverOnly,
@@ -59,8 +67,41 @@ public final class SimulatedSource {
         return item == null ? null : SimulatedRegistrate.ITEM_TO_SECTION.get(BuiltInRegistries.ITEM.getKey(item));
     }
 
+    public static Set<ResourceLocation> sectionsInUse() {
+        return new HashSet<>(SimulatedRegistrate.ITEM_TO_SECTION.values());
+    }
+
+    public static boolean isCapturing() {
+        return capturing;
+    }
+
     public static void captureHub(List<ItemStack> display, List<ItemStack> search) {
-        SimulatedCreativeTab.processItems(display::add, search::add);
+        capturing = true;
+        try {
+            SimulatedCreativeTab.processItems(display::add, search::add);
+        } finally {
+            capturing = false;
+        }
+        Method pad = padMethod();
+        if (pad != null) {
+            try {
+                pad.invoke(null, display);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Simulated's padMenuItems failed", e);
+            }
+        }
+    }
+
+    private static Method padMethod() {
+        if (!padResolved) {
+            padResolved = true;
+            try {
+                padMenuItems = SimulatedCreativeTab.class.getMethod("padMenuItems", List.class);
+            } catch (NoSuchMethodException e) {
+                padMenuItems = null;
+            }
+        }
+        return padMenuItems;
     }
 
     // Banner animation
