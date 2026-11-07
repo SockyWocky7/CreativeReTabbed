@@ -20,6 +20,7 @@ import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabOrder;
 import com.sockywocky.creativeretabbed.client.CollapseSync;
+import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
@@ -206,6 +207,10 @@ public abstract class CreativeModeInventoryScreenMixin {
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
     private void creativeretabbed$tabToolsKey(int keyCode, int scanCode, int modifiers,
             CallbackInfoReturnable<Boolean> cir) {
+        if (CreativeHint.keyPressed(keyCode)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (CreativeTabTools.keyPressed((CreativeModeInventoryScreen) (Object) this, keyCode, scanCode, modifiers)) {
             cir.setReturnValue(true);
         }
@@ -292,8 +297,9 @@ public abstract class CreativeModeInventoryScreenMixin {
             target = "Lnet/minecraft/client/gui/screens/inventory/CreativeModeInventoryScreen;renderTooltip(Lnet/minecraft/client/gui/GuiGraphics;II)V"))
     private void creativeretabbed$renderSectionIndex(GuiGraphics guiGraphics, int mouseX, int mouseY,
             float partialTick, CallbackInfo ci) {
+        boolean covered = CreativeHint.covers(mouseX, mouseY);
         SectionIndexPanel.render((CreativeModeInventoryScreen) (Object) this, guiGraphics,
-                mouseX, mouseY);
+                covered ? Integer.MIN_VALUE / 2 : mouseX, covered ? Integer.MIN_VALUE / 2 : mouseY);
     }
 
     // Hide tab tooltips under a hint
@@ -301,6 +307,9 @@ public abstract class CreativeModeInventoryScreenMixin {
             target = "Lnet/minecraft/client/gui/screens/inventory/CreativeModeInventoryScreen;checkTabHovering(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/item/CreativeModeTab;II)Z"))
     private boolean creativeretabbed$hintHidesTabTooltip(CreativeModeInventoryScreen self, GuiGraphics guiGraphics,
             CreativeModeTab tab, int mouseX, int mouseY, Operation<Boolean> original) {
+        if (CreativeHint.covers(mouseX, mouseY)) {
+            return true;
+        }
         WhiteTooltip.Palette was = WhiteTooltip.arm(tab == selectedTab ? WhiteTooltip.WHITE : WhiteTooltip.DIM);
         try {
             return original.call(self, guiGraphics, tab, mouseX, mouseY);
@@ -309,6 +318,17 @@ public abstract class CreativeModeInventoryScreenMixin {
         }
     }
 
+    // Hide item tooltips under a hint
+    @WrapOperation(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/inventory/CreativeModeInventoryScreen;renderTooltip(Lnet/minecraft/client/gui/GuiGraphics;II)V"))
+    private void creativeretabbed$hintHidesItemTooltip(CreativeModeInventoryScreen self, GuiGraphics guiGraphics,
+            int mouseX, int mouseY, Operation<Void> original) {
+        if (!CreativeHint.covers(mouseX, mouseY)) {
+            original.call(self, guiGraphics, mouseX, mouseY);
+        }
+    }
+
+    // Run per-frame upkeep after render
     @Inject(method = "render", at = @At("TAIL"))
     private void creativeretabbed$afterCreativeRender(GuiGraphics guiGraphics, int mouseX, int mouseY,
             float partialTick, CallbackInfo ci) {
@@ -318,12 +338,17 @@ public abstract class CreativeModeInventoryScreenMixin {
         if (ReTabbed.reconcileOnTabView(tabId)) {
             this.refreshCurrentTabContents(selectedTab.getDisplayItems());
         }
+        CreativeHint.render((CreativeModeInventoryScreen) (Object) this, guiGraphics, mouseX, mouseY);
     }
 
     // Handle clicks
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void creativeretabbed$sectionIndexClick(double mouseX, double mouseY, int button,
             CallbackInfoReturnable<Boolean> cir) {
+        if (CreativeHint.mouseClicked((CreativeModeInventoryScreen) (Object) this, mouseX, mouseY, button)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (SectionIndexPanel.mouseClicked((CreativeModeInventoryScreen) (Object) this, mouseX, mouseY, button)) {
             cir.setReturnValue(true);
         }
@@ -333,6 +358,10 @@ public abstract class CreativeModeInventoryScreenMixin {
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void creativeretabbed$sectionIndexRelease(double mouseX, double mouseY, int button,
             CallbackInfoReturnable<Boolean> cir) {
+        if (CreativeHint.mouseReleased(button)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (SectionIndexPanel.mouseReleased((CreativeModeInventoryScreen) (Object) this, mouseX, mouseY)) {
             cir.setReturnValue(true);
         }

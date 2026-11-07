@@ -221,6 +221,7 @@ public class SectionColorsScreen extends Screen {
         this.tour = new MenuTour(Config.Tour.MENU, this::tourReady)
                 .add(MenuTour.page("menu.welcome", MenuTour.Kind.ASK))
                 .add(MenuTour.page("menu.list", MenuTour.Kind.PLAIN)
+                        .pic(MenuTour.Pic.LIST, this::tourListSample)
                         .target(this::listRect)
                         .anchor(() -> list == null ? null : list.rowRect(2)))
                 .add(MenuTour.page("menu.shortcuts", MenuTour.Kind.PLAIN)
@@ -807,6 +808,11 @@ public class SectionColorsScreen extends Screen {
                             Component.translatable("creativeretabbed.colors.sidebar.assignBanners"),
                             () -> ScreenNav.push(this, BannerAssignmentScreen::new))
                     .trailing(() -> Component.translatable("creativeretabbed.colors.sidebar.dev")));
+            rows.add(GlassSidebar.Row.of(
+                            Component.translatable("creativeretabbed.colors.sidebar.replayHints"),
+                            this::replayHints)
+                    .tooltip(Component.translatable("creativeretabbed.colors.sidebar.replayHints.tooltip"))
+                    .trailing(() -> Component.translatable("creativeretabbed.colors.sidebar.dev")));
         }
         sidebar.setBounds(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
     }
@@ -1225,6 +1231,10 @@ public class SectionColorsScreen extends Screen {
         }
         int nameX = contentLeft + previewW + 8;
         TwoToneText.draw(g, font, entry.name(), nameX, top + (rowHeight - 8) / 2, nameMaxX, previewLook(entry.id()));
+    }
+
+    private Object tourListSample() {
+        return list == null ? null : list.tourSample();
     }
 
     private static TwoToneText.Look previewLook(ResourceLocation id) {
@@ -1960,6 +1970,30 @@ public class SectionColorsScreen extends Screen {
                 }
             }
             return null;
+        }
+
+        TourPics.ListSample tourSample() {
+            List<Row> all = children();
+            int best = -1;
+            List<SectionCatalog.Entry> bestRows = List.of();
+            for (int i = 0; i < all.size() && bestRows.size() < 4; i++) {
+                if (!all.get(i).sliver) {
+                    continue;
+                }
+                List<SectionCatalog.Entry> rows = new ArrayList<>(4);
+                for (int k = i + 1; k < all.size() && !all.get(k).sliver && rows.size() < 4; k++) {
+                    rows.add(all.get(k).data);
+                }
+                if (best < 0 || rows.size() > bestRows.size()) {
+                    best = i;
+                    bestRows = rows;
+                }
+            }
+            if (best < 0) {
+                return null;
+            }
+            Row header = all.get(best);
+            return new TourPics.ListSample(header.data.id(), header.tabTitle(), bestRows);
         }
 
         // Jumping to a section
@@ -2827,6 +2861,11 @@ public class SectionColorsScreen extends Screen {
                 return base;
             }
         }
+    }
+
+    private void replayHints() {
+        CreativeHint.replay();
+        Feedback.info(Component.translatable("creativeretabbed.colors.sidebar.replayHints.done"));
     }
 }
 

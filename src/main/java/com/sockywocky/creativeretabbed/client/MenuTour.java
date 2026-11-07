@@ -47,6 +47,9 @@ final class MenuTour {
     private record Hint(long start, EnumSet<Spot> left) {
     }
 
+    enum Pic { NONE, LIST, SECTION, ADD, ARRANGE, BOARD_MOVE, BOARD_PAGE, LOOKS, SWITCH, IMAGE, COLOR, RAMP, PICK, ADD_PICK, ADD_HUB, ADD_MODE }
+
+    // Screen rectangle
     record Rect(int x, int y, int w, int h) {
 
         // Factories
@@ -84,6 +87,8 @@ final class MenuTour {
         private Supplier<Rect> target = () -> null;
         private Supplier<Rect> anchor;
         private boolean above;
+        private Pic pic = Pic.NONE;
+        private Supplier<Object> picData = () -> null;
         private String extraKey;
         private String extraTag;
         private Supplier<Object> extraArg;
@@ -112,6 +117,17 @@ final class MenuTour {
             return this;
         }
 
+        Page pic(Pic value) {
+            this.pic = value;
+            return this;
+        }
+
+        Page pic(Pic value, Supplier<Object> data) {
+            this.pic = value;
+            this.picData = data;
+            return this;
+        }
+
         Page extra(String key, String tag, Supplier<Object> arg) {
             this.extraKey = key;
             this.extraTag = tag;
@@ -133,7 +149,7 @@ final class MenuTour {
     private record Layout(Rect box, Rect target, int tailX, boolean tailUp, boolean modal, Rect skip,
             List<FormattedCharSequence> heading, String count, List<FormattedCharSequence> lines,
             List<List<String>> keys,
-            int textX, int textTop, boolean tryLine, float alpha) {
+            int textX, int textTop, Pic pic, int picW, int picH, boolean tryLine, float alpha) {
 
         // Hit testing
         boolean covers(double px, double py) {
@@ -153,6 +169,7 @@ final class MenuTour {
     private static final float Z = 360f;
     private static final int W = 168;
     private static final int W_MODAL = 210;
+    private static final int W_PIC = 220;
     private static final int PAD = 7;
     private static final int TOP = 6;
     private static final int BOTTOM = 6;
@@ -163,6 +180,8 @@ final class MenuTour {
     private static final int TRY_GAP = 3;
     private static final int BUTTON_H = 14;
     private static final int BUTTON_GAP = 3;
+    private static final int PIC_H = TourPics.H;
+    private static final int PIC_GAP = 7;
     private static final int TAIL_H = 4;
     private static final int TAIL_HALF = 4;
     private static final int DIM = 0x80000000;
@@ -517,6 +536,11 @@ final class MenuTour {
             TextProbe.occlude(b.x(), b.y(), b.w(), b.h(), g.pose().last().pose());
         }
         frame(g, b.x(), b.y(), b.w(), b.h(), l.tailX(), l.tailUp());
+        if (l.pic() != Pic.NONE) {
+            TourPics.draw(g, font, l.pic(), pages.get(page).picData.get(), b.x() + (b.w() - l.picW()) / 2,
+                    b.y() + TOP, l.picW(), l.picH(), System.currentTimeMillis() - enteredAt);
+            g.setColor(1f, 1f, 1f, l.alpha());
+        }
         int textX = b.x() + l.textX();
         int y = b.y() + l.textTop();
         if (!l.count().isEmpty()) {
@@ -569,7 +593,13 @@ final class MenuTour {
         Kind kind = kindAt(page);
         boolean centered = modalAt(page);
         boolean modal = centered;
-        int w = Math.min(screenW - 4, centered ? W_MODAL : W);
+        boolean hasPic = p.pic != Pic.NONE;
+        int base = centered ? W_MODAL : hasPic ? W_PIC : W;
+        Object picData = hasPic ? p.picData.get() : null;
+        int[] fullPic = hasPic
+                ? TourPics.fit(p.pic, picData, base - PAD * 2, screenW - 4 - PAD * 2, Integer.MAX_VALUE)
+                : new int[2];
+        int w = Math.min(screenW - 4, hasPic ? Math.max(base, fullPic[0] + PAD * 2) : base);
         int textX = PAD;
         int textW = w - PAD * 2;
 
@@ -608,7 +638,8 @@ final class MenuTour {
 
         int colH = (heading.size() - 1) * LINE_H + HEAD_H + HEAD_GAP + lines.size() * LINE_H
                 + (tryLine ? TRY_GAP + LINE_H : 0) + FOOT_GAP + BUTTON_H;
-        int h = TOP + colH + BOTTOM;
+        int fixed = TOP + colH + BOTTOM + (hasPic ? PIC_GAP : 0);
+        int fullPicH = fullPic[1];
 
         Rect target = centered ? null : p.target.get();
         Rect anchor = centered ? null : p.anchor != null ? p.anchor.get() : null;
@@ -616,15 +647,38 @@ final class MenuTour {
             anchor = target;
         }
         Boolean side = null;
+        int picCap = 0;
         if (anchor != null) {
             boolean[] order = p.above ? new boolean[] {true, false} : new boolean[] {false, true};
             for (boolean above : order) {
-                if (room(anchor, above, screenH) >= h) {
+                int cap = room(anchor, above, screenH) - fixed;
+                if (cap >= fullPicH) {
                     side = above;
+                    picCap = cap;
                     break;
                 }
             }
+            if (side == null && hasPic) {
+                for (boolean above : order) {
+                    int cap = room(anchor, above, screenH) - fixed;
+                    if (cap >= PIC_H && cap > picCap) {
+                        side = above;
+                        picCap = cap;
+                    }
+                }
+            }
         }
+        int picW = 0;
+        int picH = 0;
+        if (hasPic) {
+            int cap = side != null ? picCap : screenH - 4 - fixed;
+            int[] fit = TourPics.fit(p.pic, picData, fullPic[0], fullPic[0], Math.max(PIC_H, cap));
+            picW = fit[0];
+            picH = fit[1];
+        }
+        int textTop = TOP + (hasPic ? picH + PIC_GAP : 0);
+        int h = fixed + picH;
+
         int x = (screenW - w) / 2;
         int y = Math.max(2, (screenH - h) / 2);
         int tailX = -1;
@@ -654,7 +708,8 @@ final class MenuTour {
             int footY = y + h - BOTTOM - BUTTON_H;
             skip = new Rect(skipX - 2, footY, font.width(Component.translatable(KEY + "skip")) + 4, BUTTON_H);
         }
-        return new Layout(box, target, tailX, tailUp, modal, skip, heading, count, lines, lineKeys, textX, TOP, tryLine, alpha);
+        return new Layout(box, target, tailX, tailUp, modal, skip, heading, count, lines, lineKeys, textX, textTop,
+                p.pic, picW, picH, tryLine, alpha);
     }
 
     private static int room(Rect anchor, boolean above, int screenH) {

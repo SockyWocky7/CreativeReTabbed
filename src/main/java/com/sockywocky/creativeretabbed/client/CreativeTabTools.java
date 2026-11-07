@@ -49,6 +49,12 @@ public final class CreativeTabTools extends AbstractWidget {
     private static final ToolButtonArt SPRITE = new ToolButtonArt(TEXTURE, "dynamic/creative_tab_tools", SHEET_W,
             SHEET_H, CELL_W, ToolButtonArt.Cell.BUTTON, ToolButtonArt.Cell.BUTTON_HOVER, ToolButtonArt.Cell.GLYPH,
             ToolButtonArt.Cell.GLYPH_HOVER);
+    private static final ResourceLocation EDIT_TEXTURE =
+            ResourceLocation.fromNamespaceAndPath("creativeretabbed", "textures/gui/creative_edit_button.png");
+    private static final ToolButtonArt EDIT_SPRITE = new ToolButtonArt(EDIT_TEXTURE, "dynamic/creative_edit_button",
+            SHEET_W, SHEET_H, CELL_W, ToolButtonArt.Cell.BUTTON, ToolButtonArt.Cell.BUTTON_HOVER,
+            ToolButtonArt.Cell.GLYPH, ToolButtonArt.Cell.GLYPH_HOVER);
+
     // Search field textures
     private static final ResourceLocation FIELD_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("creativeretabbed", "textures/gui/creative_search_field.png");
@@ -70,7 +76,7 @@ public final class CreativeTabTools extends AbstractWidget {
     private static final int HOVER_SHIFT = 9;
 
     // Hit regions
-    private enum Region { NONE, SEARCH, CLOSE }
+    private enum Region { NONE, SEARCH, CLOSE, EDIT }
 
     // State
     private static boolean open;
@@ -98,7 +104,7 @@ public final class CreativeTabTools extends AbstractWidget {
     // Installing
     public static void install(ScreenEvent.Init.Post event, CreativeModeInventoryScreen screen) {
         live = null;
-        if (!Config.creativeSearchButton()) {
+        if (!Config.creativeSearchButton() && !Config.creativeEditButton()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -122,10 +128,12 @@ public final class CreativeTabTools extends AbstractWidget {
     // Lifecycle
     public static void invalidate() {
         SPRITE.invalidate();
+        EDIT_SPRITE.invalidate();
         fieldSource = null;
     }
 
     public static void onMenuClosed() {
+        CreativeHint.closeChooser();
         reset();
         lastTab = null;
         live = null;
@@ -136,6 +144,7 @@ public final class CreativeTabTools extends AbstractWidget {
             return;
         }
         lastTab = tab;
+        CreativeHint.closeChooser();
         if (open || !query.isEmpty()) {
             reset();
             if (live != null) {
@@ -163,7 +172,7 @@ public final class CreativeTabTools extends AbstractWidget {
     }
 
     private static boolean shownFor(CreativeModeTab tab) {
-        return Config.creativeSearchButton() && tab != null
+        return (Config.creativeSearchButton() || Config.creativeEditButton()) && tab != null
                 && tab.getType() == CreativeModeTab.Type.CATEGORY;
     }
 
@@ -213,6 +222,13 @@ public final class CreativeTabTools extends AbstractWidget {
     }
 
     // Lookups for the creative screen
+    static IndexPanelSkin.Rect editButton(CreativeModeInventoryScreen screen) {
+        if (live == null || live.screen != screen || !Config.creativeEditButton() || !shownFor(selectedTab())) {
+            return null;
+        }
+        return new IndexPanelSkin.Rect(live.editX(), screen.getGuiTop() + BUTTON_Y, CELL_W, CELL_H);
+    }
+
     public static int titleLimit(CreativeModeInventoryScreen screen) {
         if (live == null || live.screen != screen || !shownFor(selectedTab())) {
             return Integer.MAX_VALUE;
@@ -327,8 +343,12 @@ public final class CreativeTabTools extends AbstractWidget {
         return SectionRail.sectionButtonShown(screen) ? 1 : 0;
     }
 
+    private int editX() {
+        return screen.getGuiLeft() + slotX(screen, sectionSlots(screen));
+    }
+
     private int searchX() {
-        int slot = sectionSlots(screen);
+        int slot = sectionSlots(screen) + (Config.creativeEditButton() ? 1 : 0);
         return screen.getGuiLeft() + slotX(screen, slot);
     }
 
@@ -347,7 +367,7 @@ public final class CreativeTabTools extends AbstractWidget {
     }
 
     private int leftEdge() {
-        return Math.min(fieldLeft(), searchX());
+        return Config.creativeSearchButton() ? Math.min(fieldLeft(), searchX()) : editX();
     }
 
     // Region hit testing
@@ -362,6 +382,10 @@ public final class CreativeTabTools extends AbstractWidget {
                 return Region.CLOSE;
             }
             return progress() <= 0f ? Region.SEARCH : Region.NONE;
+        }
+        int edit = editX();
+        if (Config.creativeEditButton() && mouseX >= edit && mouseX < edit + CELL_W) {
+            return Region.EDIT;
         }
         return Region.NONE;
     }
@@ -383,8 +407,8 @@ public final class CreativeTabTools extends AbstractWidget {
             return false;
         }
         int search = searchX();
-        int left = search;
-        int right = search + CELL_W;
+        int left = Config.creativeSearchButton() ? search : editX();
+        int right = Config.creativeEditButton() ? editX() + CELL_W : search + CELL_W;
         setX(left);
         setY(screen.getGuiTop() + BUTTON_Y);
         setWidth(right - left);
@@ -404,7 +428,7 @@ public final class CreativeTabTools extends AbstractWidget {
         Region hover = regionAt(mouseX, mouseY);
         refreshTooltip(hover);
         if (tooltip != null) {
-            int cellX = searchX();
+            int cellX = hover == Region.EDIT ? editX() : searchX();
             screen.setTooltipForNextRenderPass(tooltip,
                     WhiteTooltip.positioner(new ScreenRectangle(cellX, screen.getGuiTop() + BUTTON_Y, CELL_W, CELL_H)),
                     true);
@@ -436,6 +460,10 @@ public final class CreativeTabTools extends AbstractWidget {
                 cell(g, texture, search, buttonY, MERGED_U + shift);
             }
             g.setColor(1f, 1f, 1f, 1f);
+        }
+        if (Config.creativeEditButton()) {
+            boolean lit = hover == Region.EDIT || CreativeHint.lights(editButton(screen));
+            cell(g, EDIT_SPRITE.texture(fieldFill()), editX(), buttonY, lit ? HOVER_SHIFT : 0);
         }
     }
 
@@ -522,6 +550,7 @@ public final class CreativeTabTools extends AbstractWidget {
         tooltip = switch (hover) {
             case SEARCH -> Tooltip.create(Component.translatable("creativeretabbed.creative.tools.search"));
             case CLOSE -> Tooltip.create(Component.translatable("creativeretabbed.creative.tools.close"));
+            case EDIT -> Tooltip.create(Component.translatable("creativeretabbed.creative.tools.edit"));
             case NONE -> null;
         };
     }
@@ -545,6 +574,7 @@ public final class CreativeTabTools extends AbstractWidget {
         switch (region) {
             case SEARCH -> openSearch();
             case CLOSE -> close();
+            case EDIT -> CreativeHint.toggleChooser();
             case NONE -> {}
         }
         return true;

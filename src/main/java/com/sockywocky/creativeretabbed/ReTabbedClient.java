@@ -1,5 +1,6 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.TourMirror;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
@@ -99,7 +100,10 @@ public class ReTabbedClient {
     private static final KeyMapping SCREENSHOT_TEXT_KEY = new KeyMapping("key.creativeretabbed.screenshotText",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, "key.categories.creativeretabbed");
 
-    private static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_CONFIG_KEY, EDIT_TEXT_KEY,
+    private static final KeyMapping EDIT_TAB_KEY = new KeyMapping("key.creativeretabbed.editTab",
+            InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.creativeretabbed");
+
+    private static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_CONFIG_KEY, EDIT_TAB_KEY, EDIT_TEXT_KEY,
             TEXT_OVERLAY_KEY, SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY);
 
     private static final List<KeyMapping> DEV_KEY_MAPPINGS = List.of(EDIT_TEXT_KEY, TEXT_OVERLAY_KEY,
@@ -175,6 +179,7 @@ public class ReTabbedClient {
         if (screen instanceof CreativeModeInventoryScreen creative) {
             CreativePageButton.install(event, creative);
             CreativeTabTools.install(event, creative);
+            CreativeHint.installDevButtons(event, creative);
         }
         clearCacheButton = null;
         clearCacheLabel = null;
@@ -209,6 +214,22 @@ public class ReTabbedClient {
             event.setCanceled(true);
             return;
         }
+        if (!(event.getScreen() instanceof CreativeModeInventoryScreen screen)) {
+            return;
+        }
+        if (screen.getFocused() instanceof EditBox box && box.canConsumeInput()) {
+            return;
+        }
+        if (!EDIT_TAB_KEY.isActiveAndMatches(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))) {
+            return;
+        }
+        CreativeModeTab tab = CreativeModeInventoryScreenAccessor.getSelectedTab();
+        ResourceLocation tabId = tab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
+        if (tabId == null) {
+            return;
+        }
+        ScreenNav.push(screen, () -> new TabEditorScreen(tabId));
+        event.setCanceled(true);
     }
 
     private static boolean handleTextEditorKey(Screen screen, int keyCode, int scanCode) {
@@ -367,4 +388,5 @@ public class ReTabbedClient {
             stableTicks = 0;
         }
     }
+
 }
