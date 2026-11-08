@@ -435,6 +435,7 @@
   "creativeretabbed.bugreport.log": "Upload a screenshot (if possible) and your Minecraft log.",
   "creativeretabbed.bugreport.upload": "You should upload it to https://mclo.gs and share the link.",
   "creativeretabbed.bugreport.account": "You also have to have a GitHub account.",
+  "creativeretabbed.bugreport.diagnostics": "Copy the diagnostics below and paste them into your report too.",
   "creativeretabbed.bugreport.thanks": "Thanks for helping out!",
   "creativeretabbed.bugreport.openMclogs": "Open mclo.gs",
   "creativeretabbed.bugreport.openIssues": "Open GitHub Issues",

@@ -341,6 +341,15 @@ public final class CreativeHint {
     }
 
     private static Screen autoSettings(CreativeModeInventoryScreen screen, ModContainer container) {
+        if (Config.classicOrganizerLayout()) {
+            ClassicSettingsScreen root = new ClassicSettingsScreen(screen, container);
+            for (SettingsCatalog.Category category : SettingsCatalog.build()) {
+                if (AutoCombineRows.CATEGORY.equals(category.key())) {
+                    return new ClassicSettingsScreen.CategoryScreen(root, category);
+                }
+            }
+            return root;
+        }
         return new AllSettingsScreen(screen, container).follow("sameModDetection");
     }
 

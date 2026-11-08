@@ -1548,7 +1548,9 @@ public class SectionColorsScreen extends Screen {
             MenuTour.used(MenuTour.Spot.SETTINGS_ARROW);
             ScreenSwoosh.pull(() -> {
                 leaveEditor();
-                return new AllSettingsScreen(this, container);
+                return classic
+                        ? new ClassicSettingsScreen(this, container)
+                        : new AllSettingsScreen(this, container);
             });
             return true;
         }
