@@ -358,7 +358,12 @@ public class ReTabbedClient {
             return;
         }
         if (done) {
-            return;
+            if (mc.level.registryAccess() == organizedFor) {
+                return;
+            }
+            done = false;
+            organizeAttempts = 0;
+            stableTicks = 0;
         }
         if (mc.level == lastSeenLevel) {
             stableTicks++;
@@ -384,9 +389,11 @@ public class ReTabbedClient {
         }
         if (succeeded || organizeAttempts >= MAX_ORGANIZE_ATTEMPTS) {
             done = true;
+            organizedFor = mc.level.registryAccess();
         } else {
             stableTicks = 0;
         }
     }
 
+    private static Object organizedFor;
 }
