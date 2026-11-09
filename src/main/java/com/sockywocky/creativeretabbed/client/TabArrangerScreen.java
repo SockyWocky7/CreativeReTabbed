@@ -13,15 +13,11 @@ import net.mcexpanded.fancytabsections.FancyTabSections;
 import net.mcexpanded.fancytabsections.Section.Section;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.CreativeModeTab;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.CreativeModeTabRegistry;
 
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
@@ -31,121 +27,118 @@ import com.sockywocky.creativeretabbed.ReTabbed;
 
 public class TabArrangerScreen extends Screen {
 
-    private static final int IW = 195;
-    private static final int IH = 136;
-    private static final int TAB_W = 26;
-    private static final int TAB_H = 32;
-    private static final int PITCH = 27;
-    private static final int PER_PAGE = 10;
-    private static final int SLIDE_MS = 130;
-    private static final long EDGE_CYCLE_MS = 400;
+    // Constants
+    private static final int TOOL = 20;
+    private static final int STRIP_TOP = 4;
+    private static final int STRIP_H = 26;
 
-    private static final int SLOT = 26;
-    private static final int SGAP = 1;
-    private static final int CARD_H = 66;
-    private static final int CARD_GAP = 6;
-
-    private static final int ZONE_MARGIN = 10;
-    private static final int ZONE_MIN_W = 20;
-    private static final int ZONE_MAX_W = 64;
-    private static final float SNAP_DIST = 80f;
-
-    private final Screen returnTo;
+    // State
     private final List<CreativeModeTab> order = new ArrayList<>();
 
-    private boolean pagesMode;
-    private int page;
-    private int containerX;
-    private int containerY;
-    private int zoneW;
-
-    private boolean barDragging;
-    private int panelX;
-    private int panelY;
-    private int panelW;
-    private int panelH;
-    private int cardCols;
-    private int cardW;
-    private int scrollRow;
-
-    private int dragFrom = -1;
-    private int dragTarget = -1;
-    private CreativeModeTab dragTab;
+    private ArrangerBoard board;
     private final UndoStack<List<CreativeModeTab>> history = new UndoStack<>();
     private Button undoButton;
     private Button redoButton;
-    private boolean dragging;
-    private long lastEdgeCycle;
-    private boolean dirty;
+    private ToolIconButton addPageButton;
+    private ToolIconButton moreButton;
+    private EditorMenu menu;
+    private int stripDivider;
+    // Guided tour
+    private final MenuTour tour = new MenuTour(Config.Tour.ARRANGER, this::tourReady)
+            .add(MenuTour.page("arranger.move", MenuTour.Kind.PLAIN)
+                    .pic(MenuTour.Pic.BOARD_MOVE, this::tourTabs)
+                    .target(() -> board.pageRect(0)))
+            .add(MenuTour.page("arranger.pages", MenuTour.Kind.PLAIN)
+                    .pic(MenuTour.Pic.BOARD_PAGE, this::tourTabs)
+                    .target(this::pagesRect))
+            .add(MenuTour.page("arranger.undo", MenuTour.Kind.LAST)
+                    .target(this::toolsRect));
 
-    private int zoneLeftX;
-    private int zoneRightX;
-
-    private final Map<ResourceLocation, Slide> slides = new HashMap<>();
-
-    private static final class Slide {
-        float fromX;
-        float fromY;
-        int toX;
-        int toY;
-        long start;
-    }
-
-    public TabArrangerScreen(Screen returnTo) {
+    // Construction
+    public TabArrangerScreen() {
         super(Component.translatable("creativeretabbed.arranger.title"));
-        this.returnTo = returnTo;
     }
 
+    // Tour targets
+    private boolean tourReady() {
+        return board != null && menu == null && !board.busy();
+    }
+
+    private Object tourTabs() {
+        return new ArrayList<>(order);
+    }
+
+    private MenuTour.Rect pagesRect() {
+        return board.canAdd() ? MenuTour.Rect.of(addPageButton) : board.headerRect(0);
+    }
+
+    private MenuTour.Rect toolsRect() {
+        MenuTour.Rect undo = MenuTour.Rect.of(undoButton);
+        return undo == null ? MenuTour.Rect.of(moreButton) : undo.union(MenuTour.Rect.of(moreButton));
+    }
+
+    // Setup
     @Override
     protected void init() {
         if (order.isEmpty()) {
-            order.addAll(arrangeableTabs());
+            order.addAll(arrangeableSlots());
         }
-        pagesMode = true;
-
-        int by;
-        if (pagesMode) {
-            panelX = 8;
-            panelY = 34;
-            panelW = this.width - 16;
-            panelH = this.height - 38 - panelY;
-            int rowW = 5 * SLOT + 4 * SGAP;
-            int cardMin = rowW + 22;
-            int inner = panelW - 14;
-            cardCols = Mth.clamp((inner + CARD_GAP) / (cardMin + CARD_GAP), 1, 4);
-            cardW = (inner - CARD_GAP * (cardCols - 1)) / cardCols;
-            by = this.height - 24;
-        } else {
-            containerX = (this.width - IW) / 2;
-            containerY = Math.max(60, (this.height - IH) / 2 - 12);
-            zoneW = Mth.clamp((containerX - 2 * ZONE_MARGIN) / 2, ZONE_MIN_W, ZONE_MAX_W);
-            zoneLeftX = ZONE_MARGIN;
-            zoneRightX = this.width - ZONE_MARGIN - zoneW;
-            by = Math.min(containerY + IH + TAB_H + 24, this.height - 24);
+        menu = null;
+        if (board == null) {
+            board = new ArrangerBoard(order, this::commitBoard, this.font);
         }
-
-        int bw = 76;
-        int uw = 46;
-        int total = uw + uw + bw + 52 + 52 + 16;
-        int bx = (this.width - total) / 2;
-        undoButton = addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.undo"),
-                        b -> undo()).bounds(bx, by, uw, 20)
-                .tooltip(Tooltip.create(Component.translatable("creativeretabbed.undo.tooltip")))
-                .build());
-        redoButton = addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.redo"),
-                        b -> redo()).bounds(bx + uw + 4, by, uw, 20)
-                .tooltip(Tooltip.create(Component.translatable("creativeretabbed.redo.tooltip")))
-                .build());
-        refreshHistoryButtons();
-        bx += uw + uw + 8;
-        addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.arranger.reset"),
-                        b -> resetOrder()).bounds(bx, by, bw, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.save"),
-                        b -> save()).bounds(bx + bw + 4, by, 52, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"),
-                        b -> onClose()).bounds(bx + bw + 60, by, 52, 20).build());
+        board.resize(this.width, STRIP_TOP, STRIP_H, STRIP_TOP + STRIP_H + 4, this.height - 6);
+        initStrip();
     }
 
+    // Toolbar
+    private int stripToolY() {
+        return STRIP_TOP + (STRIP_H - TOOL) / 2;
+    }
+
+    private ToolIconButton tool(int x, ToolGlyph glyph, Component label, Button.OnPress press) {
+        return addRenderableWidget(new ToolIconButton(x, stripToolY(), TOOL, glyph, label, press)
+                .look(ToolIconButton.Look.GHOST)
+                .tooltip(label));
+    }
+
+    private void initStrip() {
+        tool(12, ToolGlyph.BACK, Component.translatable("gui.back"), b -> onClose());
+        int x = this.width - 12 - TOOL;
+        moreButton = tool(x, ToolGlyph.MORE, Component.translatable("creativeretabbed.tabs.more"),
+                b -> toggleMenu());
+        moreButton.lit(() -> menu != null);
+        x -= 5;
+        stripDivider = x;
+        x -= 4 + TOOL;
+        redoButton = tool(x, ToolGlyph.REDO, Component.translatable("creativeretabbed.redo.tooltip"),
+                b -> redo());
+        x -= 2 + TOOL;
+        undoButton = tool(x, ToolGlyph.UNDO, Component.translatable("creativeretabbed.undo.tooltip"),
+                b -> undo());
+        x -= 2 + TOOL;
+        addPageButton = tool(x, ToolGlyph.PLUS, Component.translatable("creativeretabbed.board.newPage"),
+                b -> board.addPage());
+        addPageButton.lit(board::newPageLit);
+        board.newPageTarget(x, stripToolY(), TOOL, TOOL);
+        refreshHistoryButtons();
+    }
+
+    // Overflow menu
+    private void toggleMenu() {
+        if (menu != null) {
+            menu = null;
+            return;
+        }
+        menu = new EditorMenu(this.font, moreButton.getX() + TOOL, moreButton.getY() + TOOL + 2, true, false,
+                List.of(EditorMenu.Item.of(Component.translatable("creativeretabbed.arranger.reset"),
+                        this::resetOrder),
+                        EditorMenu.Item.of(Component.translatable("creativeretabbed.tour.replayHere"),
+                                tour::replay)),
+                this.width, this.height);
+    }
+
+    // Tab lists
     static Set<ResourceLocation> foldedAway() {
         Set<ResourceLocation> folded = new HashSet<>(AbsorbedTabs.IDS);
         folded.addAll(foldedParents().keySet());
@@ -182,7 +175,11 @@ public class TabArrangerScreen extends Screen {
         return out;
     }
 
-    static List<CreativeModeTab> arrangeableTabs() {
+    static List<CreativeModeTab> arrangeableSlots() {
+        return TabOrder.slots(registryTabs());
+    }
+
+    private static List<CreativeModeTab> registryTabs() {
         Set<ResourceLocation> folded = foldedAway();
         List<CreativeModeTab> all = new ArrayList<>();
         List<CreativeModeTab> withItems = new ArrayList<>();
@@ -199,300 +196,46 @@ public class TabArrangerScreen extends Screen {
                 withItems.add(tab);
             }
         }
-        return TabOrder.apply(withItems.isEmpty() ? all : withItems);
+        return withItems.isEmpty() ? all : withItems;
     }
 
-    private int pageCount() {
-        return Math.max(1, (order.size() + PER_PAGE - 1) / PER_PAGE);
+    // Board commits
+    private void commitBoard(List<CreativeModeTab> next) {
+        history.push(new ArrayList<>(order));
+        applyOrder(next);
     }
 
-    private int barTrackX() {
-        return panelX + panelW - 8;
-    }
-
-    private int barTrackTop() {
-        return panelY + 2;
-    }
-
-    private int barTrackH() {
-        return panelH - 4;
-    }
-
-    private int cardRows() {
-        if (!pagesMode || cardCols <= 0) {
-            return 0;
-        }
-        return (pageCount() + cardCols - 1) / cardCols;
-    }
-
-    private int barThumbH() {
-        return Math.max(10, barTrackH() * visibleCardRows() / Math.max(1, cardRows()));
-    }
-
-    private boolean overScrollbar(double mouseX, double mouseY) {
-        if (maxScrollRow() <= 0) {
-            return false;
-        }
-        int trackX = barTrackX();
-        return mouseX >= trackX - 2 && mouseX < trackX + 6
-                && mouseY >= barTrackTop() && mouseY < barTrackTop() + barTrackH();
-    }
-
-    private void dragScrollbar(double mouseY) {
-        int max = maxScrollRow();
-        if (max <= 0) {
-            return;
-        }
-        int thumbH = barThumbH();
-        float usable = Math.max(1, barTrackH() - thumbH);
-        float fraction = (float) (mouseY - barTrackTop() - thumbH / 2.0) / usable;
-        int before = scrollRow;
-        scrollRow = Mth.clamp(Math.round(fraction * max), 0, max);
-    }
-
-    private int visibleCardRows() {
-        return Math.max(1, (panelH - 8 + CARD_GAP) / (CARD_H + CARD_GAP));
-    }
-
-    private int maxScrollRow() {
-        return Math.max(0, cardRows() - visibleCardRows());
-    }
-
-    private int hitIndex(double mouseX, double mouseY) {
-        return pagesMode ? hitIndexPages(mouseX, mouseY) : hitIndexScreen(mouseX, mouseY);
-    }
-
-    private int tabsOriginX() {
-        int columns = 5 + Math.max(1, CreativeModeTabRegistry.getDefaultTabs().size() / 2);
-        return containerX + (IW - ((columns - 1) * PITCH + TAB_W)) / 2;
-    }
-
-    private int hitIndexScreen(double mouseX, double mouseY) {
-        int tabsX = tabsOriginX();
-        for (int cell = 0; cell < PER_PAGE; cell++) {
-            int x = tabsX + (cell % 5) * PITCH;
-            int y = cell / 5 == 0 ? containerY - TAB_H : containerY + IH;
-            if (mouseX >= x && mouseX < x + TAB_W && mouseY >= y && mouseY < y + TAB_H) {
-                return page * PER_PAGE + cell;
-            }
-        }
-        return -1;
-    }
-
-    private int hitIndexPages(double mouseX, double mouseY) {
-        if (mouseX < panelX || mouseX > panelX + panelW || mouseY < panelY || mouseY > panelY + panelH) {
-            return -1;
-        }
-        int rows = visibleCardRows();
-        for (int ry = 0; ry < rows; ry++) {
-            for (int cx = 0; cx < cardCols; cx++) {
-                int pageIndex = (scrollRow + ry) * cardCols + cx;
-                if (pageIndex >= pageCount()) {
-                    continue;
-                }
-                int px = panelX + 5 + cx * (cardW + CARD_GAP);
-                int py = panelY + 4 + ry * (CARD_H + CARD_GAP);
-                int rowW = 5 * SLOT + 4 * SGAP;
-                int gx = px + Math.max(3, (cardW - rowW) / 2);
-                for (int cell = 0; cell < PER_PAGE; cell++) {
-                    int sx = gx + (cell % 5) * (SLOT + SGAP);
-                    int sy = py + 15 + (cell / 5) * 25;
-                    if (mouseX >= sx && mouseX < sx + SLOT && mouseY >= sy && mouseY < sy + 24) {
-                        return pageIndex * PER_PAGE + cell;
-                    }
-                }
-            }
-        }
-        return -1;
-    }
-
+    // Mouse input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && overScrollbar(mouseX, mouseY)) {
-            barDragging = true;
-            dragScrollbar(mouseY);
+        if (tour.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-        int index = hitIndex(mouseX, mouseY);
-        if (index >= 0 && index < order.size() && button == 0) {
-            dragFrom = index;
-            dragTarget = index;
-            dragTab = order.get(index);
-            dragging = true;
+        if (menu != null) {
+            if (button == 0 && menu.click(mouseX, mouseY)) {
+                menu = null;
+            } else if (!menu.contains(mouseX, mouseY)) {
+                menu = null;
+            }
             return true;
         }
-        if (button == 0 && !pagesMode) {
-            if (overZone(zoneLeftX, mouseX, mouseY) && page > 0) {
-                page--;
-                return true;
-            }
-            if (overZone(zoneRightX, mouseX, mouseY) && page < pageCount() - 1) {
-                page++;
-                return true;
-            }
+        if (board.mouseClicked(mouseX, mouseY, button)) {
+            return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
-    private int zoneTop() {
-        return containerY - TAB_H - 6;
-    }
-
-    private int zoneHeight() {
-        return IH + TAB_H * 2 + 12;
-    }
-
-    private boolean overZone(int x, double mouseX, double mouseY) {
-        return mouseX >= x && mouseX < x + zoneW
-                && mouseY >= zoneTop() && mouseY < zoneTop() + zoneHeight();
-    }
-
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        if (barDragging) {
-            dragScrollbar(mouseY);
+        if (board.mouseDragged(mouseX, mouseY)) {
             return true;
         }
-        if (!dragging) {
-            return super.mouseDragged(mouseX, mouseY, button, dx, dy);
-        }
-        long now = System.currentTimeMillis();
-        if (now - lastEdgeCycle >= EDGE_CYCLE_MS) {
-            if (pagesMode) {
-                if (mouseY < panelY + 12 && scrollRow > 0) {
-                    scrollRow--;
-                    lastEdgeCycle = now;
-                } else if (mouseY > panelY + panelH - 12 && scrollRow < maxScrollRow()) {
-                    scrollRow++;
-                    lastEdgeCycle = now;
-                }
-            } else if (overZone(zoneLeftX, mouseX, mouseY) && page > 0) {
-                page--;
-                lastEdgeCycle = now;
-            } else if (overZone(zoneRightX, mouseX, mouseY) && page < pageCount() - 1) {
-                page++;
-                lastEdgeCycle = now;
-            }
-        }
-        int hit = hitIndex(mouseX, mouseY);
-        if (hit >= 0) {
-            dragTarget = Mth.clamp(hit, 0, order.size() - 1);
-        }
-        return true;
-    }
-
-    private CreativeModeTab previewHover(int mouseX, int mouseY, int tabsX, List<CreativeModeTab> pinned) {
-        List<CreativeModeTab> view = previewOrder();
-        for (int cell = 0; cell < PER_PAGE; cell++) {
-            int index = page * PER_PAGE + cell;
-            if (index >= view.size()) {
-                continue;
-            }
-            int row = cell / 5;
-            int x = tabsX + (cell % 5) * PITCH;
-            int y = row == 0 ? containerY - TAB_H : containerY + IH;
-            if (mouseX >= x && mouseX < x + TAB_W && mouseY >= y && mouseY < y + TAB_H) {
-                return view.get(index);
-            }
-        }
-        for (int i = 0; i < pinned.size(); i++) {
-            boolean top = i < pinned.size() / 2;
-            int x = tabsX + (5 + (i % Math.max(1, pinned.size() / 2))) * PITCH;
-            int y = top ? containerY - TAB_H : containerY + IH;
-            if (mouseX >= x && mouseX < x + TAB_W && mouseY >= y && mouseY < y + TAB_H) {
-                return pinned.get(i);
-            }
-        }
-        return null;
-    }
-
-    private void renderPreviewItems(GuiGraphics g, CreativeModeTab tab, int gridX) {
-        if (tab == null || tab.getDisplayItems() == null) {
-            return;
-        }
-        int slot = 0;
-        for (ItemStack stack : tab.getDisplayItems()) {
-            if (slot >= 45) {
-                break;
-            }
-            int x = gridX + (slot % 9) * 18 + 1;
-            int y = containerY + 18 + (slot / 9) * 18 + 1;
-            SafeIcon.render(g, stack, x, y);
-            slot++;
-        }
-    }
-
-    private List<CreativeModeTab> previewOrder() {
-        if (!dragging || dragFrom < 0 || dragTarget < 0 || dragFrom >= order.size()) {
-            return order;
-        }
-        List<CreativeModeTab> out = new ArrayList<>(order);
-        CreativeModeTab moved = out.remove(dragFrom);
-        out.add(Mth.clamp(dragTarget, 0, out.size()), moved);
-        return out;
-    }
-
-    private float[] slidePos(CreativeModeTab tab, int x, int y) {
-        ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
-        if (id == null) {
-            return new float[] {x, y};
-        }
-        long now = System.currentTimeMillis();
-        Slide slide = slides.get(id);
-        if (slide == null) {
-            slide = new Slide();
-            slide.fromX = x;
-            slide.fromY = y;
-            slide.toX = x;
-            slide.toY = y;
-            slide.start = now - SLIDE_MS;
-            slides.put(id, slide);
-        } else if (slide.toX != x || slide.toY != y) {
-            float t = slideEase(slide.start, now);
-            float cx = Mth.lerp(t, slide.fromX, slide.toX);
-            float cy = Mth.lerp(t, slide.fromY, slide.toY);
-            if (!dragging || Math.abs(x - cx) > SNAP_DIST || Math.abs(y - cy) > SNAP_DIST) {
-                cx = x;
-                cy = y;
-            }
-            slide.fromX = cx;
-            slide.fromY = cy;
-            slide.toX = x;
-            slide.toY = y;
-            slide.start = now;
-        }
-        float t = slideEase(slide.start, now);
-        return new float[] {Mth.lerp(t, slide.fromX, slide.toX), Mth.lerp(t, slide.fromY, slide.toY)};
-    }
-
-    private static float slideEase(long start, long now) {
-        float t = Mth.clamp((now - start) / (float) SLIDE_MS, 0f, 1f);
-        float inv = 1f - t;
-        return 1f - inv * inv * inv;
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (barDragging) {
-            barDragging = false;
-            return true;
-        }
-        if (dragging) {
-            if (button != 0) {
-                return true;
-            }
-            List<CreativeModeTab> committed = new ArrayList<>(previewOrder());
-            if (!committed.equals(order)) {
-                history.push(new ArrayList<>(order));
-                order.clear();
-                order.addAll(committed);
-                dirty = true;
-                refreshHistoryButtons();
-            }
-            dragging = false;
-            dragFrom = -1;
-            dragTarget = -1;
-            dragTab = null;
+        if (button == 0 && board.mouseReleased()) {
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
@@ -500,34 +243,33 @@ public class TabArrangerScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (pagesMode) {
-            int beforeRow = scrollRow;
-            int maxRow = maxScrollRow();
-            scrollRow = Mth.clamp(scrollRow - (int) Math.signum(scrollY), 0, maxRow);
+        if (tour.covers(mouseX, mouseY)) {
             return true;
         }
-        int beforePage = page;
-        page = Mth.clamp(page - (int) Math.signum(scrollY), 0, pageCount() - 1);
-        return true;
+        return board.mouseScrolled(scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
+    // Order changes
     private void applyOrder(List<CreativeModeTab> next) {
         order.clear();
         order.addAll(next);
-        dirty = true;
-        applyLive();
+        save();
         refreshHistoryButtons();
     }
 
+    private boolean midDrag() {
+        return board != null && board.busy();
+    }
+
     private void undo() {
-        if (!history.canUndo()) {
+        if (!history.canUndo() || midDrag()) {
             return;
         }
         applyOrder(history.undo(new ArrayList<>(order)));
     }
 
     private void redo() {
-        if (!history.canRedo()) {
+        if (!history.canRedo() || midDrag()) {
             return;
         }
         applyOrder(history.redo(new ArrayList<>(order)));
@@ -542,8 +284,16 @@ public class TabArrangerScreen extends Screen {
         }
     }
 
+    // Keyboard input
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (tour.keyPressed(keyCode)) {
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && menu != null) {
+            menu = null;
+            return true;
+        }
         if (Screen.hasControlDown()) {
             if (keyCode == GLFW.GLFW_KEY_Z && Screen.hasShiftDown()) {
                 redo();
@@ -561,215 +311,70 @@ public class TabArrangerScreen extends Screen {
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
+    // Saving
     private void resetOrder() {
         history.push(new ArrayList<>(order));
         Config.setTabOrder(List.of());
         order.clear();
-        order.addAll(arrangeableTabs());
-        dirty = false;
+        order.addAll(arrangeableSlots());
         applyLive();
         refreshHistoryButtons();
     }
 
     private void save() {
-        List<ResourceLocation> ids = new ArrayList<>(order.size());
-        for (CreativeModeTab tab : order) {
-            ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
-            if (id != null) {
-                ids.add(id);
-            }
-        }
-        Config.setTabOrder(ids);
-        dirty = false;
+        Config.setTabOrder(TabOrder.toIds(order));
         applyLive();
+        Feedback.applied(Component.translatable("creativeretabbed.arranger.saved"));
     }
 
     private void applyLive() {
         ReTabbed.refreshTabLayout(ClientRegistries.displayParams());
     }
 
+    // Closing
     @Override
     public void onClose() {
-        if (!dirty) {
-            ScreenNav.back();
-            return;
-        }
-        this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
-            if (confirmed) {
-                save();
-            } else {
-                dirty = false;
-                order.clear();
-                order.addAll(arrangeableTabs());
-                applyLive();
-            }
-            ScreenNav.back();
-        }, Component.translatable("creativeretabbed.colors.unsaved.title"),
-                Component.translatable("creativeretabbed.arranger.unsaved.message"),
-                Component.translatable("creativeretabbed.colors.unsaved.save"),
-                Component.translatable("creativeretabbed.colors.unsaved.discard")));
+        ScreenNav.back();
     }
 
-    private static void box(GuiGraphics g, int x, int y, int w, int h, int fill, int light, int dark) {
+    @Override
+    public void removed() {
+        tour.close();
+        super.removed();
+    }
+
+    // Rendering
+    static void box(GuiGraphics g, int x, int y, int w, int h, int fill, int light, int dark) {
         g.fill(x, y, x + w, y + h, fill);
-        g.fill(x, y, x + w, y + 1, light);
-        g.fill(x, y, x + 1, y + h, light);
-        g.fill(x, y + h - 1, x + w, y + h, dark);
+        g.fill(x, y, x + w - 1, y + 1, light);
+        g.fill(x, y + 1, x + 1, y + h - 1, light);
+        g.fill(x, y + h - 1, x + w - 1, y + h, dark);
         g.fill(x + w - 1, y, x + w, y + h, dark);
     }
 
     @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(g, mouseX, mouseY, partialTick);
+        GlassSkin.panel(g, 8, STRIP_TOP, this.width - 16, STRIP_H);
+        int y = stripToolY();
+        g.fill(stripDivider, y + 3, stripDivider + 1, y + TOOL - 3, 0x60FFFFFF);
+        g.drawString(this.font, this.title, 12 + TOOL + 6, STRIP_TOP + (STRIP_H - 8) / 2,
+                GlassSkin.titleTextColor(), GlassSkin.shadow());
+    }
+
+    @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        ArrangerSkin skin = ArrangerSkin.current();
-        g.drawCenteredString(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
-
-        if (pagesMode) {
-            renderPages(g, mouseX, mouseY, skin);
-        } else {
-            renderScreen(g, mouseX, mouseY, skin);
+        boolean masked = (menu != null && menu.contains(mouseX, mouseY)) || tour.covers(mouseX, mouseY);
+        int mx = masked ? -1000 : mouseX;
+        int my = masked ? -1000 : mouseY;
+        addPageButton.active = board.canAdd();
+        super.render(g, mx, my, partialTick);
+        board.render(g, mx, my);
+        if (menu != null) {
+            GlassDropdown.begin(g);
+            menu.render(g, this.font, mouseX, mouseY);
+            GlassDropdown.end(g);
         }
-
-        if (dragging && dragTab != null) {
-            box(g, mouseX - 13, mouseY - 16, TAB_W, TAB_H, skin.tabSelected(), skin.tabSelectedEdge(),
-                    skin.tabSelectedEdge());
-            SafeIcon.render(g, SafeIcon.of(dragTab), mouseX - 8, mouseY - 8);
-        } else {
-            int index = hitIndex(mouseX, mouseY);
-            if (index >= 0 && index < order.size()) {
-                g.renderTooltip(this.font, order.get(index).getDisplayName(), mouseX, mouseY);
-            }
-        }
-    }
-
-    private void renderScreen(GuiGraphics g, int mouseX, int mouseY, ArrangerSkin skin) {
-        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.arranger.page",
-                page + 1, pageCount()), this.width / 2, containerY - 46, 0xFFFFFFFF);
-
-        drawZone(g, zoneLeftX, zoneTop(), zoneHeight(), "<",
-                overZone(zoneLeftX, mouseX, mouseY) && page > 0, page > 0);
-        drawZone(g, zoneRightX, zoneTop(), zoneHeight(), ">",
-                overZone(zoneRightX, mouseX, mouseY) && page < pageCount() - 1,
-                page < pageCount() - 1);
-
-        box(g, containerX, containerY, IW, IH, skin.panel(), skin.panelEdgeLight(), skin.panelEdgeDark());
-        g.drawString(this.font, Component.translatable("creativeretabbed.arranger.preview"),
-                containerX + 8, containerY + 6, skin.title(), false);
-        List<CreativeModeTab> pinnedTabs = CreativeModeTabRegistry.getDefaultTabs();
-        int tabsX = tabsOriginX();
-        CreativeModeTab hovered = previewHover(mouseX, mouseY, tabsX, pinnedTabs);
-        int gridX = containerX + (IW - 9 * 18) / 2;
-        for (int row = 0; row < 5; row++) {
-            for (int col = 0; col < 9; col++) {
-                box(g, gridX + col * 18, containerY + 18 + row * 18, 18, 18,
-                        skin.slot(), skin.slotEdgeLight(), skin.slotEdgeDark());
-            }
-        }
-
-        renderPreviewItems(g, hovered, gridX);
-
-        List<CreativeModeTab> view = previewOrder();
-        for (int cell = 0; cell < PER_PAGE; cell++) {
-            int index = page * PER_PAGE + cell;
-            int row = cell / 5;
-            int x = tabsX + (cell % 5) * PITCH;
-            int y = row == 0 ? containerY - TAB_H : containerY + IH;
-            if (index >= view.size()) {
-                box(g, x, y, TAB_W, TAB_H, 0x40000000, 0x1AFFFFFF, 0x1AFFFFFF);
-                continue;
-            }
-            CreativeModeTab tab = view.get(index);
-            if (dragging && tab == dragTab) {
-                box(g, x, y, TAB_W, TAB_H, MenuSkin.accent(0x66C89A3E),
-                        MenuSkin.accent(GlassSkin.DEFAULT_ACCENT), MenuSkin.accent(GlassSkin.DEFAULT_ACCENT));
-                continue;
-            }
-            float[] pos = slidePos(tab, x, y);
-            int px = Math.round(pos[0]);
-            int py = Math.round(pos[1]);
-            box(g, px, py, TAB_W, TAB_H, skin.tabIdle(), skin.tabIdleEdge(), skin.slotEdgeDark());
-            SafeIcon.render(g, SafeIcon.of(tab), px + 5, py + (row == 0 ? 8 : 10));
-        }
-
-        List<CreativeModeTab> pinned = pinnedTabs;
-        for (int i = 0; i < pinned.size(); i++) {
-            boolean top = i < pinned.size() / 2;
-            int col = 5 + (i % Math.max(1, pinned.size() / 2));
-            int x = tabsX + col * PITCH;
-            int y = top ? containerY - TAB_H : containerY + IH;
-            box(g, x, y, TAB_W, TAB_H, skin.tabLocked(), skin.tabLockedEdge(), skin.tabLockedEdge());
-            SafeIcon.render(g, SafeIcon.of(pinned.get(i)), x + 5, y + (top ? 8 : 10));
-        }
-
-        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.arranger.hint"),
-                this.width / 2, containerY + IH + TAB_H + 10, 0xFFAAAAAA);
-    }
-
-    private void renderPages(GuiGraphics g, int mouseX, int mouseY, ArrangerSkin skin) {
-        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.arranger.summary",
-                pageCount(), order.size()), this.width / 2, 21, 0xFFAAAAAA);
-
-        box(g, panelX, panelY, panelW, panelH, skin.panel(), skin.panelEdgeLight(), skin.panelEdgeDark());
-        g.enableScissor(panelX, panelY, panelX + panelW, panelY + panelH);
-
-        int rows = visibleCardRows();
-        int rowW = 5 * SLOT + 4 * SGAP;
-        List<CreativeModeTab> view = previewOrder();
-        for (int ry = 0; ry < rows; ry++) {
-            for (int cx = 0; cx < cardCols; cx++) {
-                int pageIndex = (scrollRow + ry) * cardCols + cx;
-                if (pageIndex >= pageCount()) {
-                    continue;
-                }
-                int px = panelX + 5 + cx * (cardW + CARD_GAP);
-                int py = panelY + 4 + ry * (CARD_H + CARD_GAP);
-                g.fill(px, py, px + cardW, py + CARD_H, 0x0DFFFFFF);
-                g.drawString(this.font, Component.translatable("creativeretabbed.tabs.page", pageIndex + 1),
-                        px + 4, py + 4, 0xFFAAAAAA, false);
-
-                int gx = px + Math.max(3, (cardW - rowW) / 2);
-                for (int cell = 0; cell < PER_PAGE; cell++) {
-                    int index = pageIndex * PER_PAGE + cell;
-                    int sx = gx + (cell % 5) * (SLOT + SGAP);
-                    int sy = py + 15 + (cell / 5) * 25;
-                    if (index >= view.size()) {
-                        box(g, sx, sy, SLOT, 24, 0x40000000, 0x1AFFFFFF, 0x1AFFFFFF);
-                        continue;
-                    }
-                    CreativeModeTab tab = view.get(index);
-                    if (dragging && tab == dragTab) {
-                        box(g, sx, sy, SLOT, 24, MenuSkin.accent(0x66C89A3E),
-                                MenuSkin.accent(GlassSkin.DEFAULT_ACCENT), MenuSkin.accent(GlassSkin.DEFAULT_ACCENT));
-                        continue;
-                    }
-                    float[] pos = slidePos(tab, sx, sy);
-                    int slotX = Math.round(pos[0]);
-                    int slotY = Math.round(pos[1]);
-                    box(g, slotX, slotY, SLOT, 24, skin.tabIdle(), skin.tabIdleEdge(), skin.slotEdgeDark());
-                    SafeIcon.render(g, SafeIcon.of(tab), slotX + 5, slotY + 4);
-                }
-            }
-        }
-        g.disableScissor();
-
-        int max = maxScrollRow();
-        if (max > 0) {
-            int trackX = barTrackX();
-            int thumbH = barThumbH();
-            int thumbY = barTrackTop() + (barTrackH() - thumbH) * scrollRow / max;
-            Scrollbar.paint(g, trackX, barTrackTop(), 6, barTrackH(), thumbY, thumbH,
-                    barDragging || overScrollbar(mouseX, mouseY));
-        }
-
-        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.arranger.hintPages"),
-                this.width / 2, panelY + panelH + 4, 0xFFAAAAAA);
-    }
-
-    private void drawZone(GuiGraphics g, int x, int y, int h, String glyph, boolean hot, boolean enabled) {
-        int fill = hot ? MenuSkin.accent(0x55C89A3E) : 0x6B000000;
-        int edge = hot ? MenuSkin.accent(GlassSkin.DEFAULT_ACCENT) : 0x1AFFFFFF;
-        box(g, x, y, zoneW, h, fill, edge, edge);
-        int color = enabled ? (hot ? 0xFFFFE37A : 0xFFAAAAAA) : 0xFF555555;
-        g.drawCenteredString(this.font, glyph, x + zoneW / 2, y + h / 2 - 4, color);
+        tour.render(g, this.font, this.width, this.height, mouseX, mouseY);
     }
 }

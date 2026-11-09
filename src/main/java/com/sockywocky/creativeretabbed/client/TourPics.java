@@ -1737,7 +1737,7 @@ final class TourPics {
         // Construction
         BoardPageScene(List<ItemStack> all) {
             super(5600, 2400, 480);
-            start = Mth.clamp((all.size() + TabOrder.PER_PAGE - 1) / TabOrder.PER_PAGE, 1, 12 - 1);
+            start = Mth.clamp((all.size() + TabOrder.PER_PAGE - 1) / TabOrder.PER_PAGE, 1, ArrangerBoard.MAX_PAGES - 1);
             icons = new ArrayList<>(all.subList(0, Math.min(all.size(), start * TabOrder.PER_PAGE)));
             while (icons.size() < start * TabOrder.PER_PAGE) {
                 icons.add(null);
@@ -1825,7 +1825,7 @@ final class TourPics {
         @Override
         void input(Input input, int t) {
             if (input == Input.PRESS) {
-                if (inside(cx, cy, newRect()) && pages.size() < 12) {
+                if (inside(cx, cy, newRect()) && pages.size() < ArrangerBoard.MAX_PAGES) {
                     int id = nextId++;
                     pages.add(id);
                     glides.put(id, new Glide(cellX(pages.size() - 1), cellY(pages.size() - 1)));
@@ -1927,10 +1927,10 @@ final class TourPics {
             g.drawString(font, Component.translatable("creativeretabbed.arranger.title"), 38, 13,
                     GlassSkin.titleTextColor(), GlassSkin.shadow());
 
-            if (press < 0 && !dragging && pages.size() < 12 && inside(cx, cy, newRect())) {
+            if (press < 0 && !dragging && pages.size() < ArrangerBoard.MAX_PAGES && inside(cx, cy, newRect())) {
                 g.fill(376, 8, 394, 26, 0x1CFFFFFF);
             }
-            ghostTool(g, 375, 7, ToolGlyph.PLUS, pages.size() < 12);
+            ghostTool(g, 375, 7, ToolGlyph.PLUS, pages.size() < ArrangerBoard.MAX_PAGES);
             ghostTool(g, 397, 7, ToolGlyph.UNDO, undo);
             ghostTool(g, 419, 7, ToolGlyph.REDO, false);
             g.fill(443, 10, 444, 24, 0x60FFFFFF);
@@ -1945,7 +1945,7 @@ final class TourPics {
 
             boolean idle = press < 0 && !dragging;
             boolean overTrash = dragging && inside(cx, cy, P_TRASH);
-            boolean overNew = idle && pages.size() < 12 && inside(cx, cy, newRect());
+            boolean overNew = idle && pages.size() < ArrangerBoard.MAX_PAGES && inside(cx, cy, newRect());
             int headHover = idle && pages.size() > 1 ? headerAt() : -1;
             List<Integer> list = dragging ? preview() : pages;
 

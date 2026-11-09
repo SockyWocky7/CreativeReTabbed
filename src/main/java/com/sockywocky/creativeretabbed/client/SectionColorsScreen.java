@@ -498,6 +498,9 @@ public class SectionColorsScreen extends Screen {
                     b -> ScreenNav.push(this, () -> new CreditsScreen()))
                     .tint(GlassSidebar.HEART_TINT)
                     .tooltip(Component.translatable("creativeretabbed.colors.credits")));
+            addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.style"),
+                            b -> ScreenNav.push(this, () -> new AccentColorScreen()))
+                    .bounds(styleX, footerY, panelX + panelW - styleX, CLASSIC_BUTTON_H).build());
             addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                     .bounds(panelX, this.height - CLASSIC_BUTTON_H - 4, panelW, CLASSIC_BUTTON_H).build());
         }
@@ -576,6 +579,9 @@ public class SectionColorsScreen extends Screen {
         }
         if (infoPage == InfoPane.Kind.CREDITS) {
             return 4;
+        }
+        if (pane instanceof AccentColorScreen) {
+            return 3;
         }
         if (pane instanceof PresetsScreen) {
             return 2;
@@ -796,6 +802,9 @@ public class SectionColorsScreen extends Screen {
                 .enabled(() -> !staleSections.isEmpty(), Component.translatable("creativeretabbed.colors.stale.none")));
         rows.add(GlassSidebar.Row.gap());
 
+        rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.style"),
+                        () -> openPane(new AccentColorScreen()))
+                .active(() -> pane instanceof AccentColorScreen));
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits"),
                         () -> openInfo(InfoPane.Kind.CREDITS))
                 .active(() -> infoPage == InfoPane.Kind.CREDITS));

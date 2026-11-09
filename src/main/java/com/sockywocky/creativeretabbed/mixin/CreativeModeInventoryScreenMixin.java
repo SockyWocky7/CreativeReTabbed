@@ -376,4 +376,20 @@ public abstract class CreativeModeInventoryScreenMixin {
         }
     }
 
+    @Inject(method = "init", at = @At(value = "INVOKE", target = "Ljava/util/List;isEmpty()Z", ordinal = 0),
+            require = 0)
+    private void creativeretabbed$insertGaps(CallbackInfo ci) {
+        List<CreativeModeTab> shown = new ArrayList<>();
+        for (CreativeTabsScreenPage page : this.pages) {
+            shown.addAll(((CreativeTabsScreenPageAccessor) (Object) page).creativeretabbed$tabs());
+        }
+        List<List<CreativeModeTab>> paged = TabOrder.pagesWithGaps(shown);
+        if (paged == null) {
+            return;
+        }
+        this.pages.clear();
+        for (List<CreativeModeTab> tabs : paged) {
+            this.pages.add(new CreativeTabsScreenPage(tabs));
+        }
+    }
 }

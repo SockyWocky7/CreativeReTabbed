@@ -326,7 +326,7 @@ public class TabStudioScreen extends Screen {
     // Navigation and group jumps
     private void openArranger() {
         MenuTour.used(MenuTour.Spot.ARRANGER);
-        ScreenNav.push(this, () -> new TabArrangerScreen(this));
+        ScreenNav.push(this, () -> new TabArrangerScreen());
     }
 
     private Group topGroup() {
