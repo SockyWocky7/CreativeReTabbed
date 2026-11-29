@@ -49,7 +49,8 @@ public class BugReportScreen extends Screen {
         addGap();
         addParagraph(Component.translatable("creativeretabbed.bugreport.thanks"), textW, MenuSkin.accent(0xFF55FF55));
 
-        int linkRowY = MenuLayout.doneY(this.height) - MenuLayout.ROW_H - MenuLayout.GAP;
+        int copyRowY = MenuLayout.doneY(this.height) - MenuLayout.ROW_H - MenuLayout.GAP;
+        int linkRowY = copyRowY - MenuLayout.ROW_H - MenuLayout.GAP;
         int blockH = lines.size() * LINE_H;
         int available = linkRowY - MenuLayout.GAP - MenuLayout.ROW_1;
         textTop = MenuLayout.ROW_1 + Math.max(0, (available - blockH) / 2);
@@ -61,11 +62,22 @@ public class BugReportScreen extends Screen {
         addRenderableWidget(GlassButton.of(Component.translatable("creativeretabbed.bugreport.openIssues"),
                         b -> openLink(Links.ISSUES))
                 .bounds(panelX + panelW - half, linkRowY, half, MenuLayout.ROW_H).build());
+        Button copy = GlassButton.of(Component.translatable("creativeretabbed.bugreport.copy"),
+                        b -> copyDiagnostics())
+                .bounds(panelX, copyRowY, panelW, MenuLayout.ROW_H).build();
+        copy.setTooltip(Tooltip.create(Component.translatable("creativeretabbed.bugreport.copy.tooltip")));
+        addRenderableWidget(copy);
         addRenderableWidget(GlassButton.of(Component.translatable("gui.done"), b -> onClose()).accent()
                 .bounds(panelX, MenuLayout.doneY(this.height), panelW, MenuLayout.ROW_H).build());
     }
 
     // Actions
+    private void copyDiagnostics() {
+        Diagnostics.copyToClipboard();
+        Feedback.info(Component.translatable("creativeretabbed.bugreport.copied"));
+    }
+
+    // Text lines
     private void addParagraph(Component text, int width, int color) {
         for (FormattedCharSequence line : this.font.split(text, width)) {
             lines.add(new Line(line, color));

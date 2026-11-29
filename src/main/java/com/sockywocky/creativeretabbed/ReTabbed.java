@@ -35,6 +35,7 @@ import com.sockywocky.creativeretabbed.mixin.CreativeModeInventoryScreenAccessor
 import com.sockywocky.creativeretabbed.mixin.CreativeModeTabsAccessor;
 import com.sockywocky.creativeretabbed.mixin.ItemPickerMenuAccessor;
 import com.sockywocky.creativeretabbed.grid.SectionItems;
+import com.sockywocky.creativeretabbed.perf.PerfLog;
 import com.sockywocky.creativeretabbed.reconcile.ReconcilePlan;
 
 import net.mcexpanded.fancytabsections.FTSInternal;
@@ -512,6 +513,7 @@ public class ReTabbed {
 
     private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params,
             ResourceLocation only) {
+        long perfStart = PerfLog.start();
         boolean current = builtUnderCurrentParams(params);
         Map<ResourceLocation, ReconcilePlan.Result<ItemStack>> changed = new LinkedHashMap<>();
         List<ResourceLocation> emptied = new ArrayList<>();
@@ -542,6 +544,7 @@ public class ReTabbed {
             applyReconcile(parent, snapshot, result, emptied);
             changed.put(parent, result);
         }
+        PerfLog.end(only == null ? "reconcile all" : "reconcile one tab", perfStart, PerfLog::registeredItems);
 
         // Log and rebuild changed tabs
         if (changed.isEmpty()) {
@@ -603,7 +606,9 @@ public class ReTabbed {
             CreativeModeTab source = id == null || layoutDriven ? null : sourceTabOf(parent, id);
             rebuild.add(source != null ? id : parent);
         }
+        long confirmStart = PerfLog.start();
         rebuildTabs(rebuild, params);
+        PerfLog.end("reconcile confirm rebuild", confirmStart, rebuild.size());
         ReconcilePlan.Result<ItemStack> second = planFor(parent, tab, sections, current, key);
         if (ReconcilePlan.sameRemovals(first, second, key)) {
             LOGGER.debug("[CRT] {} would lose {} item(s) at once; a fresh rebuild of {} agrees, so they are gone "
@@ -751,19 +756,24 @@ public class ReTabbed {
 
     // Rebuilding tab contents
     private static void rebuildTabs(Collection<ResourceLocation> ids, CreativeModeTab.ItemDisplayParameters params) {
-        for (ResourceLocation id : ids) {
-            CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
-            if (tab == null) {
-                continue;
+        RebuildLogFilter.begin();
+        try {
+            for (ResourceLocation id : ids) {
+                CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
+                if (tab == null) {
+                    continue;
+                }
+                try {
+                    ensureContentsEventCanFire(id);
+                    ModernFixCompat.clearMemoizedParams(tab);
+                    tab.buildContents(params);
+                } catch (Throwable t) {
+                    GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
+                            t);
+                }
             }
-            try {
-                ensureContentsEventCanFire(id);
-                ModernFixCompat.clearMemoizedParams(tab);
-                tab.buildContents(params);
-            } catch (Throwable t) {
-                GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
-                        t);
-            }
+        } finally {
+            RebuildLogFilter.end();
         }
     }
 
@@ -992,21 +1002,26 @@ public class ReTabbed {
         order.addAll(nonCategory);
 
         int completed = 0;
-        for (CreativeModeTab tab : order) {
-            ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
-            try {
-                ensureContentsEventCanFire(id);
-                ModernFixCompat.clearMemoizedParams(tab);
-                tab.buildContents(params);
-                completed++;
-            } catch (Throwable t) {
-                GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
-                        t);
+        RebuildLogFilter.begin();
+        try {
+            for (CreativeModeTab tab : order) {
+                ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
+                try {
+                    ensureContentsEventCanFire(id);
+                    ModernFixCompat.clearMemoizedParams(tab);
+                    tab.buildContents(params);
+                    completed++;
+                } catch (Throwable t) {
+                    GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
+                            t);
+                }
             }
+            LOGGER.debug("[CRT] forceRebuild: {}/{} tab(s) completed without throwing", completed, order.size());
+            CreativeModeTabsAccessor.setCachedParameters(params);
+            refreshSearchTrees(params);
+        } finally {
+            RebuildLogFilter.end();
         }
-        LOGGER.debug("[CRT] forceRebuild: {}/{} tab(s) completed without throwing", completed, order.size());
-        CreativeModeTabsAccessor.setCachedParameters(params);
-        refreshSearchTrees(params);
     }
 
     // Search tree refresh
@@ -1015,9 +1030,11 @@ public class ReTabbed {
         if (connection == null) {
             return;
         }
+        long perfStart = PerfLog.start();
         List<ItemStack> searchItems = List.copyOf(CreativeModeTabs.searchTab().getDisplayItems());
         connection.searchTrees().updateCreativeTooltips(params.holders(), searchItems);
         connection.searchTrees().updateCreativeTags(searchItems);
+        PerfLog.end("refreshSearchTrees", perfStart, searchItems.size());
     }
 
     // Public refresh entry points
@@ -1040,6 +1057,7 @@ public class ReTabbed {
             }
             return;
         }
+        long perfStart = PerfLog.start();
         syncForeignTabs(params);
         Set<ResourceLocation> ids = MANAGED_PARENTS;
         if (alsoRebuild != null && !MANAGED_PARENTS.contains(alsoRebuild)) {
@@ -1053,6 +1071,7 @@ public class ReTabbed {
         BannerRenderer.CURRENT_TAB = null;
         ForeignSections.invalidate();
         NativeItemsStore.flush();
+        PerfLog.end("refreshTabLayout", perfStart, PerfLog::registeredItems);
         GridInvariants.check("refreshTabLayout");
     }
 
@@ -1066,12 +1085,14 @@ public class ReTabbed {
         if (tabId == null || params == null) {
             return;
         }
+        long perfStart = PerfLog.start();
         Set<ResourceLocation> ids = Set.of(tabId);
         relayoutComposites(ids, params);
         rebuildTabs(ids, params);
         lastReconciledTab = null;
         BannerRenderer.CURRENT_TAB = null;
         refreshOpenCreativeScreen();
+        PerfLog.end("refreshTabRows", perfStart, PerfLog::registeredItems);
         GridInvariants.check("refreshTabRows");
     }
 
@@ -1085,8 +1106,10 @@ public class ReTabbed {
             return;
         }
         lastReconciledTab = null;
+        long perfStart = PerfLog.start();
         ((CreativeModeInventoryScreenAccessor) screen)
                 .invokeRefreshCurrentTabContents(selected.getDisplayItems());
+        PerfLog.end("refreshOpenCreativeScreen", perfStart, selected.getDisplayItems().size());
     }
 
     // Relayout of composite tabs

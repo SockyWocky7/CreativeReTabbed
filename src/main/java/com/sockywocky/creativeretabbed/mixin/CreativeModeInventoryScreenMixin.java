@@ -31,6 +31,7 @@ import com.sockywocky.creativeretabbed.client.SmoothGrid;
 import com.sockywocky.creativeretabbed.client.TabMotion;
 import com.sockywocky.creativeretabbed.client.WhiteTooltip;
 import com.sockywocky.creativeretabbed.ReTabbed;
+import com.sockywocky.creativeretabbed.perf.PerfLog;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -190,6 +191,14 @@ public abstract class CreativeModeInventoryScreenMixin {
     }
 
     // Time tab selection
+    @WrapMethod(method = "selectTab")
+    private void creativeretabbed$timeSelectTab(CreativeModeTab tab, Operation<Void> original) {
+        long start = PerfLog.start();
+        original.call(tab);
+        PerfLog.end("selectTab", start, () -> creativeretabbed$shownSize());
+    }
+
+    // Close tab tools on tab switch
     @Inject(method = "selectTab", at = @At("HEAD"))
     private void creativeretabbed$closeTabToolsOnSwitch(CreativeModeTab tab, CallbackInfo ci) {
         TabMotion.onSelect(selectedTab, tab);
@@ -226,6 +235,21 @@ public abstract class CreativeModeInventoryScreenMixin {
     }
 
     // Time the background render
+    @WrapMethod(method = "renderBg")
+    private void creativeretabbed$timeRenderBg(GuiGraphics guiGraphics, float partialTick, int mouseX,
+            int mouseY, Operation<Void> original) {
+        long start = PerfLog.start();
+        original.call(guiGraphics, partialTick, mouseX, mouseY);
+        PerfLog.end("creative renderBg", start, () -> creativeretabbed$shownSize());
+    }
+
+    // Helpers
+    private static int creativeretabbed$shownSize() {
+        return selectedTab == null || selectedTab.getDisplayItems() == null ? -1
+                : selectedTab.getDisplayItems().size();
+    }
+
+    // Hide folded tabs from the tab bar
     @WrapOperation(
             method = "init",
             at = @At(value = "INVOKE",
@@ -245,6 +269,25 @@ public abstract class CreativeModeInventoryScreenMixin {
         return TabOrder.apply(visible);
     }
 
+    // Insert gap tabs into pages
+    @Inject(method = "init", at = @At(value = "INVOKE", target = "Ljava/util/List;isEmpty()Z", ordinal = 0),
+            require = 0)
+    private void creativeretabbed$insertGaps(CallbackInfo ci) {
+        List<CreativeModeTab> shown = new ArrayList<>();
+        for (CreativeTabsScreenPage page : this.pages) {
+            shown.addAll(((CreativeTabsScreenPageAccessor) (Object) page).creativeretabbed$tabs());
+        }
+        List<List<CreativeModeTab>> paged = TabOrder.pagesWithGaps(shown);
+        if (paged == null) {
+            return;
+        }
+        this.pages.clear();
+        for (List<CreativeModeTab> tabs : paged) {
+            this.pages.add(new CreativeTabsScreenPage(tabs));
+        }
+    }
+
+    // Hide the stock page label
     @WrapOperation(
             method = "render",
             at = @At(value = "INVOKE",
@@ -335,9 +378,11 @@ public abstract class CreativeModeInventoryScreenMixin {
         CollapseSync.tick();
 
         ResourceLocation tabId = selectedTab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selectedTab);
+        long reconcileStart = PerfLog.start();
         if (ReTabbed.reconcileOnTabView(tabId)) {
             this.refreshCurrentTabContents(selectedTab.getDisplayItems());
         }
+        PerfLog.end("tab view reconcile", reconcileStart, () -> creativeretabbed$shownSize());
         CreativeHint.render((CreativeModeInventoryScreen) (Object) this, guiGraphics, mouseX, mouseY);
     }
 
@@ -376,20 +421,4 @@ public abstract class CreativeModeInventoryScreenMixin {
         }
     }
 
-    @Inject(method = "init", at = @At(value = "INVOKE", target = "Ljava/util/List;isEmpty()Z", ordinal = 0),
-            require = 0)
-    private void creativeretabbed$insertGaps(CallbackInfo ci) {
-        List<CreativeModeTab> shown = new ArrayList<>();
-        for (CreativeTabsScreenPage page : this.pages) {
-            shown.addAll(((CreativeTabsScreenPageAccessor) (Object) page).creativeretabbed$tabs());
-        }
-        List<List<CreativeModeTab>> paged = TabOrder.pagesWithGaps(shown);
-        if (paged == null) {
-            return;
-        }
-        this.pages.clear();
-        for (List<CreativeModeTab> tabs : paged) {
-            this.pages.add(new CreativeTabsScreenPage(tabs));
-        }
-    }
 }

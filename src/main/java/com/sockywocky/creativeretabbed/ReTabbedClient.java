@@ -1,7 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
-import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.TourMirror;
+import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
 import com.sockywocky.creativeretabbed.client.SectionIndexPanel;
@@ -37,6 +37,7 @@ import com.sockywocky.creativeretabbed.client.TitleThemes;
 import com.sockywocky.creativeretabbed.client.UpdateCheck;
 import com.sockywocky.creativeretabbed.client.WhiteTooltip;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeInventoryScreenAccessor;
+import com.sockywocky.creativeretabbed.perf.PerfLog;
 
 import java.util.List;
 
@@ -88,6 +89,9 @@ public class ReTabbedClient {
     private static final KeyMapping OPEN_CONFIG_KEY = new KeyMapping("key.creativeretabbed.openConfig",
             InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.creativeretabbed");
 
+    private static final KeyMapping EDIT_TAB_KEY = new KeyMapping("key.creativeretabbed.editTab",
+            InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.creativeretabbed");
+
     private static final KeyMapping EDIT_TEXT_KEY = new KeyMapping("key.creativeretabbed.editText",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F6, "key.categories.creativeretabbed");
 
@@ -99,9 +103,6 @@ public class ReTabbedClient {
 
     private static final KeyMapping SCREENSHOT_TEXT_KEY = new KeyMapping("key.creativeretabbed.screenshotText",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, "key.categories.creativeretabbed");
-
-    private static final KeyMapping EDIT_TAB_KEY = new KeyMapping("key.creativeretabbed.editTab",
-            InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.creativeretabbed");
 
     private static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_CONFIG_KEY, EDIT_TAB_KEY, EDIT_TEXT_KEY,
             TEXT_OVERLAY_KEY, SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY);
@@ -118,6 +119,7 @@ public class ReTabbedClient {
     private static boolean done = false;
     private static boolean remoteSyncStarted = false;
     private static ClientLevel lastSeenLevel;
+    private static Object organizedFor;
     private static int stableTicks = 0;
     private static int organizeAttempts = 0;
 
@@ -125,6 +127,7 @@ public class ReTabbedClient {
     public ReTabbedClient(ModContainer container, IEventBus modEventBus) {
         LegacyRename.run();
         LegacyKeybinds.capture();
+        RebuildLogFilter.install();
         DeclaredLooks.install(NativeRegistry::lookFor);
         NativeHostHooks.install(NativeRegistry::isConvertedHost, NativeRegistry::isBareForeignHost,
                 NativeRegistry::searchOnly);
@@ -379,7 +382,8 @@ public class ReTabbedClient {
         organizeAttempts++;
         boolean succeeded;
         try {
-            succeeded = ReTabbed.organize(ClientRegistries.displayParams());
+            succeeded = PerfLog.time("organize", PerfLog::registeredItems,
+                    () -> ReTabbed.organize(ClientRegistries.displayParams()));
         } catch (RuntimeException | LinkageError e) {
             GuardLog.report("organizing the creative tabs failed; trying again shortly", e);
             succeeded = false;
@@ -394,6 +398,4 @@ public class ReTabbedClient {
             stableTicks = 0;
         }
     }
-
-    private static Object organizedFor;
 }

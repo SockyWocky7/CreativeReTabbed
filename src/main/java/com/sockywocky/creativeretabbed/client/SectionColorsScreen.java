@@ -182,7 +182,7 @@ public class SectionColorsScreen extends Screen {
     private InfoPane.Kind infoPage;
     private Screen pane;
     private ColorEditorScreen editor;
-
+    private DevTray devTray;
     // Panel bounds
     private int sidebarX;
     private int sidebarW;
@@ -314,6 +314,7 @@ public class SectionColorsScreen extends Screen {
         }
 
         searchBox = null;
+        devTray = null;
         classic = Config.classicOrganizerLayout();
         if (classic) {
             infoPage = null;
@@ -431,9 +432,25 @@ public class SectionColorsScreen extends Screen {
                             this::musicShowing, b -> toggleMusic()));
                 }
                 if (DevMode.showsTools()) {
-                    addRenderableWidget(GlassButton.of(Component.translatable("creativeretabbed.bannerStudio.open"),
-                            b -> ScreenNav.push(this, BannerStudioScreen::new))
-                            .bounds(discX - 106, searchY, 102, SEARCH_H).build());
+                    devTray = new DevTray("organizer")
+                            .add(Component.translatable("creativeretabbed.banner.screenshot"),
+                                    () -> screenshotSelected(false),
+                                    () -> selectedEntry != null)
+                            .add(Component.translatable("creativeretabbed.banner.screenshot.text"),
+                                    () -> screenshotSelected(true),
+                                    () -> selectedEntry != null)
+                            .add(Component.translatable("creativeretabbed.banner.style.copy"),
+                                    () -> ColorPickerScreen.copyStyleFrom(selectedEntry.id()),
+                                    () -> selectedEntry != null)
+                            .add(Component.translatable("creativeretabbed.banner.style.paste"),
+                                    () -> ColorPickerScreen.pasteStyleOnto(selectedEntry.id()),
+                                    () -> selectedEntry != null
+                                            && ColorPickerScreen.hasCopiedStyle()
+                                            && ColorPickerScreen.styleEditable(selectedEntry.id()))
+                            .add(Component.translatable("creativeretabbed.bannerStudio.open"),
+                                    () -> ScreenNav.push(this, BannerStudioScreen::new));
+                    devTray.layout(this.font, musicButton != null ? musicButton.getX() - 4 : headerRight,
+                            searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
                 }
             } else {
                 // Info page contents
@@ -498,6 +515,10 @@ public class SectionColorsScreen extends Screen {
                     b -> ScreenNav.push(this, () -> new CreditsScreen()))
                     .tint(GlassSidebar.HEART_TINT)
                     .tooltip(Component.translatable("creativeretabbed.colors.credits")));
+            addRenderableWidget(new ToolIconButton(panelX + CLASSIC_BUTTON_H + CLASSIC_GAP, footerY,
+                    CLASSIC_BUTTON_H, ToolGlyph.BUG, Component.translatable("creativeretabbed.colors.bugReport"),
+                    b -> ScreenNav.push(this, () -> new BugReportScreen()))
+                    .tooltip(Component.translatable("creativeretabbed.colors.bugReport")));
             addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.style"),
                             b -> ScreenNav.push(this, () -> new AccentColorScreen()))
                     .bounds(styleX, footerY, panelX + panelW - styleX, CLASSIC_BUTTON_H).build());
@@ -677,6 +698,11 @@ public class SectionColorsScreen extends Screen {
     }
 
     // Pane state helpers
+    private boolean devTrayLive() {
+        return devTray != null && !classic && !priming && pane == null && editor == null && infoPage == null
+                && !musicShowing();
+    }
+
     private boolean paneOpen() {
         return !classic && (pane != null || editor != null || infoPage != null);
     }
@@ -956,7 +982,8 @@ public class SectionColorsScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
-        boolean overTray = tour.covers(realMouseX, realMouseY)
+        boolean overTray = (devTrayLive() && devTray.covers(realMouseX, realMouseY))
+                || tour.covers(realMouseX, realMouseY)
                 || (editor != null && editor.tourCovers(realMouseX, realMouseY))
                 || (pane instanceof EmbeddedPane p && p.tourCovers(realMouseX, realMouseY));
         int mouseX = overTray ? -1 : realMouseX;
@@ -1077,6 +1104,9 @@ public class SectionColorsScreen extends Screen {
         }
 
         renderArrows(g, mouseX, mouseY, delta);
+        if (devTrayLive()) {
+            devTray.render(g, this.font, realMouseX, realMouseY);
+        }
         tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
 
         if (popupEntry != null) {
@@ -1114,7 +1144,8 @@ public class SectionColorsScreen extends Screen {
 
     private void renderTip(GuiGraphics g, int mouseX, int mouseY, int textY) {
         int left = searchX + searchW + 8;
-        int right = (musicButton != null && musicButton.visible ? musicButton.getX() : headerRight) - 6;
+        int right = (devTray != null ? devTray.left()
+                : musicButton != null && musicButton.visible ? musicButton.getX() : headerRight) - 6;
         if (right - left < 40) {
             tipLeft = 0;
             tipRight = 0;
@@ -1441,7 +1472,7 @@ public class SectionColorsScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (tour.covers(mouseX, mouseY)
+        if ((devTrayLive() && devTray.covers(mouseX, mouseY)) || tour.covers(mouseX, mouseY)
                 || (editor != null && editor.tourCovers(mouseX, mouseY))
                 || (pane instanceof EmbeddedPane p && p.tourCovers(mouseX, mouseY))) {
             return true;
@@ -1477,6 +1508,9 @@ public class SectionColorsScreen extends Screen {
         if (tour.mouseClicked(mouseX, mouseY, button)
                 || (editor != null && editor.tourClicked(mouseX, mouseY, button))
                 || (pane instanceof EmbeddedPane p && p.tourClicked(mouseX, mouseY, button))) {
+            return true;
+        }
+        if (devTrayLive() && devTray.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
 
@@ -1794,6 +1828,11 @@ public class SectionColorsScreen extends Screen {
         } else {
             BannerScreenshot.capture(SectionBanner.WIDTH, SectionBanner.HEIGHT, label, draw);
         }
+    }
+
+    private void replayHints() {
+        CreativeHint.replay();
+        Feedback.info(Component.translatable("creativeretabbed.colors.sidebar.replayHints.done"));
     }
 
     // Stale sections
@@ -2872,11 +2911,6 @@ public class SectionColorsScreen extends Screen {
                 return base;
             }
         }
-    }
-
-    private void replayHints() {
-        CreativeHint.replay();
-        Feedback.info(Component.translatable("creativeretabbed.colors.sidebar.replayHints.done"));
     }
 }
 

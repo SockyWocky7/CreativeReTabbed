@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 
 import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
+import com.sockywocky.creativeretabbed.perf.PerfLog;
 
 @Mixin(Screen.class)
 public abstract class ScreenSwooshMixin {
@@ -31,6 +32,18 @@ public abstract class ScreenSwooshMixin {
     private float creativeretabbed$opacity = 1f;
 
     // Time screen init
+    @WrapMethod(method = "init(Lnet/minecraft/client/Minecraft;II)V")
+    private void creativeretabbed$timeInit(Minecraft minecraft, int width, int height, Operation<Void> original) {
+        if (!getClass().getName().startsWith("com.sockywocky.")) {
+            original.call(minecraft, width, height);
+            return;
+        }
+        long start = PerfLog.start();
+        original.call(minecraft, width, height);
+        PerfLog.end(getClass().getSimpleName() + " init", start, ((Screen) (Object) this).children().size());
+    }
+
+    // Start the screen animation
     @Inject(method = "renderWithTooltip", at = @At("HEAD"))
     private void creativeretabbed$beginSwoosh(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {

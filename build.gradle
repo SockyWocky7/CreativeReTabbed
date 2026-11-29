@@ -62,6 +62,11 @@ neoForge {
             if (project.hasProperty('quickPlay')) {
                 programArguments.addAll '--quickPlaySingleplayer', project.property('quickPlay').toString()
             }
+
+            if (project.hasProperty('jfr')) {
+                jvmArguments.add "-XX:FlightRecorderOptions:stackdepth=1024"
+                jvmArguments.add "-XX:StartFlightRecording=settings=profile,jdk.ExecutionSample#period=1ms,filename=${project.property('jfr')}"
+            }
         }
 
         server {

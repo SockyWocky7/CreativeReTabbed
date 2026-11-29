@@ -29,6 +29,7 @@ import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
 
 import com.sockywocky.creativeretabbed.GuardLog;
 import com.sockywocky.creativeretabbed.ModernFixCompat;
+import com.sockywocky.creativeretabbed.RebuildLogFilter;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 public final class ClientRegistries {
@@ -149,12 +150,14 @@ public final class ClientRegistries {
         if (noWorld) {
             GuardLog.beginQuiet();
         }
+        RebuildLogFilter.begin();
         try {
             CreativeModeTabs.tryRebuildTabContents(params.enabledFeatures(), params.hasPermissions(),
                     params.holders());
         } catch (Throwable t) {
             GuardLog.report("could not build creative tab contents without a world", t);
         } finally {
+            RebuildLogFilter.end();
             if (noWorld) {
                 GuardLog.endQuiet();
             }
@@ -196,6 +199,7 @@ public final class ClientRegistries {
         }
         long deadline = System.nanoTime() + budgetNanos;
         GuardLog.beginQuiet();
+        RebuildLogFilter.begin();
         try {
             while (primeIndex < primeQueue.size()) {
                 CreativeModeTab tab = primeQueue.get(primeIndex++);
@@ -215,6 +219,7 @@ public final class ClientRegistries {
                 return false;
             }
         } finally {
+            RebuildLogFilter.end();
             GuardLog.endQuiet();
         }
         // Clear the prime state

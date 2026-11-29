@@ -157,6 +157,12 @@ final class TourPics {
             case ARRANGE -> new ArrangeScene();
             case BOARD_MOVE -> new BoardMoveScene(icons(data));
             case BOARD_PAGE -> new BoardPageScene(icons(data));
+            case LOOKS -> new LooksScene();
+            case SWITCH -> new SwitchScene();
+            case IMAGE -> new ImageScene();
+            case COLOR -> new ColorScene();
+            case RAMP -> new RampScene();
+            case PICK -> new PickScene();
             case ADD_PICK -> new AddPickScene();
             case ADD_HUB -> new AddHubScene();
             case ADD_MODE -> new AddModeScene();
@@ -2085,6 +2091,11 @@ final class TourPics {
         return pickMods(1, 2).get(0);
     }
 
+    // Editor helpers
+    private static LayerEditorScreen editor(ModArt art) {
+        return LayerEditorScreen.mirror(art.tab(), art.name(), art.pool().get(0), E_W, E_H);
+    }
+
     private static int[] randomPalette() {
         int[] base = PALETTES[ThreadLocalRandom.current().nextInt(PALETTES.length)];
         if (ThreadLocalRandom.current().nextBoolean()) {
@@ -2281,6 +2292,193 @@ final class TourPics {
                 g.renderTooltip(font, tip, mx, my);
             }
             g.pose().popPose();
+        }
+    }
+
+    // Editor scene base
+    private abstract static class EditorScene extends MirrorScene<LayerEditorScreen> {
+        EditorScene(int period, int still, int realW, int ox, int oy) {
+            super(period, still, realW, ox, oy);
+        }
+
+        @Override
+        void clock(LayerEditorScreen view, int t) {
+            view.mirrorClock(t);
+        }
+    }
+
+    // Looks scene
+    private static final class LooksScene extends EditorScene {
+        private static final int STEP_MS = 1100;
+        private ResourceLocation last;
+
+        LooksScene() {
+            super(STEP_MS, STEP_MS / 2, 200, 70, 0);
+            fades = false;
+        }
+
+        @Override
+        LayerEditorScreen build() {
+            ModArt pick = null;
+            for (ModArt art : pickMods(2, 1)) {
+                if (pick == null || pick.tab().equals(last)) {
+                    pick = art;
+                }
+            }
+            last = pick.tab();
+            return editor(pick);
+        }
+    }
+
+    // Switch scene
+    private static final class SwitchScene extends EditorScene {
+        SwitchScene() {
+            super(5800, 1600, 240, 6, 20);
+        }
+
+        @Override
+        LayerEditorScreen build() {
+            return editor(pickMod());
+        }
+
+        @Override
+        void plan() {
+            LayerEditorScreen probe = LayerEditorScreen.mirror(FALLBACK_TAB, EXAMPLE_TAB, null,
+                    E_W, E_H);
+            probe.mirrorFill(LayerDraft.Fill.SOLID);
+            MenuTour.Rect image = probe.mirrorPart(LayerEditorScreen.Part.IMAGE);
+            start(200, 150).walk(400, 950, ed.mirrorPart(LayerEditorScreen.Part.COLOR), 0.5f, 0.5f).click(1100)
+                    .walk(2300, 2850, image, 0.5f, 0.5f).click(3000)
+                    .walk(4400, 4950, 200, 150);
+        }
+    }
+
+    // Image scene
+    private static final class ImageScene extends EditorScene {
+        ImageScene() {
+            super(6200, 1800, 260, 4, 18);
+        }
+
+        private ModArt art;
+
+        @Override
+        LayerEditorScreen build() {
+            art = pickGalleryMod();
+            return editor(art);
+        }
+
+        @Override
+        void plan() {
+            int cells = ed.mirrorGallerySize();
+            MenuTour.Rect second = ed.mirrorGalleryCell(Math.min(1, cells - 1));
+            LayerEditorScreen probe = editor(art);
+            if (second != null) {
+                float px = second.x() + second.w() * 0.6f;
+                float py = second.y() + second.h() * 0.5f;
+                probe.mouseClicked(px, py, 0);
+                probe.mouseReleased(px, py, 0);
+            }
+            MenuTour.Rect first = probe.mirrorGalleryCell(0);
+            start(220, 110).walk(400, 950, second, 0.6f, 0.5f).click(1100)
+                    .walk(2100, 2600, first, 0.4f, 0.5f).click(2750)
+                    .walk(3700, 4200, ed.mirrorPart(LayerEditorScreen.Part.IMAGE), 0.5f, 0.5f)
+                    .walk(5300, 5800, 220, 110);
+        }
+    }
+
+    // Color scene
+    private static final class ColorScene extends EditorScene {
+        ColorScene() {
+            super(6800, 2900, 320, 10, 24);
+        }
+
+        @Override
+        LayerEditorScreen build() {
+            LayerEditorScreen view = editor(pickMod());
+            view.mirrorFill(LayerDraft.Fill.SOLID);
+            view.mirrorColor(hsv(175f, 0.55f, 0.6f));
+            return view;
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect hue = ed.mirrorPart(LayerEditorScreen.Part.HUE);
+            MenuTour.Rect sv = ed.mirrorPart(LayerEditorScreen.Part.SV);
+            start(200, 150).walk(400, 950, hue, 175f / 360f, 0.5f).act(1050, Input.PRESS)
+                    .pull(1150, 2350, hue, 20f / 360f, 0.5f).act(2450, Input.RELEASE)
+                    .walk(2800, 3300, sv, 0.85f, 0.3f).click(3450)
+                    .walk(4100, 4600, sv, 0.4f, 0.7f).click(4750)
+                    .walk(5800, 6300, 200, 150);
+        }
+    }
+
+    // Ramp scene
+    private static final class RampScene extends EditorScene {
+        RampScene() {
+            super(8400, 4600, 320, 10, 24);
+        }
+
+        @Override
+        LayerEditorScreen build() {
+            int[] palette = randomPalette();
+            LayerEditorScreen view = editor(pickMod());
+            view.mirrorFill(LayerDraft.Fill.SOLID);
+            view.mirrorStops(palette[0], palette[2]);
+            return view;
+        }
+
+        @Override
+        void plan() {
+            LayerEditorScreen probe = LayerEditorScreen.mirror(FALLBACK_TAB, EXAMPLE_TAB, null,
+                    E_W, E_H);
+            probe.mirrorFill(LayerDraft.Fill.GRADIENT);
+            MenuTour.Rect ramp = probe.mirrorPart(LayerEditorScreen.Part.RAMP);
+            MenuTour.Rect hue = probe.mirrorPart(LayerEditorScreen.Part.HUE);
+            if (ramp == null) {
+                start(220, 160);
+                return;
+            }
+            float barY = ramp.y() + 4;
+            float markY = ramp.y() + 13;
+            start(220, 160).walk(300, 800, ed.mirrorPart(LayerEditorScreen.Part.GRADIENT), 0.5f, 0.5f).click(950)
+                    .walk(1400, 1900, ramp.x() + ramp.w() * 0.5f, barY).click(2050)
+                    .walk(2400, 2900, hue, 30f / 360f, 0.5f).act(3000, Input.PRESS)
+                    .pull(3100, 4000, hue, 215f / 360f, 0.5f).act(4100, Input.RELEASE)
+                    .walk(4400, 4900, ramp.x() + ramp.w() * 0.5f, markY).act(5000, Input.PRESS)
+                    .pull(5100, 5800, ramp.x() + ramp.w() * 0.78f, markY).act(5900, Input.RELEASE)
+                    .act(6500, Input.RIGHT)
+                    .walk(7200, 7700, 220, 160);
+        }
+    }
+
+    // Pick scene
+    private static final class PickScene extends EditorScene {
+        PickScene() {
+            super(6600, 3000, 208, 66, 0);
+        }
+
+        @Override
+        LayerEditorScreen build() {
+            LayerEditorScreen view = editor(pickMod());
+            view.mirrorBox();
+            return view;
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect menu = ed.mirrorPart(LayerEditorScreen.Part.MENU);
+            MenuTour.Rect text = ed.mirrorLayerRow(LayerDraft.Kind.TEXT);
+            MenuTour.Rect box = ed.mirrorLayerRect(LayerDraft.Kind.BOX);
+            MenuTour.Rect banner = ed.mirrorPart(LayerEditorScreen.Part.PREVIEW);
+            start(250, 100).walk(300, 800, menu, 0.5f, 0.5f).click(950)
+                    .walk(1300, 1900, text, 0.4f, 0.5f).click(2050);
+            if (box != null) {
+                walk(2700, 3300, box.x() + 2, box.y() + 2).click(3450);
+            }
+            if (banner != null) {
+                walk(4100, 4700, banner.x() + banner.w() - 16, banner.y() + 9).click(4850);
+            }
+            walk(5600, 6100, 250, 100);
         }
     }
 

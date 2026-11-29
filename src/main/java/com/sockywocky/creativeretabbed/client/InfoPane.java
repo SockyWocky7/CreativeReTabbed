@@ -203,12 +203,18 @@ final class InfoPane {
         rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.log"), GlassSkin.bodyTextColor()));
         rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.upload"), GlassSkin.bodyTextColor()));
         rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.account"), GlassSkin.bodyTextColor()));
+        rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.diagnostics"),
+                GlassSkin.bodyTextColor()));
         rows.add(Row.note(Component.translatable("creativeretabbed.bugreport.thanks"),
                 MenuSkin.accent(0xFF55FF55)));
         rows.add(Row.link(Component.translatable("creativeretabbed.bugreport.openMclogs"),
                 () -> openLink(Links.MCLOGS)));
         rows.add(Row.link(Component.translatable("creativeretabbed.bugreport.openIssues"),
                 () -> openLink(Links.ISSUES)));
+        rows.add(Row.action(Component.translatable("creativeretabbed.bugreport.copy"), () -> {
+            Diagnostics.copyToClipboard();
+            Feedback.info(Component.translatable("creativeretabbed.bugreport.copied"));
+        }));
     }
 
     // Integration rows

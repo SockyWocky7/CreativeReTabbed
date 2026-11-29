@@ -1,6 +1,7 @@
 {
   "name": "Default",
   "bannerColor": -14277082,
+  "bannerGradient": "#FF484848|HORIZONTAL|DITHER_4X4|v2:s:L;a:0,0.5;b:1,0.5;p:BAYER_4;n:4;f:0;m:RGB;c:FF262626@0,FF484848@1",
   "sectionColors": [],
   "banners": [],
   "animatedBanners": [],

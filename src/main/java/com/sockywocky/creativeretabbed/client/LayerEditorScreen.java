@@ -1,0 +1,1745 @@
+package com.sockywocky.creativeretabbed.client;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+
+import com.sockywocky.creativeretabbed.Config;
+import com.sockywocky.creativeretabbed.ReTabbed;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+
+import org.lwjgl.glfw.GLFW;
+
+public class LayerEditorScreen extends ColorEditorScreen {
+
+    // Types
+    private enum Tab { COLORS, DIRECTION, STYLE }
+
+    private record Rect(int x, int y, int w, int h) {}
+
+    // Constants
+    private static final String K = "creativeretabbed.layers.";
+    private static final int BANNER_W = BannerTextures.WIDTH;
+    private static final int BANNER_H = CrtSection.CONTENT_H;
+    private static final int TEXT_X = 5;
+    private static final int TEXT_Y = 4;
+
+    // Layout
+    private static final int ROW = 20;
+    private static final int GAP = MenuLayout.GAP;
+    private static final int PAD = 6;
+    private static final int HUE_H = 12;
+    private static final long TOUR_DELAY_MS = 350;
+
+    // Lookup tables
+    private static final List<GradientSpec.Pattern> PATTERNS = List.of(GradientSpec.Pattern.SMOOTH,
+            GradientSpec.Pattern.BANDS, GradientSpec.Pattern.BAYER_2, GradientSpec.Pattern.BAYER_4,
+            GradientSpec.Pattern.BAYER_8, GradientSpec.Pattern.NOISE);
+    private static final int[] TONES = {0, 2, 3, 4, 6, 8};
+    private static final int[][] OFFSETS = {{1, 1}, {0, 1}, {2, 2}};
+    private static final LayerDraft.Fill[] SWITCH_ORDER = {LayerDraft.Fill.IMAGE, LayerDraft.Fill.SOLID,
+            LayerDraft.Fill.AUTO, LayerDraft.Fill.OFF};
+
+    // State
+    private final ResourceLocation id;
+    private final Component sectionName;
+    private final boolean isMainTab;
+    private final LayerDraft draft;
+    private final String pristine;
+    private final long openedAt = System.currentTimeMillis();
+    private boolean settled;
+    private final Set<String> pendingBannerDeletes = new LinkedHashSet<>();
+    private final Set<String> pendingBoxDeletes = new LinkedHashSet<>();
+    private LayerDraft.Kind selected = LayerDraft.Kind.BANNER;
+    private Tab tab = Tab.COLORS;
+
+    // Color widgets
+    private final LayerWidgets.Hsv hsv = new LayerWidgets.Hsv();
+    private int lastWritten;
+    private EditBox hexBox;
+    private boolean hexRefreshing;
+
+    // Layout rects
+    private Rect panel;
+    private int titleY;
+    private Rect area;
+
+    // Embedded mode
+    private boolean embedded;
+    private int embedX;
+    private int embedY;
+    private int embedW;
+    private int embedH;
+    private Runnable onEmbeddedDone;
+
+    // Layer menu and galleries
+    private LayerWidgets.LayerMenu layerMenu;
+    private final Map<LayerDraft.Kind, LayerDraft.Fill> lastColor = new EnumMap<>(LayerDraft.Kind.class);
+
+    private int galleryColumns = 1;
+    private Component hoverBannerTooltip;
+    private BannerGallery bannerGallery;
+    private BoxGallery boxGallery;
+
+    // Preview and mode widgets
+    private LayerWidgets.Preview preview;
+    private final List<AbstractWidget> modeButtons = new ArrayList<>();
+    private AbstractWidget imageButton;
+    private AbstractWidget colorButton;
+    private AbstractWidget gradientButton;
+    private LayerWidgets.SvPad svPad;
+    private LayerWidgets.HueStrip hueStrip;
+
+    // Tours
+    private final MenuTour tour = new MenuTour(Config.Tour.BANNER, this::tourReady)
+            .add(MenuTour.page("banner.welcome", MenuTour.Kind.ASK)
+                    .pic(MenuTour.Pic.LOOKS))
+            .add(MenuTour.page("banner.switch", MenuTour.Kind.PLAIN)
+                    .pic(MenuTour.Pic.SWITCH)
+                    .target(this::switchRect))
+            .add(MenuTour.page("banner.more", MenuTour.Kind.LAST)
+                    .pic(MenuTour.Pic.PICK)
+                    .target(this::menuAndPreview)
+                    .anchor(() -> MenuTour.Rect.of(preview)));
+    private final MenuTour imageTour = new MenuTour(Config.Tour.BANNER_IMAGE,
+            () -> partReady(Config.Tour.BANNER_IMAGE, bannerGallery != null))
+            .after(Config.Tour.BANNER)
+            .add(MenuTour.page("banner.image", MenuTour.Kind.LAST)
+                    .pic(MenuTour.Pic.IMAGE)
+                    .target(this::imageRect)
+                    .anchor(() -> bannerGallery != null ? bannerGallery.topRow() : imageRect()));
+    private final MenuTour colorTour = new MenuTour(Config.Tour.BANNER_COLOR,
+            () -> partReady(Config.Tour.BANNER_COLOR, svPad != null))
+            .after(Config.Tour.BANNER)
+            .add(MenuTour.page("banner.color", MenuTour.Kind.PLAIN)
+                    .pic(MenuTour.Pic.COLOR)
+                    .target(this::pickerRect)
+                    .anchor(() -> MenuTour.Rect.of(hueStrip))
+                    .above())
+            .add(MenuTour.page("banner.gradient", MenuTour.Kind.LAST)
+                    .pic(MenuTour.Pic.RAMP)
+                    .target(() -> MenuTour.Rect.of(gradientButton))
+                    .when(() -> gradientButton != null));
+    // Mirror state
+    private boolean mirror;
+    private long mirrorClock = -1L;
+    private LayerWidgets.Ramp ramp;
+
+    // Part identifiers
+    enum Part { PREVIEW, MENU, IMAGE, COLOR, GRADIENT, RESET, HUE, SV, HEX, RAMP, GALLERY, PANEL }
+
+    // Construction
+    public LayerEditorScreen(ResourceLocation id, Component sectionName, boolean isMainTab) {
+        super(Component.translatable("creativeretabbed.colors.pick"));
+        this.id = id;
+        this.sectionName = sectionName;
+        this.isMainTab = isMainTab;
+        this.draft = LayerDraft.load(id, isMainTab);
+        this.pristine = draft.fingerprint();
+    }
+
+    // Embedding
+    @Override
+    public void embedInto(int x, int y, int width, int height, Runnable onDone) {
+        this.embedded = true;
+        this.embedX = x;
+        this.embedY = y;
+        this.embedW = width;
+        this.embedH = height;
+        this.onEmbeddedDone = onDone;
+    }
+
+    @Override
+    public boolean isEmbedded() {
+        return embedded;
+    }
+
+    // Release and tour shutdown
+    @Override
+    public void releaseEmbedded() {
+        endTour();
+        LayerWidgets.releaseTextures();
+    }
+
+    private void endTour() {
+        tour.close();
+        imageTour.close();
+        colorTour.close();
+        MenuTour.leave(Config.Tour.BANNER);
+    }
+
+    // Tour hooks
+    @Override
+    public void renderTour(GuiGraphics g, int mouseX, int mouseY) {
+        if (imageTour.running() && bannerGallery == null) {
+            imageTour.dismiss();
+        }
+        if (colorTour.running() && svPad == null) {
+            colorTour.dismiss();
+        }
+        tour.render(g, this.font, this.width, this.height, mouseX, mouseY);
+        imageTour.render(g, this.font, this.width, this.height, mouseX, mouseY);
+        colorTour.render(g, this.font, this.width, this.height, mouseX, mouseY);
+    }
+
+    @Override
+    public boolean tourCovers(double mouseX, double mouseY) {
+        return tour.covers(mouseX, mouseY) || imageTour.covers(mouseX, mouseY) || colorTour.covers(mouseX, mouseY);
+    }
+
+    @Override
+    public boolean tourClicked(double mouseX, double mouseY, int button) {
+        return tour.mouseClicked(mouseX, mouseY, button) || imageTour.mouseClicked(mouseX, mouseY, button)
+                || colorTour.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean tourKey(int keyCode) {
+        return tour.keyPressed(keyCode) || imageTour.keyPressed(keyCode) || colorTour.keyPressed(keyCode);
+    }
+
+    @Override
+    public boolean tourBlocksTyping() {
+        return tour.blocksTyping() || imageTour.blocksTyping() || colorTour.blocksTyping();
+    }
+
+    // Tour helpers
+    private boolean partReady(Config.Tour which, boolean part) {
+        if (!part || !tourReady() || tour.running()) {
+            return false;
+        }
+        return (which == Config.Tour.BANNER_IMAGE || !imageTour.running())
+                && (which == Config.Tour.BANNER_COLOR || !colorTour.running());
+    }
+
+    // Mirror setup
+    static LayerEditorScreen mirror(ResourceLocation id, Component name, String bannerRef, int width, int height) {
+        LayerEditorScreen screen = new LayerEditorScreen(id, name, false);
+        screen.mirror = true;
+        ResourceLocation texture = bannerRef == null ? null : BannerTextures.resolve(bannerRef);
+        if (texture != null) {
+            screen.draft.bannerRef = bannerRef;
+            screen.draft.bannerTexture = texture;
+            screen.draft.layer(LayerDraft.Kind.BANNER).fill = LayerDraft.Fill.IMAGE;
+            screen.draft.syncAnimation();
+        }
+        screen.embedInto(0, 0, width, height, () -> {});
+        screen.init(Minecraft.getInstance(), width, height);
+        return screen;
+    }
+
+    // Mirror hooks
+    void mirrorClock(long millis) {
+        mirrorClock = millis;
+    }
+
+    void mirrorFill(LayerDraft.Fill fill) {
+        layer().setFill(fill);
+        hsv.owner = null;
+        rebuildWidgets();
+    }
+
+    void mirrorColor(int argb) {
+        layer().gradient.first().argb = argb;
+        hsv.owner = null;
+        syncHsv();
+    }
+
+    void mirrorStops(int... colors) {
+        LayerDraft.Gradient grad = layer().gradient;
+        grad.stops.clear();
+        for (int i = 0; i < colors.length; i++) {
+            grad.stops.add(new LayerDraft.Stop(colors.length == 1 ? 0f : i / (float) (colors.length - 1), colors[i]));
+        }
+        grad.selected = grad.first();
+        hsv.owner = null;
+        rebuildWidgets();
+    }
+
+    void mirrorBox() {
+        LayerDraft.Layer box = draft.layer(LayerDraft.Kind.BOX);
+        if (!box.on()) {
+            box.setFill(LayerDraft.Fill.SOLID);
+        }
+        LayerDraft.Stop stop = box.gradient.first();
+        if ((stop.argb >>> 24) < 0x40) {
+            stop.argb = (0x64 << 24) | (stop.argb & 0xFFFFFF);
+        }
+        rebuildWidgets();
+    }
+
+    boolean mirrorHasImage() {
+        return draft.bannerTexture != null;
+    }
+
+    int mirrorGallerySize() {
+        return bannerGallery == null ? 0 : bannerGallery.size();
+    }
+
+    // Mirror lookups
+    MenuTour.Rect mirrorPart(Part part) {
+        return switch (part) {
+            case PREVIEW -> MenuTour.Rect.of(preview);
+            case MENU -> MenuTour.Rect.of(layerMenu);
+            case IMAGE -> MenuTour.Rect.of(imageButton);
+            case COLOR -> MenuTour.Rect.of(colorButton);
+            case GRADIENT -> MenuTour.Rect.of(gradientButton);
+            case RESET -> modeButtons.isEmpty() ? null : resetRect();
+            case HUE -> MenuTour.Rect.of(hueStrip);
+            case SV -> MenuTour.Rect.of(svPad);
+            case HEX -> MenuTour.Rect.of(hexBox);
+            case RAMP -> MenuTour.Rect.of(ramp);
+            case GALLERY -> MenuTour.Rect.of(bannerGallery);
+            case PANEL -> panel == null ? null : new MenuTour.Rect(panel.x(), panel.y(), panel.w(), panel.h());
+        };
+    }
+
+    private MenuTour.Rect resetRect() {
+        AbstractWidget last = modeButtons.get(modeButtons.size() - 1);
+        int x = last.getX() + last.getWidth();
+        return new MenuTour.Rect(x, last.getY(), area.x() + area.w() - x, last.getHeight());
+    }
+
+    MenuTour.Rect mirrorGalleryCell(int index) {
+        return bannerGallery == null ? null : bannerGallery.cell(index);
+    }
+
+    MenuTour.Rect mirrorLayerRow(LayerDraft.Kind kind) {
+        int[] r = layerMenu == null ? null : layerMenu.popupRow(draft.kinds().indexOf(kind));
+        return MenuTour.Rect.of(r);
+    }
+
+    MenuTour.Rect mirrorLayerRect(LayerDraft.Kind kind) {
+        int[] r = preview == null ? null : rectFor(kind);
+        return r == null ? null : new MenuTour.Rect(preview.getX() + r[0], preview.getY() + r[1], r[2], r[3]);
+    }
+
+    MenuTour.Rect mirrorStop(int index) {
+        if (ramp == null || !gradient()) {
+            return null;
+        }
+        List<LayerDraft.Stop> stops = layer().gradient.stops;
+        if (index < 0 || index >= stops.size()) {
+            return null;
+        }
+        int cx = ramp.getX() + Math.round(stops.get(index).pos * ramp.getWidth());
+        return new MenuTour.Rect(cx - 3, ramp.getY() + 11, 6, 6);
+    }
+
+    int mirrorStopCount() {
+        return gradient() ? layer().gradient.stops.size() : 0;
+    }
+
+    // Embedded close
+    @Override
+    public void leaveEmbedded() {
+        keepEdits(false);
+        releaseEmbedded();
+    }
+
+    // Keeping edits
+    private void keepEdits(boolean forceSave) {
+        if (settled) {
+            return;
+        }
+        Config.batch(() -> {
+            if (forceSave || !draft.fingerprint().equals(pristine)) {
+                draft.write();
+            }
+            importedImages.saveBannerPool(id, pendingBannerDeletes);
+        });
+        importedImages.keep();
+        settled = true;
+        deletePending();
+    }
+
+    // Tour targets
+    private boolean tourReady() {
+        return layerMenu != null && preview != null && !menuOpen()
+                && System.currentTimeMillis() - openedAt > TOUR_DELAY_MS;
+    }
+
+    private MenuTour.Rect menuAndPreview() {
+        MenuTour.Rect menu = MenuTour.Rect.of(layerMenu);
+        return menu == null ? MenuTour.Rect.of(preview) : menu.union(MenuTour.Rect.of(preview));
+    }
+
+    private MenuTour.Rect switchRect() {
+        MenuTour.Rect out = null;
+        for (AbstractWidget button : modeButtons) {
+            MenuTour.Rect r = MenuTour.Rect.of(button);
+            out = out == null ? r : out.union(r);
+        }
+        return out;
+    }
+
+    private MenuTour.Rect imageRect() {
+        if (bannerGallery != null) {
+            return MenuTour.Rect.of(bannerGallery);
+        }
+        return boxGallery != null ? MenuTour.Rect.of(boxGallery) : MenuTour.Rect.of(imageButton);
+    }
+
+    private MenuTour.Rect pickerRect() {
+        MenuTour.Rect pad = MenuTour.Rect.of(svPad);
+        return pad == null ? null : pad.union(MenuTour.Rect.of(hueStrip)).union(MenuTour.Rect.of(hexBox));
+    }
+
+    // Selected layer
+    private LayerDraft.Layer layer() {
+        return draft.layer(selected);
+    }
+
+    private boolean gradient() {
+        return layer().fill == LayerDraft.Fill.GRADIENT;
+    }
+
+    // Labels
+    private Component layerName(LayerDraft.Kind kind) {
+        return Component.translatable(K + "layer." + kind.name().toLowerCase(Locale.ROOT));
+    }
+
+    private Component layerAbout(LayerDraft.Kind kind) {
+        return Component.translatable(K + "layer." + kind.name().toLowerCase(Locale.ROOT) + ".about");
+    }
+
+    private Component fillName(LayerDraft.Fill fill) {
+        return Component.translatable(K + "fill." + fill.name().toLowerCase(Locale.ROOT));
+    }
+
+    private static Component nameValue(Component name, Component value) {
+        return CommonComponents.optionNameValue(name, value);
+    }
+
+    private static Component nameValue(String key, Component value) {
+        return nameValue(Component.translatable(K + key), value);
+    }
+
+    private int textWidth() {
+        return Math.max(1, this.font.width(this.sectionName));
+    }
+
+    // Color sync
+    private LayerDraft.Stop editedStop() {
+        LayerDraft.Layer l = layer();
+        return l.fill == LayerDraft.Fill.GRADIENT ? l.gradient.selected : l.gradient.first();
+    }
+
+    private void syncHsv() {
+        LayerDraft.Stop stop = editedStop();
+        if (hsv.owner != stop || stop.argb != lastWritten) {
+            hsv.load(stop.argb, stop);
+            lastWritten = stop.argb;
+            refreshHex();
+        }
+    }
+
+    private void colorChanged() {
+        LayerDraft.Stop stop = editedStop();
+        stop.argb = hsv.argb();
+        lastWritten = stop.argb;
+        hsv.owner = stop;
+        refreshHex();
+    }
+
+    private void refreshHex() {
+        if (hexBox != null && !hexBox.isFocused()) {
+            hexRefreshing = true;
+            hexBox.setValue(String.format(Locale.ROOT, "#%06X", editedStop().argb & 0xFFFFFF));
+            hexRefreshing = false;
+        }
+    }
+
+    private void select(LayerDraft.Kind kind) {
+        selected = kind;
+        if (!gradient()) {
+            tab = Tab.COLORS;
+        }
+        rebuildWidgets();
+    }
+
+    // Widget layout
+    @Override
+    protected void init() {
+        // Reset widget references
+        panel = null;
+        hexBox = null;
+        bannerGallery = null;
+        boxGallery = null;
+        preview = null;
+        modeButtons.clear();
+        imageButton = null;
+        colorButton = null;
+        gradientButton = null;
+        svPad = null;
+        hueStrip = null;
+        ramp = null;
+        area = embedded ? new Rect(embedX, embedY, embedW, embedH) : new Rect(0, 0, this.width, this.height);
+        Rect e = area;
+        if (!gradient()) {
+            tab = Tab.COLORS;
+        }
+        int cw = Math.max(160, Math.min(embedded ? 440 : MenuLayout.PANEL_W,
+                e.w() - (embedded ? 20 : MenuLayout.SIDE_MARGIN * 2)));
+        int x0 = e.x() + (e.w() - cw) / 2;
+
+        titleY = e.y() + (embedded ? 9 : 14);
+        int pv = e.h() >= 360 && cw >= BANNER_W * 2 ? 2 : 1;
+        int pvY = titleY + 16;
+        int pw = BANNER_W * pv;
+        int px = e.x() + (e.w() - pw) / 2;
+        if (embedded && pw > e.w()) {
+            int roomLeft = e.x();
+            int roomRight = this.width - (e.x() + e.w());
+            px = roomRight <= roomLeft ? Math.min(e.x(), this.width - pw) : Math.max(0, e.x() + e.w() - pw);
+        }
+        addPreview(px, pvY, pv);
+        addLayerMenu(e.x() + e.w() / 2);
+
+        int footY = e.y() + e.h() - ROW - 4;
+        addFooter(x0, footY, cw);
+
+        int y = addTopRow(x0, pvY + BANNER_H * pv + 8, cw);
+        int bottom = footY - GAP;
+        LayerDraft.Layer l = layer();
+
+        if (l.fill == LayerDraft.Fill.IMAGE) {
+            if (selected == LayerDraft.Kind.BOX) {
+                addBoxImage(new Rect(x0, y, cw, bottom - y));
+            } else {
+                addBannerImage(new Rect(x0, y, cw, bottom - y));
+            }
+            syncHsv();
+            return;
+        }
+
+        if (hasOption()) {
+            bottom -= ROW;
+            addOptionRow(x0, bottom, cw);
+            bottom -= GAP;
+        }
+        if (gradient()) {
+            addTabs(x0, y, cw);
+            y += ROW + GAP;
+        }
+        panel = new Rect(x0, y, cw, bottom - y);
+        Rect inner = new Rect(x0 + PAD, y + PAD, cw - PAD * 2, bottom - y - PAD * 2);
+        switch (l.fill) {
+            case OFF -> addHint(inner, Component.translatable(K + "hint.off", layerName(selected))
+                    .append(" ").append(layerAbout(selected)).append("."));
+            case AUTO -> addHint(inner, Component.translatable(K + "hint.auto"));
+            default -> {
+                switch (gradient() ? tab : Tab.COLORS) {
+                    case DIRECTION -> addDirection(inner);
+                    case STYLE -> addStyle(inner);
+                    default -> addColors(inner);
+                }
+            }
+        }
+        syncHsv();
+    }
+
+    // Hints
+    private void addHint(Rect r, Component text) {
+        addRenderableWidget(new LayerWidgets.Hint(r.x() + 8, r.y(), r.w() - 16, r.h(), () -> text));
+    }
+
+    // Preview
+    private void addPreview(int x, int y, int scale) {
+        preview = new LayerWidgets.Preview(x, y, BANNER_W, BANNER_H, scale,
+                (g, hovered) -> paintBanner(g, false, hovered), this::hitLayer, this::rectFor, () -> selected,
+                this::select);
+        addRenderableWidget(preview);
+    }
+
+    // Layer hit testing
+    private LayerDraft.Kind hitLayer(int bx, int by) {
+        if (bx < 0 || by < 0 || bx >= BANNER_W || by >= BANNER_H) {
+            return null;
+        }
+        int tw = textWidth();
+        if (bx >= TEXT_X && bx < TEXT_X + tw && by >= TEXT_Y && by < TEXT_Y + 9) {
+            int splitRow = TEXT_Y + Math.round(9 * draft.split);
+            return draft.layer(LayerDraft.Kind.TEXT2).on() && by >= splitRow
+                    ? LayerDraft.Kind.TEXT2 : LayerDraft.Kind.TEXT;
+        }
+        if (draft.boxVisible() && bx >= TEXT_X - 4 && bx < TEXT_X + tw + 3 && by >= TEXT_Y - 3 && by < TEXT_Y + 11) {
+            return LayerDraft.Kind.BOX;
+        }
+        return LayerDraft.Kind.BANNER;
+    }
+
+    private int[] rectFor(LayerDraft.Kind kind) {
+        int tw = textWidth();
+        return switch (kind) {
+            case BANNER -> new int[] {-1, -1, BANNER_W + 2, BANNER_H + 2};
+            case BOX -> new int[] {TEXT_X - 4, TEXT_Y - 3, tw + 7, 14};
+            case HIGHLIGHT -> null;
+            default -> new int[] {TEXT_X - 1, TEXT_Y - 1, tw + 2, 11};
+        };
+    }
+
+    // Banner painting
+    private void paintBanner(GuiGraphics g, boolean staticFrame, boolean hovered) {
+        LayerDraft.Layer banner = draft.layer(LayerDraft.Kind.BANNER);
+        if (banner.fill == LayerDraft.Fill.IMAGE) {
+            if (draft.bannerTexture != null) {
+                float v = 0f;
+                int texHeight = BannerTextures.HEIGHT;
+                var anim = BannerAnimation.preview(draft.bannerTexture, draft.bannerAnimated, draft.bannerFrameTicks);
+                if (anim.isPresent()) {
+                    int frame = staticFrame ? 0 : mirrorClock >= 0L
+                            ? (int) (mirrorClock / (Math.max(1, draft.bannerFrameTicks) * 50L) % anim.get().frameCount())
+                            : BannerAnimation.currentFrame(draft.bannerTexture, anim.get(), hovered);
+                    v = frame * BannerTextures.HEIGHT;
+                    texHeight = anim.get().frameCount() * BannerTextures.HEIGHT;
+                }
+                g.blit(draft.bannerTexture, 0, 0, BANNER_W, BANNER_H, 0f, v, BANNER_W, BANNER_H, BANNER_W, texHeight);
+            } else {
+                g.fill(0, 0, BANNER_W, BANNER_H, 0xFF202020);
+                g.drawCenteredString(this.font, Component.translatable("creativeretabbed.banner.none"),
+                        BANNER_W / 2, (BANNER_H - 8) / 2, 0xFF888888);
+                return;
+            }
+        } else {
+            BannerFill.draw(g, 0, 0, BANNER_W, BANNER_H, draft.bannerSpec());
+        }
+        int maxX = BANNER_W - 3;
+        int available = maxX - TEXT_X;
+        int viewMaxX = TEXT_X + Math.round(available * draft.cutoff);
+        int viewAvailable = viewMaxX - TEXT_X;
+        boolean scrolling = !staticFrame && this.font.width(this.sectionName) > viewAvailable;
+        if (draft.boxVisible()) {
+            int w = scrolling ? viewAvailable : this.font.width(this.sectionName);
+            BoxTextures.draw(g, draft.boxImage(), TEXT_X - 4, TEXT_Y - 3, TEXT_X + w + 3, TEXT_Y + 9 + 2,
+                    draft.boxArgb(), draft.boxDarken, draft.boxOpacity);
+        }
+        TwoToneText.draw(g, this.font, this.sectionName, TEXT_X, TEXT_Y, viewMaxX, draft.look());
+    }
+
+    // Layer menu swatches
+    private void drawSwatch(LayerDraft.Kind kind, GuiGraphics g, int x, int y, int w, int h) {
+        LayerDraft.Layer l = draft.layer(kind);
+        switch (l.fill) {
+            case OFF -> {
+                g.fill(x, y, x + w, y + h, 0xFF202020);
+                for (int i = 0; i < w; i += 3) {
+                    g.fill(x + i, y, x + i + 1, y + h, 0xFF505050);
+                }
+            }
+            case AUTO -> {
+                int c = draft.layer(LayerDraft.Kind.TEXT).solid();
+                int r = Math.round(((c >> 16) & 0xFF) * 0.2f);
+                int gr = Math.round(((c >> 8) & 0xFF) * 0.2f);
+                int b = Math.round((c & 0xFF) * 0.2f);
+                g.fill(x, y, x + w, y + h, 0xFF000000 | (r << 16) | (gr << 8) | b);
+            }
+            case GRADIENT -> {
+                ResourceLocation tex = GradientTextures.fill(LayerWidgets.flat(l.gradient.spec()), w, h, 1);
+                g.blit(tex, x, y, 0f, 0f, w, h, w, h);
+            }
+            case IMAGE -> {
+                ResourceLocation tex = kind == LayerDraft.Kind.BANNER ? draft.bannerTexture : draft.boxTexture;
+                if (tex != null && kind == LayerDraft.Kind.BANNER) {
+                    g.blit(tex, x, y, w, h, 0f, 0f, Math.min(w * 4, BANNER_W), BannerTextures.HEIGHT,
+                            BANNER_W, BannerAnimation.sheetHeight(tex));
+                } else {
+                    for (int i = 0; i < w; i += 2) {
+                        g.fill(x + i, y, x + i + 2, y + h, MenuSkin.tint((i / 2) % 2 == 0 ? 0xFF565A68 : 0xFF3A3E4A));
+                    }
+                }
+            }
+            default -> g.fill(x, y, x + w, y + h, l.solid() | 0xFF000000);
+        }
+    }
+
+    // Layer menu
+    private void addLayerMenu(int centerX) {
+        Component label = Component.translatable(K + "editing", layerName(selected));
+        layerMenu = new LayerWidgets.LayerMenu(centerX, titleY, label, draft.kinds(), () -> selected,
+                kind -> layerName(kind).getString(), kind -> stateName(kind).getString(),
+                kind -> draft.layer(kind).on(), this::drawSwatch, this::select);
+        addRenderableWidget(layerMenu);
+    }
+
+    // Fill modes
+    private List<LayerDraft.Fill> modes() {
+        List<LayerDraft.Fill> out = new ArrayList<>();
+        for (LayerDraft.Fill f : SWITCH_ORDER) {
+            if (selected.fills.contains(f)) {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    private LayerDraft.Fill modeOf(LayerDraft.Kind kind) {
+        LayerDraft.Fill f = draft.layer(kind).fill;
+        return f == LayerDraft.Fill.GRADIENT ? LayerDraft.Fill.SOLID : f;
+    }
+
+    private Component stateName(LayerDraft.Kind kind) {
+        LayerDraft.Fill f = draft.layer(kind).fill;
+        return f == LayerDraft.Fill.GRADIENT ? fillName(f) : modeName(f);
+    }
+
+    private Component modeName(LayerDraft.Fill mode) {
+        return mode == LayerDraft.Fill.SOLID ? Component.translatable(K + "fill.color") : fillName(mode);
+    }
+
+    private LayerDraft.Fill colorFill() {
+        LayerDraft.Fill f = lastColor.get(selected);
+        return f != null && selected.fills.contains(f) ? f : LayerDraft.Fill.SOLID;
+    }
+
+    private void setFill(LayerDraft.Fill fill) {
+        LayerDraft.Fill current = layer().fill;
+        if (current == LayerDraft.Fill.SOLID || current == LayerDraft.Fill.GRADIENT) {
+            lastColor.put(selected, current);
+        }
+        layer().setFill(fill);
+        if (!gradient()) {
+            tab = Tab.COLORS;
+        }
+        rebuildWidgets();
+    }
+
+    private void resetLayer() {
+        draft.resetLayer(selected);
+        hsv.owner = null;
+        if (!gradient()) {
+            tab = Tab.COLORS;
+        }
+        rebuildWidgets();
+    }
+
+    // Top row
+    private int addTopRow(int x, int y, int w) {
+        List<AbstractWidget> row = new ArrayList<>();
+        LayerDraft.Layer l = layer();
+        List<LayerDraft.Fill> modes = modes();
+
+        if (modes.size() > 1) {
+            LayerDraft.Fill current = modeOf(selected);
+            for (LayerDraft.Fill mode : modes) {
+                MutableComponent label = modeName(mode).copy();
+                if (mode == current) {
+                    label = label.withStyle(ChatFormatting.UNDERLINE);
+                }
+                GlassButton button = new GlassButton(0, y, 1, ROW, label, b -> {
+                    if (modeOf(selected) != mode) {
+                        setFill(mode == LayerDraft.Fill.SOLID ? colorFill() : mode);
+                    }
+                });
+                row.add(button);
+                modeButtons.add(button);
+                if (mode == LayerDraft.Fill.IMAGE) {
+                    imageButton = button;
+                } else if (mode == LayerDraft.Fill.SOLID) {
+                    colorButton = button;
+                }
+            }
+        }
+
+        if (l.on() && l.fill != LayerDraft.Fill.AUTO && l.fill != LayerDraft.Fill.IMAGE
+                && selected.fills.contains(LayerDraft.Fill.GRADIENT)) {
+            Runnable flip = () -> setFill(gradient() ? LayerDraft.Fill.SOLID : LayerDraft.Fill.GRADIENT);
+            CycleActionButton toggle = new CycleActionButton(0, y, 1, ROW,
+                    nameValue(fillName(LayerDraft.Fill.GRADIENT), gradient() ? CommonComponents.OPTION_ON
+                            : CommonComponents.OPTION_OFF), flip, flip);
+            row.add(toggle);
+            gradientButton = toggle;
+        }
+
+        row.add(new GlassButton(0, y, 1, ROW,
+                Component.translatable("creativeretabbed.colors.resetShort"), b -> resetLayer()));
+
+        int n = row.size();
+        int each = MenuLayout.split(w, n);
+        for (int i = 0; i < n; i++) {
+            AbstractWidget widget = row.get(i);
+            widget.setX(MenuLayout.splitX(x, w, n, i));
+            widget.setWidth(each);
+            addRenderableWidget(widget);
+        }
+        return y + ROW + GAP;
+    }
+
+    // Tabs and footer
+    private void addTabs(int x, int y, int w) {
+        Tab[] tabs = Tab.values();
+        int each = MenuLayout.split(w, tabs.length);
+        for (int i = 0; i < tabs.length; i++) {
+            Tab page = tabs[i];
+            MutableComponent label = Component.translatable(K + "tab." + page.name().toLowerCase(Locale.ROOT));
+            if (page == tab) {
+                label = label.withStyle(ChatFormatting.UNDERLINE);
+            }
+            addRenderableWidget(new GlassButton(MenuLayout.splitX(x, w, tabs.length, i), y, each, ROW, label, b -> {
+                if (tab != page) {
+                    tab = page;
+                    rebuildWidgets();
+                }
+            }));
+        }
+    }
+
+    private void addFooter(int x, int y, int w) {
+        int each = MenuLayout.split(w, 2);
+        addRenderableWidget(new GlassButton(MenuLayout.splitX(x, w, 2, 0), y, each, ROW,
+                Component.translatable(K + "discard"), b -> cancel()));
+        addRenderableWidget(new GlassButton(MenuLayout.splitX(x, w, 2, 1), y, each, ROW,
+                Component.translatable(K + "done"), b -> confirm())
+                .style(GlassButton.Style.ACCENT));
+    }
+
+    private boolean hasOption() {
+        LayerDraft.Layer l = layer();
+        if (!l.on()) {
+            return false;
+        }
+        return switch (selected) {
+            case TEXT, TEXT2, OUTLINE, SHADOW -> true;
+            case BOX -> l.fill == LayerDraft.Fill.SOLID;
+            default -> false;
+        };
+    }
+
+    // Color pickers
+    private void addColors(Rect r) {
+        int y = r.y();
+        int bottom = r.y() + r.h();
+        if (gradient()) {
+            ramp = new LayerWidgets.Ramp(r.x(), y, r.w(), 10, 6, () -> layer().gradient,
+                    this::syncHsv, Component.translatable(K + "ramp.tip"));
+            addRenderableWidget(ramp);
+            y += 16 + GAP + 2;
+        }
+        int hexY = bottom - ROW;
+        int hueY = hexY - GAP - 2 - HUE_H;
+        int svH = Math.max(20, hueY - GAP - 2 - y);
+        svPad = new LayerWidgets.SvPad(r.x(), y, r.w(), svH, hsv, this::colorChanged);
+        addRenderableWidget(svPad);
+        hueStrip = new LayerWidgets.HueStrip(r.x(), hueY, r.w(), HUE_H, hsv, this::colorChanged);
+        addRenderableWidget(hueStrip);
+        int copyW = 50;
+        addHexField(r.x(), hexY, r.w() - copyW - GAP, ROW);
+        addRenderableWidget(new GlassButton(r.x() + r.w() - copyW, hexY, copyW, ROW,
+                Component.translatable("creativeretabbed.colors.copy"),
+                b -> {
+                    if (!mirror) {
+                        this.minecraft.keyboardHandler.setClipboard(
+                                String.format(Locale.ROOT, "#%06X", editedStop().argb & 0xFFFFFF));
+                    }
+                }));
+    }
+
+    private void addHexField(int x, int y, int w, int h) {
+        EditBox box = new EditBox(this.font, x, y, w, h, Component.empty());
+        box.setMaxLength(7);
+        box.setResponder(text -> {
+            if (hexRefreshing) {
+                return;
+            }
+            String s = text.startsWith("#") ? text.substring(1) : text;
+            Integer parsed = s.length() == 6 ? ColorUtil.parseHex(s) : null;
+            if (parsed == null) {
+                return;
+            }
+            LayerDraft.Stop stop = editedStop();
+            stop.argb = (stop.argb & 0xFF000000) | (parsed & 0xFFFFFF);
+            hsv.load(stop.argb, stop);
+            lastWritten = stop.argb;
+        });
+        hexBox = box;
+        addRenderableWidget(box);
+        refreshHex();
+    }
+
+    // Option rows
+    private void addOptionRow(int x, int y, int w) {
+        switch (selected) {
+            case TEXT -> addRenderableWidget(new LayerWidgets.ValueSlider(x, y, w, ROW, 0.2, 1.0,
+                    () -> draft.cutoff, v -> draft.cutoff = (float) v, v -> Math.round(v * 100) / 100.0,
+                    v -> nameValue("cutoff.short", Component.literal(Math.round(v * 100) + "%"))));
+            case TEXT2 -> addRenderableWidget(new LayerWidgets.ValueSlider(x, y, w, ROW, 0, 8,
+                    this::splitRow, v -> draft.split = Math.round(v) / 9f, v -> (double) Math.round(v),
+                    v -> nameValue("split", Math.round(v) == 0 ? Component.translatable(K + "split.top")
+                            : Component.translatable(K + "split.value", Math.round(v)))));
+            case OUTLINE -> {
+                Runnable flip = () -> {
+                    draft.outlineSquare = !draft.outlineSquare;
+                    rebuildWidgets();
+                };
+                addRenderableWidget(new CycleActionButton(x, y, w, ROW, cornersLabel(), flip, flip));
+            }
+            case SHADOW -> addRenderableWidget(new CycleActionButton(x, y, w, ROW, offsetLabel(),
+                    () -> stepOffset(1), () -> stepOffset(-1)));
+            case BOX -> addRenderableWidget(new LayerWidgets.ValueSlider(x, y, w, ROW, 0.0, 1.0,
+                    () -> ((draft.boxArgb() >>> 24) & 0xFF) / 255.0, v -> {
+                        LayerDraft.Stop stop = draft.layer(LayerDraft.Kind.BOX).gradient.first();
+                        int a = (int) Math.round(Mth.clamp(v, 0, 1) * 255);
+                        stop.argb = (a << 24) | (stop.argb & 0xFFFFFF);
+                        syncHsv();
+                    }, v -> Math.round(v * 100) / 100.0,
+                    v -> nameValue("opacity", Component.literal(Math.round(v * 100) + "%"))));
+            default -> { }
+        }
+    }
+
+    // Option labels and steps
+    private static final String[] OFFSET_KEYS = {"small", "down", "large"};
+
+    private Component cornersLabel() {
+        return nameValue("corners", Component.translatable(K + (draft.outlineSquare ? "corners.filled" : "corners.open")));
+    }
+
+    private Component offsetLabel() {
+        int i = offsetIndex();
+        return nameValue("offset", i < 0 ? Component.literal(draft.shadowDx + ", " + draft.shadowDy)
+                : Component.translatable(K + "offset." + OFFSET_KEYS[i]));
+    }
+
+    private void stepOffset(int dir) {
+        int i = Math.floorMod(Math.max(0, offsetIndex()) + dir, OFFSETS.length);
+        draft.shadowDx = OFFSETS[i][0];
+        draft.shadowDy = OFFSETS[i][1];
+        rebuildWidgets();
+    }
+
+    private int offsetIndex() {
+        for (int i = 0; i < OFFSETS.length; i++) {
+            if (OFFSETS[i][0] == draft.shadowDx && OFFSETS[i][1] == draft.shadowDy) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private double splitRow() {
+        return Mth.clamp(Math.round(draft.split * 9), 0, 8);
+    }
+
+    // Gradient geometry
+    private LayerWidgets.Geometry geometry() {
+        boolean text = selected.onText();
+        int tw = textWidth();
+        return new LayerWidgets.Geometry() {
+            @Override
+            public GradientSpec spec() {
+                return layer().gradient.spec();
+            }
+
+            @Override
+            public void set(GradientSpec spec) {
+                layer().gradient.apply(spec);
+            }
+
+            @Override
+            public float boxX() {
+                return text ? TEXT_X : 0;
+            }
+
+            @Override
+            public float boxY() {
+                return text ? TEXT_Y : 0;
+            }
+
+            @Override
+            public float boxW() {
+                return text ? tw : BANNER_W;
+            }
+
+            @Override
+            public float boxH() {
+                return text ? 9 : BANNER_H;
+            }
+        };
+    }
+
+    private int[] viewRegion() {
+        if (selected.onText()) {
+            return new int[] {TEXT_X - 3, TEXT_Y - 3, Math.min(BANNER_W - (TEXT_X - 3), textWidth() + 6), 15};
+        }
+        return new int[] {0, 0, BANNER_W, BANNER_H};
+    }
+
+    // Direction tab
+    private void addDirection(Rect r) {
+        LayerWidgets.Geometry geo = geometry();
+        boolean radial = layer().gradient.spec().shape() == GradientSpec.Shape.RADIAL;
+        int bottom = r.y() + r.h();
+        int sliderY = bottom - ROW;
+        int shapeY = sliderY - GAP - ROW;
+        int arrowY = shapeY - GAP - ROW;
+        int[] region = viewRegion();
+
+        addRenderableWidget(new LayerWidgets.DirectionPad(r.x(), r.y(), r.w(), Math.max(24, arrowY - GAP - r.y()),
+                region[0], region[1], region[2], region[3], (g, hovered) -> paintBanner(g, false, hovered), geo,
+                true, Component.translatable(K + "pad.tip")));
+
+        int each = MenuLayout.split(r.w(), 8);
+        for (int i = 0; i < 8; i++) {
+            int deg = i * 45;
+            LayerWidgets.ArrowButton arrow = new LayerWidgets.ArrowButton(MenuLayout.splitX(r.x(), r.w(), 8, i), arrowY,
+                    each, ROW, i, b -> geo.set(geo.spec().pointing(
+                            LayerWidgets.normalAngle(deg, geo.boxW(), geo.boxH()))));
+            arrow.active = !radial;
+            if (radial) {
+                arrow.setTooltip(Tooltip.create(Component.translatable(K + "point.radial")));
+            }
+            addRenderableWidget(arrow);
+        }
+
+        int half = MenuLayout.split(r.w(), 2);
+        addRenderableWidget(new CycleActionButton(r.x(), shapeY, half, ROW, shapeLabel(), () -> stepShape(1),
+                () -> stepShape(-1)));
+        addRenderableWidget(new GlassButton(MenuLayout.splitX(r.x(), r.w(), 2, 1), shapeY, half, ROW,
+                Component.translatable(K + "reverse"), b -> layer().gradient.reverse()));
+
+        LayerWidgets.ValueSlider angle = new LayerWidgets.ValueSlider(r.x(), sliderY, half, ROW, 0, 359,
+                () -> LayerWidgets.pixelAngle(geo.spec(), geo.boxW(), geo.boxH()),
+                v -> geo.set(geo.spec().withAngle(LayerWidgets.normalAngle(v, geo.boxW(), geo.boxH()))),
+                v -> {
+                    double n = Math.round(v / 45) * 45;
+                    return Math.abs(v - n) < 4 ? n % 360 : Math.round(v);
+                }, v -> nameValue("angle", Component.literal(Math.round(v) % 360 + "°")));
+        angle.active = !radial;
+        addRenderableWidget(angle);
+        addRenderableWidget(new LayerWidgets.ValueSlider(MenuLayout.splitX(r.x(), r.w(), 2, 1), sliderY, half, ROW,
+                0.25, 3.0, () -> layer().gradient.spec().spread(),
+                v -> layer().gradient.apply(layer().gradient.spec().withSpread((float) v)),
+                v -> Math.abs(v - 1) < 0.04 ? 1.0 : Math.round(v * 20) / 20.0,
+                v -> nameValue("spread", Component.literal(Math.round(v * 100) + "%"))));
+    }
+
+    // Gradient shape
+    private static String shapeKey(GradientSpec.Shape shape) {
+        return switch (shape) {
+            case LINEAR -> "linear";
+            case MIRROR -> "mirror";
+            case RADIAL -> "radial";
+        };
+    }
+
+    private Component shapeLabel() {
+        return nameValue("shape", Component.translatable(K + "shape." + shapeKey(layer().gradient.spec().shape())));
+    }
+
+    private void stepShape(int dir) {
+        GradientSpec.Shape[] shapes = GradientSpec.Shape.values();
+        GradientSpec spec = layer().gradient.spec();
+        GradientSpec.Shape next = shapes[Math.floorMod(spec.shape().ordinal() + dir, shapes.length)];
+        layer().gradient.apply(spec.withShape(next));
+        rebuildWidgets();
+    }
+
+    // Style tab
+    private void addStyle(Rect r) {
+        int perRow = r.w() >= 300 ? 6 : 3;
+        List<Component> names = new ArrayList<>();
+        for (GradientSpec.Pattern p : PATTERNS) {
+            names.add(Component.translatable(K + "pattern." + p.name().toLowerCase(Locale.ROOT)));
+        }
+        LayerWidgets.Tiles tiles = new LayerWidgets.Tiles(r.x(), r.y(), r.w(), 24, 10, perRow, PATTERNS, names,
+                () -> layer().gradient.spec(), p -> {
+                    layer().gradient.apply(layer().gradient.spec().withPattern(p));
+                    rebuildWidgets();
+                });
+        addRenderableWidget(tiles);
+        int y = r.y() + tiles.getHeight() + GAP + 2;
+
+        GradientSpec spec = layer().gradient.spec();
+        boolean smooth = spec.pattern() == GradientSpec.Pattern.SMOOTH;
+        int each = MenuLayout.split(r.w(), 3);
+        CycleActionButton steps = new CycleActionButton(r.x(), y, each, ROW, stepsLabel(spec.tones()),
+                () -> stepTones(1), () -> stepTones(-1));
+        steps.active = !smooth;
+        if (smooth) {
+            steps.setTooltip(Tooltip.create(Component.translatable(K + "steps.smooth.tip")));
+        }
+        addRenderableWidget(steps);
+        Runnable flipFine = () -> {
+            layer().gradient.apply(layer().gradient.spec().withFine(!layer().gradient.spec().fine()));
+            rebuildWidgets();
+        };
+        addRenderableWidget(new CycleActionButton(MenuLayout.splitX(r.x(), r.w(), 3, 1), y, each, ROW,
+                nameValue("pixels", Component.translatable(K + (spec.fine() ? "pixels.fine" : "pixels.chunky"))),
+                flipFine, flipFine));
+        addRenderableWidget(new CycleActionButton(MenuLayout.splitX(r.x(), r.w(), 3, 2), y, each, ROW,
+                nameValue("mix", blendName(spec.blend())), () -> stepBlend(1), () -> stepBlend(-1)));
+        y += ROW + GAP + 2;
+
+        int[] region = viewRegion();
+        if (r.y() + r.h() - y >= 20) {
+            addRenderableWidget(new LayerWidgets.DirectionPad(r.x(), y, r.w(), r.y() + r.h() - y, region[0], region[1],
+                    region[2], region[3], (g, hovered) -> paintBanner(g, false, hovered), geometry(), false, null));
+        }
+    }
+
+    private Component stepsLabel(int tones) {
+        return nameValue("steps", tones == 0 ? Component.translatable(K + "steps.auto")
+                : Component.literal(String.valueOf(tones)));
+    }
+
+    private void stepTones(int dir) {
+        int tones = layer().gradient.spec().tones();
+        int i = 0;
+        for (int k = 0; k < TONES.length; k++) {
+            if (TONES[k] == tones) {
+                i = k;
+            }
+        }
+        layer().gradient.apply(layer().gradient.spec().withTones(TONES[Math.floorMod(i + dir, TONES.length)]));
+        rebuildWidgets();
+    }
+
+    private Component blendName(GradientSpec.Blend blend) {
+        return switch (blend) {
+            case RGB -> Component.literal("RGB");
+            case OKLAB -> Component.literal("OKLab");
+            case HUE -> Component.translatable(K + "mix.hue");
+        };
+    }
+
+    private void stepBlend(int dir) {
+        GradientSpec.Blend[] blends = GradientSpec.Blend.values();
+        GradientSpec spec = layer().gradient.spec();
+        layer().gradient.apply(spec.withBlend(blends[Math.floorMod(spec.blend().ordinal() + dir, blends.length)]));
+        rebuildWidgets();
+    }
+
+    // Upload row
+    private Rect addUploadRow(Rect r, boolean box) {
+        String ref = box ? draft.boxRef : draft.bannerRef;
+        boolean isUpload = ref != null && ref.startsWith("file:");
+        List<AbstractWidget> row = new ArrayList<>();
+        row.add(new GlassButton(0, r.y(), 1, ROW, Component.translatable("creativeretabbed.banner.upload"), b -> {
+            if (box) {
+                uploadBox();
+            } else {
+                uploadBanner();
+            }
+        }));
+        if (!box || isUpload) {
+            GlassButton delete = new GlassButton(0, r.y(), 1, ROW,
+                    Component.translatable("creativeretabbed.banner.delete"), b -> {
+                        if (box) {
+                            confirmDeleteBox();
+                        } else {
+                            confirmDeleteBanner();
+                        }
+                    }).style(GlassButton.Style.DANGER);
+            delete.active = isUpload;
+            if (!isUpload) {
+                delete.setTooltip(Tooltip.create(Component.translatable("creativeretabbed.banner.delete.onlyUploads")));
+            }
+            row.add(delete);
+        }
+        int n = row.size();
+        for (int i = 0; i < n; i++) {
+            AbstractWidget widget = row.get(i);
+            widget.setX(MenuLayout.splitX(r.x(), r.w(), n, i));
+            widget.setWidth(MenuLayout.split(r.w(), n));
+            addRenderableWidget(widget);
+        }
+        int top = r.y() + ROW + GAP;
+        return new Rect(r.x(), top, r.w(), Math.max(0, r.y() + r.h() - top));
+    }
+
+    // Banner image tab
+    private void addBannerImage(Rect r) {
+        r = addUploadRow(r, false);
+        boolean canAnimate = draft.bannerTexture != null && BannerAnimation.isAnimatable(draft.bannerTexture);
+        List<String> pool = BannerEditor.poolFor(id);
+        boolean hasPool = !pool.isEmpty();
+        List<AbstractWidget> options = new ArrayList<>();
+        GlassToggle animated = new GlassToggle(0, 0, Component.translatable("creativeretabbed.banner.animated"),
+                canAnimate && draft.bannerAnimated, checked -> {
+                    draft.bannerAnimated = checked;
+                    rebuildWidgets();
+                });
+        animated.active = canAnimate;
+        if (!canAnimate) {
+            animated.setTooltip(Tooltip.create(Component.translatable("creativeretabbed.banner.animated.singleFrame")));
+        }
+        options.add(animated);
+        if (canAnimate && draft.bannerAnimated) {
+            options.add(new LayerWidgets.ValueSlider(0, 0, 96, ROW, 1, 10,
+                    () -> draft.bannerFrameTicks, v -> draft.bannerFrameTicks = (int) Math.round(v), Math::round,
+                    v -> nameValue(Component.translatable("creativeretabbed.banner.speed"),
+                            Component.literal(Math.round(v) + "t"))));
+        }
+        if (hasPool) {
+            options.add(new GlassToggle(0, 0, Component.translatable("creativeretabbed.banner.showAll"),
+                    Config.showAllBanners(), checked -> {
+                        if (!mirror) {
+                            Config.setShowAllBanners(checked);
+                        }
+                        rebuildWidgets();
+                    }));
+        }
+        if (BannerGrid.fitsTwo(r.w())) {
+            options.add(new GlassToggle(0, 0, Component.translatable("creativeretabbed.banner.twoColumns"),
+                    Config.bannerGalleryColumns() == 2, checked -> {
+                        if (!mirror) {
+                            Config.setBannerGalleryColumns(checked ? 2 : 1);
+                        }
+                        rebuildWidgets();
+                    }));
+        }
+        int listTop = flow(options, r.x(), r.y(), r.w());
+        galleryColumns = BannerGrid.columnsFor(r.w());
+        bannerGallery = new BannerGallery(this.minecraft, r.w(), Math.max(20, r.y() + r.h() - listTop), listTop,
+                BannerTextures.HEIGHT + 6);
+        bannerGallery.setX(r.x());
+        boolean restrict = hasPool && !Config.showAllBanners() && !(DevMode.isUnlocked() && Config.devAllBannerPools());
+        Collection<String> refs;
+        if (restrict) {
+            LinkedHashSet<String> merged = new LinkedHashSet<>(pool);
+            merged.addAll(Config.extraPoolFor(id));
+            importedImages.includeBanners(merged);
+            refs = merged;
+        } else {
+            refs = BannerTextures.gallery();
+        }
+        List<String> drawable = new ArrayList<>();
+        for (String ref : refs) {
+            if (!pendingBannerDeletes.contains(ref) && BannerTextures.resolve(ref) != null) {
+                drawable.add(ref);
+            }
+        }
+        bannerGallery.setRefs(drawable);
+        addRenderableWidget(bannerGallery);
+    }
+
+    // Flow layout helper
+    private int flow(List<AbstractWidget> widgets, int x, int y, int w) {
+        int cx = x;
+        for (AbstractWidget widget : widgets) {
+            if (cx > x && cx + widget.getWidth() > x + w) {
+                cx = x;
+                y += ROW + GAP;
+            }
+            widget.setPosition(cx, y);
+            addRenderableWidget(widget);
+            cx += widget.getWidth() + GAP * 2;
+        }
+        return y + ROW + GAP;
+    }
+
+    // Box image tab
+    private void addBoxImage(Rect r) {
+        r = addUploadRow(r, true);
+        int y = r.y();
+        int half = MenuLayout.split(r.w(), 2);
+        addRenderableWidget(new LayerWidgets.ValueSlider(r.x(), y, half, ROW, 0, 1, () -> draft.boxDarken,
+                v -> draft.boxDarken = (float) v, v -> Math.round(v * 100) / 100.0,
+                v -> nameValue(Component.translatable("creativeretabbed.colors.boxDarken"),
+                        Component.literal(Math.round(v * 100) + "%"))));
+        addRenderableWidget(new LayerWidgets.ValueSlider(MenuLayout.splitX(r.x(), r.w(), 2, 1), y, half, ROW, 0, 1,
+                () -> draft.boxOpacity, v -> draft.boxOpacity = (float) v, v -> Math.round(v * 100) / 100.0,
+                v -> nameValue(Component.translatable("creativeretabbed.colors.boxOpacity"),
+                        Component.literal(Math.round(v * 100) + "%"))));
+        int listTop = y + ROW + GAP;
+        galleryColumns = BannerGrid.columnsFor(r.w());
+        boxGallery = new BoxGallery(this.minecraft, r.w(), Math.max(20, r.y() + r.h() - listTop), listTop,
+                BoxTextures.HEIGHT + 10);
+        boxGallery.setX(r.x());
+        List<String> boxRefs = new ArrayList<>(BoxTextures.gallery());
+        boxRefs.removeAll(pendingBoxDeletes);
+        boxGallery.setRefs(boxRefs);
+        addRenderableWidget(boxGallery);
+    }
+
+    // Uploads and deletes
+    private void uploadBanner() {
+        if (mirror) {
+            return;
+        }
+        Optional<Path> chosen = BannerTextures.chooseFile();
+        if (chosen.isEmpty()) {
+            return;
+        }
+        try {
+            String ref = importedImages.importBanner(chosen.get());
+            draft.bannerRef = ref;
+            draft.bannerTexture = BannerTextures.resolve(ref);
+            draft.syncAnimation();
+            rebuildWidgets();
+        } catch (IOException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to import banner image", e);
+        }
+    }
+
+    private void confirmDeleteBanner() {
+        if (mirror) {
+            return;
+        }
+        String ref = draft.bannerRef;
+        Minecraft mc = this.minecraft;
+        var host = mc.screen;
+        mc.setScreen(new ConfirmScreen(confirmed -> {
+            if (confirmed) {
+                pendingBannerDeletes.add(ref);
+                draft.bannerRef = null;
+                draft.bannerTexture = null;
+                draft.syncAnimation();
+            }
+            mc.setScreen(host);
+        }, Component.translatable("creativeretabbed.banner.delete.title"),
+                Component.translatable("creativeretabbed.banner.delete.message", ref)));
+    }
+
+    private void uploadBox() {
+        if (mirror) {
+            return;
+        }
+        Optional<Path> chosen = BoxTextures.chooseFile();
+        if (chosen.isEmpty()) {
+            return;
+        }
+        try {
+            String ref = importedImages.importBox(chosen.get());
+            draft.boxRef = ref;
+            draft.boxTexture = BoxTextures.resolve(ref);
+            rebuildWidgets();
+        } catch (IOException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to import box texture image", e);
+        }
+    }
+
+    private void confirmDeleteBox() {
+        if (mirror) {
+            return;
+        }
+        String ref = draft.boxRef;
+        Minecraft mc = this.minecraft;
+        var host = mc.screen;
+        mc.setScreen(new ConfirmScreen(confirmed -> {
+            if (confirmed) {
+                pendingBoxDeletes.add(ref);
+                draft.boxRef = null;
+                draft.boxTexture = null;
+            }
+            mc.setScreen(host);
+        }, Component.translatable("creativeretabbed.box.delete.title"),
+                Component.translatable("creativeretabbed.box.delete.message", ref)));
+    }
+
+    // Confirm and cancel
+    private void confirm() {
+        if (mirror) {
+            return;
+        }
+        keepEdits(true);
+        leave();
+    }
+
+    private void cancel() {
+        if (mirror) {
+            return;
+        }
+        settled = true;
+        importedImages.discard();
+        pendingBannerDeletes.clear();
+        pendingBoxDeletes.clear();
+        leave();
+    }
+
+    // Deleting pending files
+    private void deletePending() {
+        for (String ref : pendingBannerDeletes) {
+            ResourceLocation texture = BannerTextures.resolve(ref);
+            BannerTextures.deleteFile(ref);
+            if (texture != null) {
+                Config.clearAnimatedBanner(texture);
+                BannerAnimation.invalidate(texture);
+            }
+            Config.removeExtraPoolEntriesForRef(ref);
+        }
+        for (String ref : pendingBoxDeletes) {
+            BoxTextures.deleteFile(ref);
+        }
+        pendingBannerDeletes.clear();
+        pendingBoxDeletes.clear();
+    }
+
+    // Closing
+    @Override
+    public void onClose() {
+        if (mirror) {
+            return;
+        }
+        keepEdits(false);
+        leave();
+    }
+
+    private void leave() {
+        endTour();
+        LayerWidgets.releaseTextures();
+        if (embedded) {
+            onEmbeddedDone.run();
+            return;
+        }
+        ScreenNav.back();
+    }
+
+    // Screenshots
+    @Override
+    public void quickScreenshot(boolean textOnly) {
+        String label = sectionName.getString();
+        if (textOnly) {
+            int w = this.font.width(this.sectionName);
+            BannerScreenshot.captureText(BANNER_W, BANNER_H, label,
+                    new BannerScreenshot.Crop(TEXT_X - 4, TEXT_Y - 3, TEXT_X + w + 3, TEXT_Y + 9 + 2),
+                    g -> paintBanner(g, true, false));
+        } else {
+            BannerScreenshot.capture(BANNER_W, BANNER_H, label, g -> paintBanner(g, true, false));
+        }
+    }
+
+    // Rendering
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (!embedded) {
+            super.renderBackground(g, mouseX, mouseY, partialTick);
+        }
+        if (panel != null) {
+            GlassSkin.panel(g, panel.x(), panel.y(), panel.w(), panel.h());
+        }
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        syncHsv();
+        hoverBannerTooltip = null;
+        boolean masked = menuOpen() || (!embedded && tourCovers(mouseX, mouseY));
+        super.render(g, masked ? -1000 : mouseX, masked ? -1000 : mouseY, partialTick);
+        if (layerMenu != null) {
+            layerMenu.renderPopup(g, mouseX, mouseY);
+        }
+        if (preview != null && !masked) {
+            LayerDraft.Kind hovered = preview.hoveredKind(mouseX, mouseY);
+            if (hovered != null) {
+                hoverBannerTooltip = layerName(hovered);
+            }
+        }
+        if (!embedded) {
+            renderTour(g, mouseX, mouseY);
+        }
+        if (hoverBannerTooltip != null && this.minecraft.screen != null) {
+            this.minecraft.screen.setTooltipForNextRenderPass(hoverBannerTooltip);
+        }
+    }
+
+    // Menu state
+    private boolean menuOpen() {
+        return layerMenu != null && layerMenu.isOpen();
+    }
+
+    // Input
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (!embedded && tourClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        if (menuOpen()) {
+            if (layerMenu.isMouseOver(mouseX, mouseY)) {
+                layerMenu.close();
+                return true;
+            }
+            return layerMenu.popupClicked(mouseX, mouseY);
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return menuOpen() || (!embedded && tourCovers(mouseX, mouseY))
+                || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (!embedded && tourBlocksTyping()) {
+            return false;
+        }
+        return super.charTyped(codePoint, modifiers);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (!embedded && tourKey(keyCode)) {
+            return true;
+        }
+        if (menuOpen()) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                layerMenu.close();
+            }
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    // Filenames and outlines
+    private static String displayFilename(String ref) {
+        if (ref.startsWith("file:") || ref.startsWith("remote:")) {
+            return ref.substring(ref.indexOf(':') + 1);
+        }
+        int slash = ref.lastIndexOf('/');
+        return slash >= 0 ? ref.substring(slash + 1) : ref;
+    }
+
+    private static void outline(GuiGraphics g, int x1, int y1, int x2, int y2, int color) {
+        LayerWidgets.outline(g, x1, y1, x2, y2, color);
+    }
+
+    private abstract class ImageGallery<E extends ContainerObjectSelectionList.Entry<E>>
+            extends ContainerObjectSelectionList<E> {
+        private final ListGlide glide = new ListGlide();
+
+        ImageGallery(Minecraft mc, int width, int height, int top, int itemHeight) {
+            super(mc, width, height, top, itemHeight);
+        }
+
+        @Override
+        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            glide.beginScroll(this);
+            boolean handled = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            glide.endScroll(this);
+            return handled;
+        }
+
+        @Override
+        public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+            glide.beginScroll(this);
+            boolean handled = super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+            glide.endScroll(this);
+            return handled;
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            glide.beforeRender(this);
+            super.renderWidget(g, mouseX, mouseY, partialTick);
+        }
+
+        // Entries
+        private int count;
+
+        abstract E row(List<String> refs);
+
+        void setRefs(List<String> refs) {
+            clearEntries();
+            count = refs.size();
+            for (List<String> group : BannerGrid.chunk(refs, galleryColumns)) {
+                addEntry(row(group));
+            }
+        }
+
+        int size() {
+            return count;
+        }
+
+        @Override
+        public int getRowWidth() {
+            return BannerGrid.rowWidth(galleryColumns);
+        }
+
+        @Override
+        protected int getScrollbarPosition() {
+            return this.getX() + this.getWidth() - 6;
+        }
+    }
+
+    // Banner image gallery
+    private class BannerGallery extends ImageGallery<BannerGallery.Row> {
+        BannerGallery(Minecraft mc, int width, int height, int top, int itemHeight) {
+            super(mc, width, height, top, itemHeight);
+        }
+
+        @Override
+        Row row(List<String> refs) {
+            return new Row(refs);
+        }
+
+        // Cell geometry for the tour
+        MenuTour.Rect topRow() {
+            return new MenuTour.Rect(getX(), getY(), getWidth(), Math.min(getHeight(), this.itemHeight));
+        }
+
+        MenuTour.Rect cell(int index) {
+            if (index < 0 || index >= size()) {
+                return null;
+            }
+            int top = getRowTop(index / galleryColumns);
+            int by = top + (this.itemHeight - 4 - BannerTextures.HEIGHT) / 2;
+            int bx = BannerGrid.cellX(getRowLeft(), getRowWidth(), galleryColumns, index % galleryColumns);
+            return new MenuTour.Rect(bx, by, BannerTextures.WIDTH, BannerTextures.HEIGHT);
+        }
+
+        private class Row extends ContainerObjectSelectionList.Entry<Row> {
+            private final List<String> refs;
+
+            Row(List<String> refs) {
+                this.refs = refs;
+            }
+
+            @Override
+            public List<? extends GuiEventListener> children() {
+                return RowChildren.none();
+            }
+
+            @Override
+            public List<? extends NarratableEntry> narratables() {
+                return RowChildren.none();
+            }
+
+            @Override
+            public boolean mouseClicked(double mx, double my, int button) {
+                if (button != 0) {
+                    return false;
+                }
+                int cell = BannerGrid.cellAt(mx, BannerGallery.this.getRowLeft(), getRowWidth(), galleryColumns);
+                if (cell < 0 || cell >= refs.size()) {
+                    return false;
+                }
+                String ref = refs.get(cell);
+                ResourceLocation texture = BannerTextures.resolve(ref);
+                if (texture == null) {
+                    return false;
+                }
+                draft.bannerTexture = texture;
+                draft.bannerRef = ref;
+                draft.syncAnimation();
+                rebuildWidgets();
+                return true;
+            }
+
+            @Override
+            public void render(GuiGraphics g, int index, int top, int left, int rowWidth, int rowHeight,
+                    int mouseX, int mouseY, boolean hovered, float partialTick) {
+                int by = top + (rowHeight - BannerTextures.HEIGHT) / 2;
+                for (int i = 0; i < refs.size(); i++) {
+                    String ref = refs.get(i);
+                    int bx = BannerGrid.cellX(left, rowWidth, galleryColumns, i);
+                    boolean bannerHovered = BannerAnimation.isHovering(bx, by, BannerTextures.WIDTH,
+                            BannerTextures.HEIGHT, mouseX, mouseY);
+                    if (ref.equals(draft.bannerRef)) {
+                        outline(g, bx - 1, by - 1, bx + BannerTextures.WIDTH + 1, by + BannerTextures.HEIGHT + 1, 0xFFFFFFFF);
+                    } else if (bannerHovered) {
+                        outline(g, bx - 1, by - 1, bx + BannerTextures.WIDTH + 1, by + BannerTextures.HEIGHT + 1, 0x80FFFFFF);
+                    }
+                    ResourceLocation texture = BannerTextures.resolve(ref);
+                    if (texture != null) {
+                        int frame = BannerAnimation.get(texture)
+                                .map(info -> BannerAnimation.currentFrame(texture, info, bannerHovered)).orElse(0);
+                        g.blit(texture, bx, by, 0.0F, frame * BannerTextures.HEIGHT, BannerTextures.WIDTH,
+                                BannerTextures.HEIGHT, BannerTextures.WIDTH, BannerAnimation.sheetHeight(texture));
+                    }
+                    if (bannerHovered) {
+                        hoverBannerTooltip = Component.literal(displayFilename(ref));
+                    }
+                }
+            }
+        }
+    }
+
+    // Box image gallery
+    private class BoxGallery extends ImageGallery<BoxGallery.Row> {
+        BoxGallery(Minecraft mc, int width, int height, int top, int itemHeight) {
+            super(mc, width, height, top, itemHeight);
+        }
+
+        @Override
+        Row row(List<String> refs) {
+            return new Row(refs);
+        }
+
+        private class Row extends ContainerObjectSelectionList.Entry<Row> {
+            private final List<String> refs;
+
+            Row(List<String> refs) {
+                this.refs = refs;
+            }
+
+            @Override
+            public List<? extends GuiEventListener> children() {
+                return RowChildren.none();
+            }
+
+            @Override
+            public List<? extends NarratableEntry> narratables() {
+                return RowChildren.none();
+            }
+
+            @Override
+            public boolean mouseClicked(double mx, double my, int button) {
+                if (button != 0) {
+                    return false;
+                }
+                int cell = BannerGrid.cellAt(mx, BoxGallery.this.getRowLeft(), getRowWidth(), galleryColumns);
+                if (cell < 0 || cell >= refs.size()) {
+                    return false;
+                }
+                String ref = refs.get(cell);
+                ResourceLocation texture = BoxTextures.resolve(ref);
+                if (texture == null) {
+                    return false;
+                }
+                draft.boxTexture = texture;
+                draft.boxRef = ref;
+                rebuildWidgets();
+                return true;
+            }
+
+            @Override
+            public void render(GuiGraphics g, int index, int top, int left, int rowWidth, int rowHeight,
+                    int mouseX, int mouseY, boolean hovered, float partialTick) {
+                int previewW = BannerTextures.WIDTH;
+                int previewH = BoxTextures.HEIGHT;
+                int by = top + (rowHeight - previewH) / 2;
+                for (int i = 0; i < refs.size(); i++) {
+                    String ref = refs.get(i);
+                    int bx = BannerGrid.cellX(left, rowWidth, galleryColumns, i);
+                    boolean cellHovered = mouseX >= bx && mouseX < bx + previewW && mouseY >= by && mouseY < by + previewH;
+                    if (ref.equals(draft.boxRef)) {
+                        outline(g, bx - 1, by - 1, bx + previewW + 1, by + previewH + 1, 0xFFFFFFFF);
+                    } else if (cellHovered) {
+                        outline(g, bx - 1, by - 1, bx + previewW + 1, by + previewH + 1, 0x80FFFFFF);
+                    }
+                    ResourceLocation texture = BoxTextures.resolve(ref);
+                    OptionalInt nativeW = texture != null ? BoxTextures.nativeWidth(texture) : OptionalInt.empty();
+                    if (texture != null && nativeW.isPresent()) {
+                        BoxTextures.blit3Slice(g, texture, bx, by, previewW, previewH, nativeW.getAsInt(), BoxTextures.HEIGHT);
+                    }
+                }
+            }
+        }
+    }
+}

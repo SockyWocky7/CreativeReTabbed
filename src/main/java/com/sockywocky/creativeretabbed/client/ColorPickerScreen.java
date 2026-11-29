@@ -155,6 +155,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
     private final GradientTexture hueBarTexture = new GradientTexture("hue_bar");
 
     // Embedding and dev tools
+    private DevTray devTray;
     private boolean embedded;
     private int embedX;
     private int embedY;
@@ -292,6 +293,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
     @Override
     protected void init() {
         computeRegions();
+        devTray = null;
         int doneY = areaBottom() - MenuLayout.ROW_H - 4;
         this.panelTop = areaTop() + MenuLayout.ROW_1;
         this.contrastH = 0;
@@ -332,6 +334,19 @@ public class ColorPickerScreen extends ColorEditorScreen {
         }
 
         // Dev tools tray
+        if (DevMode.showsTools()) {
+            devTray = new DevTray("editor")
+                    .add(Component.translatable("creativeretabbed.banner.screenshot"),
+                            () -> captureScreenshot(false), this::hasBanner)
+                    .add(Component.translatable("creativeretabbed.banner.screenshot.text"),
+                            () -> captureScreenshot(true), this::hasBanner)
+                    .add(Component.translatable("creativeretabbed.banner.screenshot.openFolder"),
+                            BannerScreenshot::openFolder)
+                    .add(Component.translatable("creativeretabbed.banner.style.copy"), this::copyStyle)
+                    .add(Component.translatable("creativeretabbed.banner.style.paste"),
+                            this::pasteStyle, () -> clipboard != null);
+            devTray.layout(this.font, contentX + contentW, areaTop() + MenuLayout.TITLE_Y - 3);
+        }
 
         // Bottom buttons
         int parts = isMainTab ? 3 : 2;
@@ -1194,6 +1209,9 @@ public class ColorPickerScreen extends ColorEditorScreen {
     // Input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (devTray != null && devTray.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
@@ -1215,6 +1233,9 @@ public class ColorPickerScreen extends ColorEditorScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (devTray != null && devTray.covers(mouseX, mouseY)) {
+            return true;
+        }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
@@ -1256,11 +1277,15 @@ public class ColorPickerScreen extends ColorEditorScreen {
     // Rendering
     @Override
     public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
-        int mouseX = realMouseX;
-        int mouseY = realMouseY;
+        boolean overTray = devTray != null && devTray.covers(realMouseX, realMouseY);
+        int mouseX = overTray ? -1 : realMouseX;
+        int mouseY = overTray ? -1 : realMouseY;
         hoverBannerTooltip = null;
         super.render(g, mouseX, mouseY, partialTick);
         renderBody(g, mouseX, mouseY);
+        if (devTray != null) {
+            devTray.render(g, this.font, realMouseX, realMouseY);
+        }
     }
 
     // Body rendering
@@ -1490,6 +1515,28 @@ public class ColorPickerScreen extends ColorEditorScreen {
     private static StyleClip clipboard;
 
     // Public style API
+    public static boolean hasCopiedStyle() {
+        return LayerDraft.hasClip();
+    }
+
+    public static boolean styleEditable(ResourceLocation id) {
+        return !NativeRegistry.isHostWithoutOwnSection(id);
+    }
+
+    public static void copyStyleFrom(ResourceLocation id) {
+        LayerDraft.copyFrom(id);
+        Feedback.info(Component.translatable("creativeretabbed.banner.style.copied"));
+    }
+
+    public static void pasteStyleOnto(ResourceLocation id) {
+        if (!LayerDraft.hasClip() || !styleEditable(id)) {
+            return;
+        }
+        Config.batch(() -> LayerDraft.pasteOnto(id));
+        Feedback.applied(Component.translatable("creativeretabbed.banner.style.pasted"));
+    }
+
+    // Style copy and paste
     private void copyStyle() {
         captureStyle();
         Feedback.info(Component.translatable("creativeretabbed.banner.style.copied"));
