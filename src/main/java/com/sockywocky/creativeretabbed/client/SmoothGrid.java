@@ -221,7 +221,7 @@ public final class SmoothGrid {
         int top = screen.getGuiTop() + SLOT_Y + shift;
         scissor(g, screen);
         for (int r = Math.max(0, first); r <= last && r < total; r++) {
-            if (sectioned && FTSInternal.isBannerRow(tabId, r)) {
+            if (sectioned && FastSectionRows.isBannerRow(tabId, r)) {
                 continue;
             }
             int y = top + (r - row) * ROW;

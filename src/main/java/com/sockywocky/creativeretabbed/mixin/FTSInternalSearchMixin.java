@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
+import com.sockywocky.creativeretabbed.client.FastSectionRows;
 
 import net.mcexpanded.fancytabsections.FTSInternal;
 import net.mcexpanded.fancytabsections.Section.Section;
@@ -22,14 +23,13 @@ public class FTSInternalSearchMixin {
             cir.setReturnValue(-1);
             return;
         }
+        cir.setReturnValue(FastSectionRows.rowFor(section));
     }
 
     // Check banner rows quickly
     @Inject(method = "isBannerRow", at = @At("HEAD"), cancellable = true)
     private static void creativeretabbed$fastBannerRow(ResourceLocation tab, int row,
             CallbackInfoReturnable<Boolean> cir) {
-        if (CreativeTabTools.filtering()) {
-            cir.setReturnValue(false);
-        }
+        cir.setReturnValue(!CreativeTabTools.filtering() && FastSectionRows.isBannerRow(tab, row));
     }
 }
