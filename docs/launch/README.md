@@ -316,7 +316,7 @@ Banners by Arthur, The Tophatted Dolphin, rafael_x2, Tcelovek, TheCrazy8, Aaron,
 
 ### License
 
-All Rights Reserved, with some permissions. You can play with it, include it unmodified in a free modpack with credit and a link, and fork the source to send pull requests. Re-uploading it, distributing modified versions and selling it all need written permission. The full text is in `LICENSE`.
+All Rights Reserved, with some permissions. You can play with it, make and monetize videos and streams of it, include it unmodified in a free modpack with credit and a link, and fork the source to send pull requests. Packs on CurseForge or Modrinth that download it from the official page are always fine. Re-uploading it, distributing modified versions and selling it all need written permission. The full text is in `LICENSE`.
 
 ### Links
 
