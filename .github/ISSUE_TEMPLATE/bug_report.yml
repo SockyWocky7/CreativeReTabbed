@@ -1,0 +1,81 @@
+name: Bug report
+description: Something is broken, missing, or looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Most CRT bugs depend on which other mods are installed, so the
+        diagnostics and log below are usually what makes the difference between a fix and a
+        guess.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you get instead?
+      placeholder: The Create Deco section shows a banner but no items under it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the creative menu
+        2. Click the Create tab
+        3. Scroll to ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        In game: Mods -> Creative: Re-Tabbed -> Config -> Bug Reporting -> Copy Diagnostics,
+        then paste here. This has your mod versions and what CRT did with each tab.
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: log
+    attributes:
+      label: Log link
+      description: >
+        Upload latest.log (and debug.log if you have it) to https://mclo.gs and paste the link.
+        Please do not paste the whole log inline.
+      placeholder: https://mclo.gs/xxxxxxx
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag images in here. A screenshot of the broken tab is worth a lot.
+    validations:
+      required: false
+
+  - type: input
+    id: crt-version
+    attributes:
+      label: CRT version
+      placeholder: "2.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Did this start after applying a preset or changing settings?
+      options:
+        - "No, it was like this from a fresh install"
+        - "Yes, after applying a preset"
+        - "Yes, after editing something in Tab Studio"
+        - "Yes, after changing settings"
+        - "Not sure"
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discord
+    url: https://discord.gg/WgYePqcRTk
+    about: Support, update notifications, and sharing banner art.
+  - name: Modrinth page
+    url: https://modrinth.com/mod/creative-re-tabbed
+    about: Downloads and version history.

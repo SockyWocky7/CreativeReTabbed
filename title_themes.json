@@ -1,0 +1,12 @@
+{
+  "force": "",
+  "default": { "title": "{title}" },
+  "themes": [
+    {
+      "id": "halloween",
+      "from": "10-01",
+      "to": "11-01",
+      "title": "<gradient:#FF8A1F:#A45CFF:#FF8A1F>{title}</gradient>"
+    }
+  ]
+}

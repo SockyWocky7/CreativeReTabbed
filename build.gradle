@@ -177,6 +177,9 @@ tasks.named('processResources', ProcessResources).configure {
     from('shoutouts.json') {
         into "assets/${mod_id}"
     }
+    from('title_themes.json') {
+        into "assets/${mod_id}"
+    }
 }
 neoForge.ideSyncTask generateLangVariants
 
@@ -190,6 +193,12 @@ publishing {
         maven {
             url "file://${project.projectDir}/repo"
         }
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    from('LICENSE') {
+        rename { 'LICENSE.txt' }
     }
 }
 

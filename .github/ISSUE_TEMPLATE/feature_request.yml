@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something CRT should be able to do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation, not just the feature. It often has a simpler answer.
+      placeholder: I run a pack with 60 addons and I want the food ones grouped separately from the machinery.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like CRT to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything you have already tried?
+      description: Existing settings, Tab Studio, presets, another mod.
+    validations:
+      required: false

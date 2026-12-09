@@ -1,0 +1,38 @@
+name: Banner request
+description: Ask for banner art for a mod that does not have any yet.
+title: "(banner request) "
+labels: ["banner request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Banner art is community made, so a request is an invitation for a contributor to pick it
+        up rather than a guarantee. You can also ask in the
+        [Discord](https://discord.gg/WgYePqcRTk).
+
+        If you want to make one yourself, banners are **160x17** PNG (or 160 x 17*frames for an
+        animated one). Open a pull request against the `banners/` folder.
+
+  - type: input
+    id: mod
+    attributes:
+      label: Which mod?
+      placeholder: "Create: Steam 'n' Rails"
+    validations:
+      required: true
+
+  - type: input
+    id: link
+    attributes:
+      label: Link to the mod
+      placeholder: https://modrinth.com/mod/...
+    validations:
+      required: true
+
+  - type: textarea
+    id: ideas
+    attributes:
+      label: What should it look like?
+      description: Colors, motifs, a logo to work from, an existing banner you like the style of.
+    validations:
+      required: false
