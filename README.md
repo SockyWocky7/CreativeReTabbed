@@ -4,7 +4,7 @@
   <img src="docs/media/adfvdbssfb.png" width="850" alt="Creative Re-Tabbed">
 </p>
 
-<a href="https://discord.gg/WgYePqcRTk"><img src="docs/media/link-discord.png" width="32" alt="Discord" align="middle"></a>&nbsp;<a href="https://github.com/SockyWocky7/createaddonorganizer"><img src="docs/media/link-github.png" width="32" alt="GitHub" align="middle"></a>&nbsp;<a href="https://ko-fi.com/sockywocky7#payment-widget"><img src="docs/media/link-kofi.png" width="32" alt="Ko-fi" align="middle"></a>&nbsp;<a href="https://modrinth.com/mod/creative-re-tabbed"><img src="docs/pixel-icons/modrinth-link.png" width="32" alt="Modrinth" align="middle"></a>&nbsp;<a href="https://www.curseforge.com/minecraft/mc-mods/creative-re-tabbed"><img src="docs/pixel-icons/curseforge-link.png" width="32" alt="CurseForge" align="middle"></a>&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"><img src="docs/media/By%20SockyWocky%20sharp.png" width="150" height="20" alt="By SockyWocky" align="middle"></a>
+<a href="https://discord.gg/WgYePqcRTk"><img src="docs/media/link-discord.png" width="32" alt="Discord" align="middle"></a>&nbsp;<a href="https://github.com/SockyWocky7/CreativeReTabbed"><img src="docs/media/link-github.png" width="32" alt="GitHub" align="middle"></a>&nbsp;<a href="https://ko-fi.com/sockywocky7#payment-widget"><img src="docs/media/link-kofi.png" width="32" alt="Ko-fi" align="middle"></a>&nbsp;<a href="https://modrinth.com/mod/creative-re-tabbed"><img src="docs/pixel-icons/modrinth-link.png" width="32" alt="Modrinth" align="middle"></a>&nbsp;<a href="https://www.curseforge.com/minecraft/mc-mods/creative-re-tabbed"><img src="docs/pixel-icons/curseforge-link.png" width="32" alt="CurseForge" align="middle"></a>&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"><img src="docs/media/By%20SockyWocky%20sharp.png" width="150" height="20" alt="By SockyWocky" align="middle"></a>
 
 ## What does this do?
 
@@ -294,7 +294,7 @@ I'm considering 1.20.1. A 26.x port is unlikely.
 Open a feature request on GitHub or message me on Discord.
 
 **Where do I report bugs?**
-On the [issue tracker](https://github.com/SockyWocky7/createaddonorganizer/issues), or in the Discord.
+On the [issue tracker](https://github.com/SockyWocky7/CreativeReTabbed/issues), or in the Discord.
 
 </dd></dl>
 
@@ -320,7 +320,7 @@ All Rights Reserved, with some permissions. You can play with it, make and monet
 
 ### Links
 
-- <img src="docs/media/link-github.png" width="32" alt="" align="middle"> **[Issue Tracker](https://github.com/SockyWocky7/createaddonorganizer/issues)**: bugs and feature requests.
+- <img src="docs/media/link-github.png" width="32" alt="" align="middle"> **[Issue Tracker](https://github.com/SockyWocky7/CreativeReTabbed/issues)**: bugs and feature requests.
 - <img src="docs/media/link-discord.png" width="32" alt="" align="middle"> **[Discord](https://discord.gg/WgYePqcRTk)**: support, updates, and banner art.
 - <img src="docs/media/link-kofi.png" width="32" alt="" align="middle"> **[Ko-fi](https://ko-fi.com/sockywocky7#payment-widget)**: support development.
 - <img src="docs/pixel-icons/modrinth-link.png" width="32" alt="" align="middle"> **[Modrinth](https://modrinth.com/mod/creative-re-tabbed)**: download the mod on Modrinth.
