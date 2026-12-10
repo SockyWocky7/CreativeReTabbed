@@ -1,0 +1,156 @@
+name: Issue triage
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number to triage
+        required: true
+      dry_run:
+        description: Only show the reply in the run summary, don't post it
+        type: boolean
+        default: true
+      force:
+        description: Post again even if the bot already replied on this issue
+        type: boolean
+        default: false
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number || inputs.issue_number }}
+
+jobs:
+  ack:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue_number }}
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      ALLOW_REPEAT: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run || inputs.force) }}
+    steps:
+      - name: Check for an earlier reply
+        id: check
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate \
+                --jq '.[] | select(.user.type == "Bot" and (.body | contains("<!-- issue-triage -->") or contains("Automated triage by GitHub Copilot"))) | .id' | wc -l)
+          if [ "$n" -gt 0 ] && [ "$ALLOW_REPEAT" != "true" ]; then
+            echo "Already replied on #$ISSUE, skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Post "working on it" note
+        if: steps.check.outputs.skip != 'true' && env.DRY_RUN != 'true'
+        run: |
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate \
+                       --jq '.[] | select(.user.type == "Bot" and (.body | contains("<!-- issue-triage-pending -->"))) | .id' | head -n1)
+          if [ -z "$existing" ]; then
+            gh issue comment "$ISSUE" --body "Thanks for opening this! Checking it against existing issues and banners now. A reply will follow in about a minute.
+
+          <!-- issue-triage-pending -->"
+          fi
+
+  analyze:
+    needs: ack
+    if: needs.ack.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      copilot-requests: write
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue_number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gather context
+        run: |
+          mkdir -p triage
+          gh issue view "$ISSUE" --json number,title,body,author,labels > triage/issue.json
+          gh issue list --state all --limit 500 --json number,title,state,labels > triage/others.json
+          python3 .github/scripts/triage_prep.py triage/issue.json triage/others.json triage/prompt.md
+
+      - name: Install Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Ask Copilot
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ github.token }}
+          COPILOT_AUTO_UPDATE: "false"
+        run: |
+          copilot -p "$(cat triage/prompt.md)" --no-ask-user --no-color \
+            --no-custom-instructions \
+            --disable-builtin-mcps \
+            --available-tools='view' \
+            --deny-tool='read' \
+            --deny-tool='write' \
+            --deny-tool='shell' \
+            --deny-tool='url' \
+            > triage/stdout.txt 2> triage/stderr.txt || { cat triage/stdout.txt triage/stderr.txt; exit 1; }
+          cat triage/stdout.txt
+          grep -E 'AI Credits|Tokens' triage/stderr.txt || true
+          cp triage/stdout.txt triage/result.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: triage
+          path: triage/result.json
+
+  respond:
+    needs: [ack, analyze]
+    if: always() && needs.ack.result == 'success' && needs.ack.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue_number }}
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: triage
+          path: triage
+
+      - name: Build reply
+        run: |
+          mkdir -p triage
+          python3 .github/scripts/triage_post.py triage/result.json triage "${{ github.repository_owner }}"
+
+      - name: Post reply
+        run: |
+          { echo "### Reply for #$ISSUE"; echo; cat triage/comment.md; echo; echo "Labels: $(paste -sd, triage/labels.txt)"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = "true" ]; then echo "Dry run, not posting."; exit 0; fi
+          comments() { gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate --jq '.[] | select(.user.type == "Bot")
+            | [.id, (.body | contains("<!-- issue-triage -->") or contains("Automated triage by GitHub Copilot")), (.body | contains("<!-- issue-triage-pending -->"))] | @tsv' ; }
+          if [ "$FORCE" != "true" ] && comments | awk -F'\t' '$2 == "true"' | grep -q .; then
+            echo "Already replied on #$ISSUE, not posting again."
+          else
+            while read -r label; do
+              [ -z "$label" ] && continue
+              gh label create "$label" --color ededed 2>/dev/null || true
+              gh issue edit "$ISSUE" --add-label "$label"
+            done < triage/labels.txt
+            gh issue comment "$ISSUE" --body-file triage/comment.md
+          fi
+          for id in $(comments | awk -F'\t' '$3 == "true" {print $1}'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" --silent
+          done

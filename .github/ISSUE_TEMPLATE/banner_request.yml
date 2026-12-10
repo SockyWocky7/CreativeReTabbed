@@ -1,5 +1,5 @@
 name: Banner request
-description: Ask for banner art for a mod that does not have any yet.
+description: Ask for banner art for a mod, or an extra banner for one that already has some.
 title: "(banner request) "
 labels: ["banner request"]
 body:
@@ -26,6 +26,16 @@ body:
     attributes:
       label: Link to the mod
       placeholder: https://modrinth.com/mod/...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: banner-kind
+    attributes:
+      label: First banner or an extra one?
+      options:
+        - "First banner (this mod doesn't have one yet)"
+        - "Extra banner (it already has one, I'd like another style)"
     validations:
       required: true
 

@@ -1,0 +1,64 @@
+name: Issue mention
+
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: issue-mention-${{ github.event.comment.id }}
+
+jobs:
+  reply:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+      contains(github.event.comment.body, '@issuehelper')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      copilot-requests: write
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      REQUESTER: ${{ github.event.comment.user.login }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: React so you know it's working
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content=eyes --silent || true
+
+      - uses: actions/checkout@v4
+
+      - name: Gather context
+        run: |
+          mkdir -p triage
+          gh issue view "$ISSUE" --json number,title,body,author,labels > triage/issue.json
+          gh issue list --state all --limit 500 --json number,title,state,labels > triage/others.json
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --paginate --slurp > triage/comments.json
+          python3 .github/scripts/mention_prep.py triage/issue.json triage/others.json triage/comments.json "$COMMENT_ID" triage/prompt.md
+
+      - name: Install Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Ask Copilot
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ github.token }}
+          COPILOT_AUTO_UPDATE: "false"
+        run: |
+          copilot -p "$(cat triage/prompt.md)" --no-ask-user --no-color \
+            --no-custom-instructions \
+            --disable-builtin-mcps \
+            --available-tools='view' \
+            --deny-tool='read' \
+            --deny-tool='write' \
+            --deny-tool='shell' \
+            --deny-tool='url' \
+            > triage/stdout.txt 2> triage/stderr.txt || { cat triage/stdout.txt triage/stderr.txt; exit 1; }
+          grep -E 'AI Credits|Tokens' triage/stderr.txt || true
+
+      - name: Post reply
+        run: |
+          python3 .github/scripts/mention_post.py triage/stdout.txt triage/reply.md "$REQUESTER"
+          gh issue comment "$ISSUE" --body-file triage/reply.md
