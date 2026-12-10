@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"><img src="docs/media/By%20SockyWocky%20sharp.png" width="150" height="20" alt="By SockyWocky"></a>
+  <a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"><img src="docs/media/By%20SockyWocky%20sharp.png" width="200" height="30" alt="By SockyWocky"></a>
 </p>
 
 <p align="center">
