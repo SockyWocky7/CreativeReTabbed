@@ -1,10 +1,20 @@
 ⠀
 
-<p align="left">
+<p align="center">
   <img src="docs/media/adfvdbssfb.png" width="850" alt="Creative Re-Tabbed">
 </p>
 
-<a href="https://discord.gg/WgYePqcRTk"><img src="docs/media/link-discord.png" width="32" alt="Discord" align="middle"></a>&nbsp;<a href="https://github.com/SockyWocky7/CreativeReTabbed"><img src="docs/media/link-github.png" width="32" alt="GitHub" align="middle"></a>&nbsp;<a href="https://ko-fi.com/sockywocky7#payment-widget"><img src="docs/media/link-kofi.png" width="32" alt="Ko-fi" align="middle"></a>&nbsp;<a href="https://modrinth.com/mod/creative-re-tabbed"><img src="docs/pixel-icons/modrinth-link.png" width="32" alt="Modrinth" align="middle"></a>&nbsp;<a href="https://www.curseforge.com/minecraft/mc-mods/creative-re-tabbed"><img src="docs/pixel-icons/curseforge-link.png" width="32" alt="CurseForge" align="middle"></a>&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"><img src="docs/media/By%20SockyWocky%20sharp.png" width="150" height="20" alt="By SockyWocky" align="middle"></a>
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"><img src="docs/media/By%20SockyWocky%20sharp.png" width="150" height="20" alt="By SockyWocky"></a>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/WgYePqcRTk"><img src="docs/media/link-discord.png" width="32" alt="Discord"></a>&nbsp;
+  <a href="https://github.com/SockyWocky7/CreativeReTabbed"><img src="docs/media/link-github.png" width="32" alt="GitHub"></a>&nbsp;
+  <a href="https://ko-fi.com/sockywocky7#payment-widget"><img src="docs/media/link-kofi.png" width="32" alt="Ko-fi"></a>&nbsp;
+  <a href="https://modrinth.com/mod/creative-re-tabbed"><img src="docs/pixel-icons/modrinth-link.png" width="32" alt="Modrinth"></a>&nbsp;
+  <a href="https://www.curseforge.com/minecraft/mc-mods/creative-re-tabbed"><img src="docs/pixel-icons/curseforge-link.png" width="32" alt="CurseForge"></a>
+</p>
 
 ## What does this do?
 
