@@ -316,7 +316,7 @@ On the [issue tracker](https://github.com/SockyWocky7/CreativeReTabbed/issues), 
 If you want to contribute banner art, I **PLEAD** you to do so. You will be given an **entry into the mods credit page and anyone using the mod can use your banner.** Banner art is a BIG part of this mod, and banner art for any mod will be accepted. Thanks <3
 
 ### Notice: AI
-AI helped with bug fixing, with code that was too complex for me, and with translations. Around under 15% of the code is AI-written. Human-made translations are very welcome, so please open a PR if you would like to contribute. Thanks <3
+AI helped with bug fixing, and code that was too complex for me. AI was only used to assist me figuring something out, and mostly wrote no code.
 
 ----
 
