@@ -78,7 +78,19 @@ def main():
             if tabs is not None and (not isinstance(tabs, list)
                                      or not all(isinstance(t, str) and ":" in t for t in tabs)):
                 err(f"{bwhere}: \"tabs\" must be a list of tab ids like \"create:base\", got {tabs!r}")
-            unknown = set(banner) - {"file", "v", "mod", "tabs"}
+            ticks = banner.get("frameTicks")
+            if "frameTicks" in banner and (type(ticks) is not int or ticks < 1):
+                err(f"{bwhere}: frameTicks must be a positive integer")
+            sidecar = BANNERS_DIR / (fname + ".mcmeta")
+            if sidecar.is_file():
+                try:
+                    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+                    expected = metadata["animation"].get("frametime", 1)
+                    if ticks != expected:
+                        err(f"{bwhere}: frameTicks must match {sidecar.name} ({expected})")
+                except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                    err(f"{bwhere}: invalid {sidecar.name} ({e})")
+            unknown = set(banner) - {"file", "v", "mod", "tabs", "frameTicks"}
             if unknown:
                 err(f"{bwhere}: unknown keys {sorted(unknown)}")
 

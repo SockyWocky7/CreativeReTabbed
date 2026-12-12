@@ -38,6 +38,17 @@ public final class ModIcons {
     // Construction
     private ModIcons() {}
 
+    public static void invalidate() {
+        for (Map<String, Logo> cache : java.util.List.of(COLOR, GRAY)) {
+            for (Logo logo : cache.values()) {
+                if (logo != null && logo.texture().getPath().startsWith("mod_logo")) {
+                    Minecraft.getInstance().getTextureManager().release(logo.texture());
+                }
+            }
+            cache.clear();
+        }
+    }
+
     // Rendering
     public static void render(GuiGraphics g, String modId, String displayName, int x, int y, int size,
             boolean lit) {

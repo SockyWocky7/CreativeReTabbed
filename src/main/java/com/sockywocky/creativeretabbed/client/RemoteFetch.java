@@ -43,13 +43,44 @@ public final class RemoteFetch {
         return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
-    public static void startDaemon(String threadName, Runnable body, AtomicBoolean guard) {
+    private static int inFlight;
+    private static Runnable deferredClear;
+
+    static synchronized void clearWhenIdle(Runnable clear) {
+        deferredClear = clear;
+        runPendingClear();
+    }
+
+    static synchronized void runPendingClear() {
+        if (inFlight == 0 && deferredClear != null) {
+            Runnable clear = deferredClear;
+            deferredClear = null;
+            clear.run();
+        }
+    }
+
+    public static synchronized void startDaemon(String threadName, Runnable body, AtomicBoolean guard) {
         if (!guard.compareAndSet(false, true)) {
             return;
         }
-        Thread thread = new Thread(body, threadName);
+        Thread thread = new Thread(() -> {
+            try {
+                body.run();
+            } finally {
+                synchronized (RemoteFetch.class) {
+                    inFlight--;
+                }
+            }
+        }, threadName);
         thread.setDaemon(true);
-        thread.start();
+        inFlight++;
+        try {
+            thread.start();
+        } catch (RuntimeException | Error e) {
+            inFlight--;
+            guard.set(false);
+            throw e;
+        }
     }
 
     // Manifest fetching

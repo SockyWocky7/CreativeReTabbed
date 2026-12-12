@@ -528,8 +528,10 @@ public final class BannerStudioScreen extends Screen
         tiles.ensure(layout.names());
         long now = Util.getMillis();
         if (dirty && now - lastSave > AUTOSAVE_MS) {
-            BannerStudioStore.saveAutosave(doc);
-            dirty = false;
+            dirty = !BannerStudioStore.saveAutosave(doc);
+            if (dirty) {
+                Feedback.error(Component.translatable(K + "saveFailed"));
+            }
             lastSave = now;
         }
     }
@@ -963,8 +965,10 @@ public final class BannerStudioScreen extends Screen
 
     @Override
     public void removed() {
-        BannerStudioStore.saveAutosave(doc);
-        dirty = false;
+        dirty = !BannerStudioStore.saveAutosave(doc);
+        if (dirty) {
+            Feedback.error(Component.translatable(K + "saveFailed"));
+        }
         if (preview != null) {
             preview.close();
             preview = null;

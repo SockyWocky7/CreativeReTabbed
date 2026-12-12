@@ -16,7 +16,7 @@ public final class GridLayout {
 
     // Row counts
     public static int contentRows(SectionShape section, int columns) {
-        return section.collapsed() ? 0 : (section.itemCount() - 1) / columns + 1;
+        return section.collapsed() ? 0 : Math.ceilDiv(section.itemCount(), columns);
     }
 
     public static int[] bannerRows(List<SectionShape> sections, int columns) {

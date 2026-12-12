@@ -7,6 +7,9 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -68,23 +71,69 @@ final class PresetImages {
     }
 
     static Map<String, String> restore(Path directory, Map<String, byte[]> images) throws IOException {
-        Map<String, String> renamed = new HashMap<>();
-        for (var image : images.entrySet()) {
-            String name = image.getKey();
-            byte[] bytes = image.getValue();
-            Path path = imagePath(directory, name);
-            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !hasContents(path, bytes)) {
-                path = directory.resolve("preset_" + digest(bytes) + ".png");
-                if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !hasContents(path, bytes)) {
-                    throw new IOException("Cannot restore image " + name + " because its alternate filename is in use");
+        try (Restoration files = new Restoration()) {
+            Map<String, String> renamed = files.restore(directory, images);
+            files.commit();
+            return renamed;
+        }
+    }
+
+    static final class Restoration implements AutoCloseable {
+        private final List<Path> created = new ArrayList<>();
+
+        void commit() {
+            created.clear();
+        }
+
+        @Override
+        public void close() throws IOException {
+            IOException failure = null;
+            for (Path file : created) {
+                try {
+                    Files.deleteIfExists(file);
+                } catch (IOException e) {
+                    if (failure == null) {
+                        failure = e;
+                    } else {
+                        failure.addSuppressed(e);
+                    }
                 }
-                renamed.put(name, path.getFileName().toString());
             }
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-                AtomicFiles.write(path, bytes);
+            if (failure != null) {
+                throw failure;
             }
         }
-        return renamed;
+
+        Map<String, String> restore(Path directory, Map<String, byte[]> images) throws IOException {
+            Map<String, String> renamed = new HashMap<>();
+            if (images.isEmpty()) {
+                return renamed;
+            }
+            Set<String> stems = new HashSet<>();
+            if (Files.isDirectory(directory)) {
+                try (var files = Files.list(directory)) {
+                    files.map(p -> p.getFileName().toString()).map(BannerTextures::sanitizeStem).forEach(stems::add);
+                }
+            }
+            for (var image : images.entrySet()) {
+                String name = image.getKey();
+                byte[] bytes = image.getValue();
+                Path path = imagePath(directory, name);
+                if (stems.contains(BannerTextures.sanitizeStem(path.getFileName().toString())) && !hasContents(path, bytes)) {
+                    path = directory.resolve("preset_" + digest(bytes) + ".png");
+                    if (stems.contains(BannerTextures.sanitizeStem(path.getFileName().toString())) && !hasContents(path, bytes)) {
+                        throw new IOException("Cannot restore image " + name + " because its alternate filename is in use");
+                    }
+                    renamed.put(name, path.getFileName().toString());
+                }
+                if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                    AtomicFiles.write(path, bytes);
+                    created.add(path);
+                    stems.add(BannerTextures.sanitizeStem(path.getFileName().toString()));
+                }
+            }
+            return renamed;
+        }
     }
 
     static List<String> remapRefs(List<String> entries, Map<String, String> renamed) {

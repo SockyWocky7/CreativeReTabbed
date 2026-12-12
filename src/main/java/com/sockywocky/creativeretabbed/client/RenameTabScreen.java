@@ -72,7 +72,10 @@ public class RenameTabScreen extends Screen {
             layout = TabLayout.empty(tabId, null, null);
         }
         TabLayoutStore.put(layout.withName(name));
-        ReTabbed.refreshTabLayout(ClientRegistries.displayParams(), tabId);
+        if (ReTabbed.MANAGED_PARENTS.contains(tabId)) {
+            ReTabbed.refreshTabRows(ClientRegistries.displayParams(), tabId);
+        }
+        Presets.recompose();
         onClose();
     }
 

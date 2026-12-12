@@ -19,7 +19,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabOrder;
-import com.sockywocky.creativeretabbed.client.CollapseSync;
+import com.sockywocky.creativeretabbed.client.FastSectionRows;
 import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
@@ -142,6 +142,7 @@ public abstract class CreativeModeInventoryScreenMixin {
     private void creativeretabbed$gridGlide(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
         CreativeModeInventoryScreen self = (CreativeModeInventoryScreen) (Object) this;
+        FastSectionRows.beginFrame(selectedTab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selectedTab));
         TabMotion.frame();
         SlotHighlight.frame(self, mouseX, mouseY);
         SmoothGrid.frame(self);
@@ -375,7 +376,7 @@ public abstract class CreativeModeInventoryScreenMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void creativeretabbed$afterCreativeRender(GuiGraphics guiGraphics, int mouseX, int mouseY,
             float partialTick, CallbackInfo ci) {
-        CollapseSync.tick();
+        FastSectionRows.endFrame();
 
         ResourceLocation tabId = selectedTab == null ? null : BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selectedTab);
         long reconcileStart = PerfLog.start();

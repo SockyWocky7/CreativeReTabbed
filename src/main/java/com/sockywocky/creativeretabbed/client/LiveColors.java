@@ -69,6 +69,7 @@ public final class LiveColors {
             rebuilt.set(slots.get(i), ordered.get(i));
         }
         FancyTabSections.REGISTERED_TABS.put(parent, rebuilt);
+        CollapseSync.layoutChanged();
         ForeignSections.invalidate();
     }
 
@@ -112,6 +113,7 @@ public final class LiveColors {
             }
         }
         if (first != null) {
+            CollapseSync.layoutChanged();
             ForeignSections.invalidate();
         }
         return first;
@@ -122,6 +124,7 @@ public final class LiveColors {
         Section<?> section = ReTabbed.toCrtSection(remove(id));
         if (section != null && !section.items().getStacks().isEmpty()) {
             FancyTabSections.addSection(newParent, section);
+            CollapseSync.layoutChanged();
             ForeignSections.invalidate();
         }
     }
@@ -137,7 +140,9 @@ public final class LiveColors {
             List<Section<?>> rebuilt = new ArrayList<>(sections.size());
             for (Section<?> section : sections) {
                 if (section.id().equals(id) && section instanceof CrtSection crt) {
-                    rebuilt.add(rebuild.apply(crt));
+                    CrtSection replacement = rebuild.apply(crt);
+                    CollapseSync.restore(replacement);
+                    rebuilt.add(replacement);
                     changed = true;
                 } else {
                     rebuilt.add(section);
@@ -145,6 +150,7 @@ public final class LiveColors {
             }
             if (changed) {
                 FancyTabSections.REGISTERED_TABS.put(parent, rebuilt);
+                CollapseSync.layoutChanged();
                 ForeignSections.invalidate();
             }
         }

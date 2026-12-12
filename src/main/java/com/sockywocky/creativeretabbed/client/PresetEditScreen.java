@@ -116,7 +116,11 @@ public class PresetEditScreen extends Screen {
     private void confirmDelete() {
         this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
             if (confirmed) {
-                Presets.delete(ref.ref());
+                if (!Presets.delete(ref.ref())) {
+                    Feedback.error(Component.translatable("creativeretabbed.bannerStudio.saveFailed"));
+                    this.minecraft.setScreen(this);
+                    return;
+                }
                 Feedback.removed(Component.translatable("creativeretabbed.colors.presets.deleted"));
                 onClose();
             } else {

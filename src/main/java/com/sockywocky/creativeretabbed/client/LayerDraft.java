@@ -319,9 +319,9 @@ final class LayerDraft {
 
     // Animation and derived values
     void syncAnimation() {
-        Integer declared = bannerTexture != null ? Config.animatedFrameTicks(bannerTexture) : null;
-        bannerAnimated = bannerTexture != null && BannerAnimation.isAnimatable(bannerTexture);
-        bannerFrameTicks = declared != null ? declared : 2;
+        var animation = bannerTexture == null ? null : BannerAnimation.get(bannerTexture).orElse(null);
+        bannerAnimated = animation != null && animation.cycles();
+        bannerFrameTicks = bannerAnimated ? animation.frameTicks() : 2;
     }
 
     ColorSpec bannerSpec() {
@@ -394,13 +394,12 @@ final class LayerDraft {
                 Config.setSectionBanner(id, bannerRef);
             }
             LiveColors.applyTexture(id, bannerTexture);
-            if (BannerAnimation.isAnimatable(bannerTexture) && !BannerTextures.isNativeRef(bannerRef)) {
-                if (bannerAnimated) {
-                    Config.setAnimatedBanner(bannerTexture, bannerFrameTicks);
-                } else {
-                    Config.clearAnimatedBanner(bannerTexture);
+            if (BannerAnimation.isAnimatable(bannerTexture)) {
+                var current = BannerAnimation.get(bannerTexture).orElseThrow();
+                if (current.cycles() != bannerAnimated || (bannerAnimated && current.frameTicks() != bannerFrameTicks)) {
+                    Config.setAnimatedBanner(bannerTexture, bannerAnimated ? bannerFrameTicks : 0);
+                    BannerAnimation.invalidate(bannerTexture);
                 }
-                BannerAnimation.invalidate(bannerTexture);
             }
         }
 

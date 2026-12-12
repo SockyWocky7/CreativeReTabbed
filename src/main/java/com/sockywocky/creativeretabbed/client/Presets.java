@@ -21,6 +21,8 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
@@ -143,6 +145,21 @@ public final class Presets {
         if (data.studio() != null) {
             return applyStudio(data);
         }
+        if (data.barebones()) {
+            PresetData settings = capture("", StudioPreset.capture(Map.of(), Map.of()));
+            List<TabLayout> previous = settings.studio().layouts();
+            List<TabLayout> flattened = previous.stream().map(Presets::withoutSections).toList();
+            if (!previous.equals(flattened)) {
+                TabLayoutStore.replaceAll(flattened);
+            }
+            try {
+                Config.batch(Presets::applyBarebones);
+            } catch (RuntimeException e) {
+                rollback(settings, e);
+                throw e;
+            }
+            return Set.of();
+        }
         Config.batch(() -> writeToConfig(data, Map.of(), Map.of()));
         return Set.of();
     }
@@ -151,8 +168,20 @@ public final class Presets {
         StudioPreset studio = data.studio();
         var banners = PresetImages.decode(BannerTextures.BANNERS_DIR, studio.bannerImages());
         var boxes = PresetImages.decode(BoxTextures.BOX_DIR, studio.boxImages());
-        Map<String, String> renamedBanners = PresetImages.restore(BannerTextures.BANNERS_DIR, banners);
-        Map<String, String> renamedBoxes = PresetImages.restore(BoxTextures.BOX_DIR, boxes);
+        try (var files = new PresetImages.Restoration()) {
+            Map<String, String> renamedBanners = files.restore(BannerTextures.BANNERS_DIR, banners);
+            Map<String, String> renamedBoxes = files.restore(BoxTextures.BOX_DIR, boxes);
+            Set<ResourceLocation> changed = installStudio(data, renamedBanners, renamedBoxes);
+            files.commit();
+            return changed;
+        }
+    }
+
+    private static Set<ResourceLocation> installStudio(PresetData data, Map<String, String> renamedBanners,
+            Map<String, String> renamedBoxes) throws IOException {
+        StudioPreset studio = data.studio();
+        var banners = studio.bannerImages();
+        var boxes = studio.boxImages();
         banners.keySet().forEach(name -> BannerTextures.invalidateUpload(renamedBanners.getOrDefault(name, name)));
         boxes.keySet().forEach(name -> BoxTextures.invalidateUpload(renamedBoxes.getOrDefault(name, name)));
         PresetData previous = capture("", StudioPreset.capture(Map.of(), Map.of()));
@@ -160,22 +189,26 @@ public final class Presets {
         try {
             Config.batch(() -> writeToConfig(data, renamedBanners, renamedBoxes));
         } catch (RuntimeException e) {
-            try {
-                TabLayoutStore.replaceAll(previous.studio().layouts());
-            } catch (IOException | RuntimeException rollback) {
-                e.addSuppressed(rollback);
-            }
-            try {
-                Config.batch(() -> writeToConfig(previous, Map.of(), Map.of()));
-            } catch (RuntimeException rollback) {
-                e.addSuppressed(rollback);
-            }
+            rollback(previous, e);
             throw e;
         }
         Set<ResourceLocation> changedTabs = new HashSet<>();
         previous.studio().layouts().forEach(layout -> changedTabs.add(layout.id()));
         studio.layouts().forEach(layout -> changedTabs.add(layout.id()));
         return changedTabs;
+    }
+
+    private static void rollback(PresetData previous, RuntimeException failure) {
+        try {
+            TabLayoutStore.replaceAll(previous.studio().layouts());
+        } catch (IOException | RuntimeException rollback) {
+            failure.addSuppressed(rollback);
+        }
+        try {
+            Config.batch(() -> writeToConfig(previous, Map.of(), Map.of()));
+        } catch (RuntimeException rollback) {
+            failure.addSuppressed(rollback);
+        }
     }
 
     public static void recompose() {
@@ -186,10 +219,6 @@ public final class Presets {
     // Config writing
     private static void writeToConfig(PresetData data, Map<String, String> renamedBanners,
             Map<String, String> renamedBoxes) {
-        if (data.barebones()) {
-            applyBarebones();
-            return;
-        }
         if (data.images()) {
             applyTopPoolImages();
             return;
@@ -263,7 +292,9 @@ public final class Presets {
                 continue;
             }
             if (NativeRegistry.isNativeSection(id)) {
-                Config.purgeSectionConfig(id);
+                Config.clearRoute(id);
+                Config.removeForceInclude(id);
+                Config.removeForceExclude(id);
                 continue;
             }
             if (!HubHosts.isGroupOwnId(header, id)) {
@@ -275,11 +306,24 @@ public final class Presets {
             LiveColors.remove(id);
         }
         Config.applyHubMoves(List.of());
-        for (TabLayout layout : TabLayoutStore.all()) {
-            if (!layout.isCustom() && layout.sectionCount() > 0) {
-                TabLayoutStore.delete(layout.id());
+    }
+
+    static TabLayout withoutSections(TabLayout layout) {
+        if (layout.isCustom() || layout.sectionCount() == 0) {
+            return layout;
+        }
+        List<TabLayout.Entry> items = new ArrayList<>();
+        Set<String> borrowed = Set.of();
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            if (entry.isSection()) {
+                ResourceLocation source = entry.sourceId();
+                borrowed = source == null || source.equals(layout.id())
+                        ? Set.of() : new HashSet<>(ReTabbed.sourceItemsOf(source));
+            } else if (entry.isItem() && !borrowed.contains(entry.item())) {
+                items.add(entry);
             }
         }
+        return layout.withEntries(items);
     }
 
     // Image preset
@@ -387,10 +431,12 @@ public final class Presets {
             try (var files = Files.list(PRESETS_DIR)) {
                 files.filter(p -> p.getFileName().toString().endsWith(".json")).forEach(p -> {
                     String ref = "file:" + p.getFileName();
-                    PresetData data = load(ref);
-                    if (data != null) {
-                        user.add(new PresetRef(ref, data.name() != null ? data.name()
+                    try (JsonReader json = new JsonReader(Files.newBufferedReader(p, StandardCharsets.UTF_8))) {
+                        String name = readName(json);
+                        user.add(new PresetRef(ref, name != null ? name
                                 : p.getFileName().toString().replaceFirst("\\.json$", "")));
+                    } catch (IOException | RuntimeException e) {
+                        ReTabbed.LOGGER.warn("[CRT] failed to read preset name {}", p, e);
                     }
                 });
             } catch (IOException e) {
@@ -403,6 +449,17 @@ public final class Presets {
         out.addAll(bundled);
         out.addAll(user);
         return out;
+    }
+
+    static String readName(JsonReader json) throws IOException {
+        json.beginObject();
+        while (json.hasNext()) {
+            if ("name".equals(json.nextName()) && json.peek() == JsonToken.STRING) {
+                return json.nextString();
+            }
+            json.skipValue();
+        }
+        return null;
     }
 
     // Loading
@@ -483,13 +540,13 @@ public final class Presets {
         writeFile(PRESETS_DIR.resolve(ref.substring(5)), data);
     }
 
-    public static void rename(String ref, String newName) {
+    public static boolean rename(String ref, String newName) {
         if (ref == null || !ref.startsWith("file:")) {
-            return;
+            return false;
         }
         PresetData data = load(ref);
         if (data == null) {
-            return;
+            return false;
         }
         PresetData renamed = new PresetData(newName, data.bannerColor(), data.bannerGradient(), data.sectionColors(), data.banners(),
                 data.animatedBanners(), data.tintedBox(), data.boxColor(), data.boxColors(), data.boxTextures(),
@@ -506,8 +563,10 @@ public final class Presets {
                 data.barebones(), data.textOutlineShapes(), data.textShadowOffsets(), data.hubMoves(), data.studio());
         try {
             overwrite(ref, renamed);
+            return true;
         } catch (IOException e) {
             ReTabbed.LOGGER.warn("[CRT] failed to rename preset {}", ref, e);
+            return false;
         }
     }
 
@@ -542,14 +601,16 @@ public final class Presets {
                 : projectRoot.resolve("src/main/resources/assets/creativeretabbed/presets");
     }
 
-    public static void delete(String ref) {
+    public static boolean delete(String ref) {
         if (ref == null || !ref.startsWith("file:")) {
-            return;
+            return false;
         }
         try {
             Files.deleteIfExists(PRESETS_DIR.resolve(ref.substring(5)));
+            return true;
         } catch (IOException e) {
             ReTabbed.LOGGER.warn("[CRT] failed to delete preset {}", ref, e);
+            return false;
         }
     }
 

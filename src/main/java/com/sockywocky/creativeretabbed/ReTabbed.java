@@ -21,6 +21,7 @@ import com.mojang.logging.LogUtils;
 import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
 import com.sockywocky.creativeretabbed.autocombine.ProfileSet;
 import com.sockywocky.creativeretabbed.client.CrtSection;
+import com.sockywocky.creativeretabbed.client.CollapseSync;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
 import com.sockywocky.creativeretabbed.client.GridInvariants;
 import com.sockywocky.creativeretabbed.client.LiveColors;
@@ -44,6 +45,7 @@ import net.mcexpanded.fancytabsections.Section.Section;
 import net.mcexpanded.fancytabsections.creativetab.BannerRenderer;
 import net.mcexpanded.fancytabsections.creativetab.ConglomerateOfItems;
 import net.minecraft.client.Minecraft;
+import net.neoforged.neoforge.client.CreativeModeTabSearchRegistry;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -134,6 +136,21 @@ public class ReTabbed {
             return captured;
         }
         return NativeItemsStore.get(tabId);
+    }
+
+    public static List<String> sourceItemsOf(ResourceLocation source) {
+        List<ItemStack> hosted = NativeRegistry.itemsOf(source);
+        if (hosted.isEmpty() && ForeignSections.find(source) != null) {
+            hosted = ForeignSections.stacksOf(ForeignSections.find(source));
+        }
+        if (!hosted.isEmpty()) {
+            return LayoutApplier.producedIds(hosted);
+        }
+        CreativeModeTab sourceTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(source);
+        if (sourceTab == null || sourceTab.getDisplayItems() == null) {
+            return List.of();
+        }
+        return LayoutApplier.producedIds(sourceTab.getDisplayItems());
     }
 
     private static void rememberNativeItems(ResourceLocation tabId, List<String> itemIds) {
@@ -230,6 +247,10 @@ public class ReTabbed {
             }
             return;
         }
+        collectTab(event, tabId);
+    }
+
+    private static void collectTab(BuildCreativeModeTabContentsEvent event, ResourceLocation tabId) {
         listenerInvocationsThisPass++;
         REPORTED_THIS_PASS.add(tabId);
         if (MANAGED_PARENTS.contains(tabId)) {
@@ -253,10 +274,27 @@ public class ReTabbed {
         AbsorbedTabs.IDS.add(tabId);
     }
 
+    public static BuildCreativeModeTabContentsEvent primeTab(CreativeModeTab tab,
+            CreativeModeTab.ItemDisplayParameters params) {
+        BuildCreativeModeTabContentsEvent previous = lastSeenEvent;
+        ModernFixCompat.clearMemoizedParams(tab);
+        tab.buildContents(params);
+        return lastSeenEvent != null && lastSeenEvent != previous && lastSeenEvent.getTab() == tab
+                ? lastSeenEvent : null;
+    }
+
     // Organize entry point
     private static AutoPlan deferredPlan;
 
     public static boolean organize(CreativeModeTab.ItemDisplayParameters params) {
+        try {
+            return organizePasses(params);
+        } finally {
+            publishSearch(params, true);
+        }
+    }
+
+    private static boolean organizePasses(CreativeModeTab.ItemDisplayParameters params) {
         deferredPlan = null;
         if (!organizePass(params, true)) {
             return false;
@@ -290,6 +328,7 @@ public class ReTabbed {
             return ok;
         } finally {
             AutoCombines.endPass();
+            CollapseSync.layoutChanged();
             if (!ok) {
                 snapshot.restore(params);
             }
@@ -350,6 +389,7 @@ public class ReTabbed {
         }
 
         // Run the collection pass
+        TabSearchIndex.clearVisibility();
         collecting = true;
         try {
             forceRebuild(params);
@@ -477,7 +517,6 @@ public class ReTabbed {
         rebuildTabs(touchedParents, params);
         reconcileAgainstLiveTab(params);
         finalAutoCheck(params);
-        refreshSearchTrees(params);
         resetCreativeScrollIfOpen();
         if (secondPass) {
             deferredPlan = AutoCombines.passPlan();
@@ -511,7 +550,7 @@ public class ReTabbed {
         reconcileAgainstLiveTab(params, null);
     }
 
-    private static void reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params,
+    private static boolean reconcileAgainstLiveTab(CreativeModeTab.ItemDisplayParameters params,
             ResourceLocation only) {
         long perfStart = PerfLog.start();
         boolean current = builtUnderCurrentParams(params);
@@ -548,7 +587,7 @@ public class ReTabbed {
 
         // Log and rebuild changed tabs
         if (changed.isEmpty()) {
-            return;
+            return false;
         }
         for (Map.Entry<ResourceLocation, ReconcilePlan.Result<ItemStack>> e : changed.entrySet()) {
             ReconcilePlan.Result<ItemStack> result = e.getValue();
@@ -564,6 +603,7 @@ public class ReTabbed {
         }
         rebuildTabs(changed.keySet(), params);
         GridInvariants.check("reconcileAgainstLiveTab");
+        return true;
     }
 
     // Reconcile helpers
@@ -731,16 +771,18 @@ public class ReTabbed {
 
     // Reconciling when a tab is viewed
     public static boolean reconcileOnTabView(ResourceLocation selectedTabId) {
-        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab) || !MANAGED_PARENTS.contains(selectedTabId)) {
+        if (selectedTabId == null || selectedTabId.equals(lastReconciledTab)) {
             return false;
         }
         lastReconciledTab = selectedTabId;
+        if (!MANAGED_PARENTS.contains(selectedTabId)) {
+            return false;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             return false;
         }
-        reconcileAgainstLiveTab(ClientRegistries.displayParams(), selectedTabId);
-        return true;
+        return reconcileAgainstLiveTab(ClientRegistries.displayParams(), selectedTabId);
     }
 
     // Creative screen refresh
@@ -756,6 +798,7 @@ public class ReTabbed {
 
     // Rebuilding tab contents
     private static void rebuildTabs(Collection<ResourceLocation> ids, CreativeModeTab.ItemDisplayParameters params) {
+        CollapseSync.layoutChanged();
         RebuildLogFilter.begin();
         try {
             for (ResourceLocation id : ids) {
@@ -767,6 +810,12 @@ public class ReTabbed {
                     ensureContentsEventCanFire(id);
                     ModernFixCompat.clearMemoizedParams(tab);
                     tab.buildContents(params);
+                    if (LIVE_RELAYOUT.contains(id) && !FancyTabSections.REGISTERED_TABS.containsKey(id)) {
+                        TabSearchIndex.rememberVisibility(tab);
+                    }
+                    if (tab.getType() == CreativeModeTab.Type.CATEGORY || tab.hasSearchBar()) {
+                        dirtySearch.add(tab);
+                    }
                 } catch (Throwable t) {
                     GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
                             t);
@@ -991,7 +1040,9 @@ public class ReTabbed {
         List<CreativeModeTab> nonCategory = new ArrayList<>();
         for (CreativeModeTab tab : CreativeModeTabs.allTabs()) {
             if (tab.getType() != CreativeModeTab.Type.CATEGORY) {
-                nonCategory.add(tab);
+                if (tab != CreativeModeTabs.searchTab()) {
+                    nonCategory.add(tab);
+                }
             } else if (MANAGED_PARENTS.contains(BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab))) {
                 deferredParents.add(tab);
             } else {
@@ -1008,8 +1059,19 @@ public class ReTabbed {
                 ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
                 try {
                     ensureContentsEventCanFire(id);
-                    ModernFixCompat.clearMemoizedParams(tab);
-                    tab.buildContents(params);
+                    BuildCreativeModeTabContentsEvent capture = ClientRegistries.takeCapture(tab, params);
+                    if (capture != null && id != null && !MANAGED_PARENTS.contains(id)
+                            && !FOREIGN_FTS_TABS.contains(id) && !FancyTabSections.REGISTERED_TABS.containsKey(id)
+                            && TabLayoutStore.byId(id) == null) {
+                        collectTab(capture, id);
+                    } else {
+                        ModernFixCompat.clearMemoizedParams(tab);
+                        tab.buildContents(params);
+                    }
+                    if (id != null && MANAGED_PARENTS.contains(id) && REPORTED_THIS_PASS.contains(id)
+                            && !FancyTabSections.REGISTERED_TABS.containsKey(id)) {
+                        TabSearchIndex.rememberVisibility(tab);
+                    }
                     completed++;
                 } catch (Throwable t) {
                     GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
@@ -1018,23 +1080,58 @@ public class ReTabbed {
             }
             LOGGER.debug("[CRT] forceRebuild: {}/{} tab(s) completed without throwing", completed, order.size());
             CreativeModeTabsAccessor.setCachedParameters(params);
-            refreshSearchTrees(params);
         } finally {
             RebuildLogFilter.end();
         }
     }
 
-    // Search tree refresh
-    private static void refreshSearchTrees(CreativeModeTab.ItemDisplayParameters params) {
+    private static final Set<CreativeModeTab> dirtySearch = new LinkedHashSet<>();
+
+    public static void flushSearch() {
+        if (!dirtySearch.isEmpty()) {
+            publishSearch(ClientRegistries.displayParams(), false);
+        }
+    }
+
+    public static void resetSearch() {
+        dirtySearch.clear();
+        TabSearchIndex.clearVisibility();
+        lastSeenEvent = null;
+        lastReconciledTab = null;
+    }
+
+    private static void publishSearch(CreativeModeTab.ItemDisplayParameters params, boolean full) {
+        long start = PerfLog.start();
+        CreativeModeTab global = CreativeModeTabs.searchTab();
+        Set<CreativeModeTab> affected = new LinkedHashSet<>(dirtySearch);
+        dirtySearch.clear();
+        try {
+            ModernFixCompat.clearMemoizedParams(global);
+            global.buildContents(params);
+        } catch (Throwable t) {
+            GuardLog.report("could not rebuild creative search results", t);
+        }
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
         if (connection == null) {
             return;
         }
-        long perfStart = PerfLog.start();
-        List<ItemStack> searchItems = List.copyOf(CreativeModeTabs.searchTab().getDisplayItems());
-        connection.searchTrees().updateCreativeTooltips(params.holders(), searchItems);
-        connection.searchTrees().updateCreativeTags(searchItems);
-        PerfLog.end("refreshSearchTrees", perfStart, searchItems.size());
+        affected.add(global);
+        int count = 0;
+        for (CreativeModeTab tab : full ? CreativeModeTabs.allTabs() : affected) {
+            if (!tab.hasSearchBar()) {
+                continue;
+            }
+            try {
+                List<ItemStack> items = List.copyOf(tab.getDisplayItems());
+                connection.searchTrees().updateCreativeTooltips(params.holders(), items,
+                        CreativeModeTabSearchRegistry.getNameSearchKey(tab));
+                connection.searchTrees().updateCreativeTags(items, CreativeModeTabSearchRegistry.getTagSearchKey(tab));
+                count += items.size();
+            } catch (RuntimeException | LinkageError e) {
+                GuardLog.report("could not refresh a creative search bar", e);
+            }
+        }
+        PerfLog.end("refreshSearchTrees", start, count);
     }
 
     // Public refresh entry points
@@ -1995,14 +2092,13 @@ public class ReTabbed {
         ResourceLocation texture = SectionArt.textureFor(id);
         CrtSection section = new CrtSection(id, title, Config.bannerColorFor(id), texture,
                 Config.textColorFor(id), conglomerate);
-        if (Config.showCollapseToggle() && Config.isSectionCollapsed(id)) {
-            FTSInternal.collapse(section, false);
-        }
+        CollapseSync.restore(section);
         return section;
     }
 
     // Snapshot for rolling back a failed pass
     private static final class PassSnapshot {
+        private final Runnable restoreSearch = TabSearchIndex.snapshotVisibility();
         private final Set<ResourceLocation> managed = new HashSet<>(MANAGED_PARENTS);
         private final Set<ResourceLocation> absorbed = new HashSet<>(AbsorbedTabs.IDS);
         private final Map<ResourceLocation, List<Section<?>>> registered = new LinkedHashMap<>();
@@ -2026,6 +2122,7 @@ public class ReTabbed {
 
         // Restoring the snapshot
         void restore(CreativeModeTab.ItemDisplayParameters params) {
+            restoreSearch.run();
             Set<ResourceLocation> touched = new HashSet<>(MANAGED_PARENTS);
             touched.addAll(managed);
             MANAGED_PARENTS.clear();

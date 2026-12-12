@@ -1,6 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,10 +24,10 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
 
 import com.sockywocky.creativeretabbed.GuardLog;
-import com.sockywocky.creativeretabbed.ModernFixCompat;
 import com.sockywocky.creativeretabbed.RebuildLogFilter;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
@@ -39,12 +38,32 @@ public final class ClientRegistries {
     private static HolderLookup.Provider fallbackHolders;
     private static CompletableFuture<HolderLookup.Provider> holdersFuture;
     private static boolean primedWithoutWorld;
+    private static boolean primeFailed;
+
+    public static void closePrimeScreen() {
+        if (primeQueue != null || primeFailed) {
+            resetPrime();
+        }
+    }
 
     // Priming state
     private static List<CreativeModeTab> primeQueue;
     private static CreativeModeTab.ItemDisplayParameters primeParams;
     private static int primeIndex;
-    private static boolean primeOrganized;
+    private static final Map<CreativeModeTab, BuildCreativeModeTabContentsEvent> captures = new LinkedHashMap<>();
+
+    public static BuildCreativeModeTabContentsEvent takeCapture(CreativeModeTab tab,
+            CreativeModeTab.ItemDisplayParameters params) {
+        return params == primeParams ? captures.remove(tab) : null;
+    }
+
+    public static void resetPrime() {
+        primeQueue = null;
+        primeParams = null;
+        captures.clear();
+        primedWithoutWorld = false;
+        primeFailed = false;
+    }
 
     // Construction
     private ClientRegistries() {}
@@ -59,7 +78,7 @@ public final class ClientRegistries {
 
     // Access
     public static boolean needsPriming() {
-        return !primedWithoutWorld && Minecraft.getInstance().level == null;
+        return !primedWithoutWorld && !primeFailed && Minecraft.getInstance().level == null;
     }
 
     public static RegistryAccess access() {
@@ -194,7 +213,6 @@ public final class ClientRegistries {
             primeParams = displayParams();
             primeQueue = orderedTabs();
             primeIndex = 0;
-            primeOrganized = false;
             return false;
         }
         long deadline = System.nanoTime() + budgetNanos;
@@ -204,8 +222,10 @@ public final class ClientRegistries {
             while (primeIndex < primeQueue.size()) {
                 CreativeModeTab tab = primeQueue.get(primeIndex++);
                 try {
-                    ModernFixCompat.clearMemoizedParams(tab);
-                    tab.buildContents(primeParams);
+                    BuildCreativeModeTabContentsEvent event = ReTabbed.primeTab(tab, primeParams);
+                    if (event != null) {
+                        captures.put(tab, event);
+                    }
                 } catch (Throwable t) {
                     GuardLog.report("could not build contents for a creative tab", t);
                 }
@@ -213,35 +233,24 @@ public final class ClientRegistries {
                     return false;
                 }
             }
-            if (!primeOrganized) {
-                primeOrganized = true;
-                ReTabbed.organize(primeParams);
-                return false;
+            try {
+                primedWithoutWorld = ReTabbed.organize(primeParams);
+                primeFailed = !primedWithoutWorld;
+            } finally {
+                primeQueue = null;
+                primeParams = null;
+                captures.clear();
             }
+            return true;
         } finally {
             RebuildLogFilter.end();
             GuardLog.endQuiet();
         }
-        // Clear the prime state
-        primedWithoutWorld = true;
-        primeQueue = null;
-        primeParams = null;
-        return true;
     }
 
-    // Helpers
     private static List<CreativeModeTab> orderedTabs() {
-        List<CreativeModeTab> ordered = new ArrayList<>();
-        List<CreativeModeTab> trailing = new ArrayList<>();
-        for (CreativeModeTab tab : CreativeModeTabs.allTabs()) {
-            if (tab.getType() == CreativeModeTab.Type.CATEGORY) {
-                ordered.add(tab);
-            } else {
-                trailing.add(tab);
-            }
-        }
-        ordered.addAll(trailing);
-        return ordered;
+        return CreativeModeTabs.allTabs().stream()
+                .filter(tab -> tab.getType() == CreativeModeTab.Type.CATEGORY).toList();
     }
 
     public static boolean canRenderItems() {

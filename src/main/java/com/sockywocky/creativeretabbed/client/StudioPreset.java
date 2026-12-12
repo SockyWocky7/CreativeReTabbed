@@ -87,7 +87,12 @@ record StudioPreset(int version, List<TabLayout> layouts, List<String> tabOrder,
                 requireId(layout.icon());
             }
             layout.safeRemoved().forEach(StudioPreset::requireId);
+            Set<Integer> sectionIds = new HashSet<>();
             for (TabLayout.Entry entry : layout.safeEntries()) {
+                if (entry.isSection() && (entry.section() >= layout.nextSectionId()
+                        || !sectionIds.add(entry.section()))) {
+                    throw new IllegalArgumentException("Conflicting section ID in layout " + id);
+                }
                 if (entry.isSection() == entry.isItem() || (entry.isSection() && entry.section() < 0)) {
                     throw new IllegalArgumentException("Invalid entry in layout " + id);
                 }

@@ -169,7 +169,6 @@ public final class BannerTextures {
         }
         // Remote download
         if (ref.startsWith("remote:")) {
-            dropRemoteTexturesIfRedownloaded();
             String fileName = ref.substring(7);
             ResourceLocation cached = REMOTE_REGISTERED.get(fileName);
             if (cached != null || REMOTE_FAILED.contains(fileName)) {
@@ -187,7 +186,7 @@ public final class BannerTextures {
         Map<ResourceLocation, Resource> found = Minecraft.getInstance().getResourceManager()
                 .listResources("textures/banner", p -> p.getPath().endsWith(".png"));
         List<String> bundled = new ArrayList<>();
-        List<String> bundledFileNames = new ArrayList<>();
+        Set<String> bundledFileNames = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (ResourceLocation tex : found.keySet()) {
             bundled.add(resRef(tex));
             bundledFileNames.add(tex.getPath().substring(tex.getPath().lastIndexOf('/') + 1));
@@ -206,7 +205,7 @@ public final class BannerTextures {
         uploads.sort(String.CASE_INSENSITIVE_ORDER);
 
         List<String> remotes = RemoteBanners.availableFilenames().stream()
-                .filter(f -> bundledFileNames.stream().noneMatch(b -> b.equalsIgnoreCase(f)))
+                .filter(f -> !bundledFileNames.contains(f))
                 .sorted(String.CASE_INSENSITIVE_ORDER)
                 .map(f -> "remote:" + f)
                 .toList();
@@ -259,23 +258,103 @@ public final class BannerTextures {
         }
     }
 
-    // Remote cache refresh
-    private static int seenRemoteContentVersion;
+    private static int previewsLeft;
 
-    private static void dropRemoteTexturesIfRedownloaded() {
-        int version = RemoteBanners.contentVersion();
-        if (version == seenRemoteContentVersion) {
-            return;
+    public static void beginFrame() {
+        previewsLeft = 8;
+        refreshChangedFiles();
+        BoxTextures.refreshChangedFiles();
+    }
+
+    static boolean takePreview() {
+        if (previewsLeft <= 0) {
+            return false;
         }
-        seenRemoteContentVersion = version;
-        invalidateRemoteCache();
+        previewsLeft--;
+        return true;
+    }
+
+    static boolean available(String ref) {
+        if (ref == null) {
+            return false;
+        }
+        if (ref.startsWith("remote:")) {
+            String file = ref.substring(7);
+            return !REMOTE_FAILED.contains(file) && (RemoteBanners.isAvailable(file)
+                    || RemoteBanners.isCachedOnDisk(file));
+        }
+        if (ref.startsWith("file:")) {
+            String file = ref.substring(5);
+            return !FILE_FAILED.contains(file) && Files.isRegularFile(BANNERS_DIR.resolve(file));
+        }
+        if (isNativeRef(ref) || isShippedRef(ref)) {
+            ResourceLocation source = isNativeRef(ref) ? nativeSpriteOf(ref) : shippedArtOf(ref);
+            return source != null && !NATIVE_FAILED.contains(ref) && !SHIPPED_FAILED.contains(ref)
+                    && Minecraft.getInstance().getResourceManager()
+                            .getResource(isNativeRef(ref) ? nativeTexturePath(source) : source).isPresent();
+        }
+        return LegacyIds.tryParse(ref.startsWith("res:") ? ref.substring(4) : ref) != null;
+    }
+
+    static ResourceLocation preview(String ref) {
+        boolean cold = ref.startsWith("remote:") && !REMOTE_REGISTERED.containsKey(ref.substring(7))
+                        && !REMOTE_FAILED.contains(ref.substring(7))
+                || ref.startsWith("file:") && !FILE_REGISTERED.containsKey(ref.substring(5))
+                        && !FILE_FAILED.contains(ref.substring(5))
+                || isNativeRef(ref) && !NATIVE_REGISTERED.containsKey(ref) && !NATIVE_FAILED.contains(ref)
+                || isShippedRef(ref) && !SHIPPED_REGISTERED.containsKey(ref) && !SHIPPED_FAILED.contains(ref)
+                || ref.startsWith("res:") && !BUNDLED_REGISTERED.contains(LegacyIds.tryParse(ref.substring(4)));
+        return !cold || takePreview() ? resolve(ref) : null;
+    }
+
+    public static void reloadResources() {
+        Set<String> converted = new HashSet<>(NATIVE_REGISTERED.keySet());
+        converted.addAll(SHIPPED_REGISTERED.keySet());
+        Set<ResourceLocation> bundled = Set.copyOf(BUNDLED_REGISTERED);
+        Set<ResourceLocation> release = new HashSet<>(NATIVE_REGISTERED.values());
+        release.addAll(SHIPPED_REGISTERED.values());
+        release.addAll(bundled);
+        for (ResourceLocation texture : release) {
+            Minecraft.getInstance().getTextureManager().release(texture);
+            SOURCE_FRAME_TICKS.remove(texture);
+            SOURCE_ALWAYS_ANIMATES.remove(texture);
+            FILE_HEIGHTS.remove(texture);
+        }
+        NATIVE_REGISTERED.clear();
+        SHIPPED_REGISTERED.clear();
+        BUNDLED_REGISTERED.clear();
+        NATIVE_FAILED.clear();
+        SHIPPED_FAILED.clear();
+        FILE_FAILED.clear();
+        REMOTE_FAILED.clear();
+        BannerAnimation.invalidateAll();
+        BannerPools.invalidate();
+        BoxTextures.reloadResources();
+        bundled.forEach(BannerTextures::ensureBundledRegistered);
+        converted.forEach(BannerTextures::resolve);
     }
 
     // Cache and file management
+    static void refreshChangedFiles() {
+        String file;
+        while ((file = RemoteBanners.pollChangedFile()) != null) {
+            REMOTE_FAILED.remove(file);
+            ResourceLocation old = REMOTE_REGISTERED.remove(file);
+            if (old != null) {
+                Minecraft.getInstance().getTextureManager().release(old);
+                FILE_HEIGHTS.remove(old);
+                SOURCE_FRAME_TICKS.remove(old);
+                BannerAnimation.invalidate(old);
+                loadRemoteAndCache(RemoteBanners.fileFor(file), file);
+            }
+        }
+    }
+
     public static void invalidateRemoteCache() {
         for (ResourceLocation rl : REMOTE_REGISTERED.values()) {
             Minecraft.getInstance().getTextureManager().release(rl);
             FILE_HEIGHTS.remove(rl);
+            SOURCE_FRAME_TICKS.remove(rl);
             BannerAnimation.invalidate(rl);
         }
         REMOTE_REGISTERED.clear();
@@ -326,6 +405,7 @@ public final class BannerTextures {
         }
         try (InputStream in = resource.get().open()) {
             NativeImage image = NativeImage.read(in);
+            FILE_HEIGHTS.put(rl, image.getHeight());
             Minecraft.getInstance().getTextureManager().register(rl, new DynamicTexture(image));
             BUNDLED_REGISTERED.add(rl);
         } catch (IOException e) {
@@ -358,6 +438,10 @@ public final class BannerTextures {
             FILE_HEIGHTS.put(rl, resized.getHeight());
             Minecraft.getInstance().getTextureManager().register(rl, new DynamicTexture(resized));
             REMOTE_REGISTERED.put(fileName, rl);
+            Integer ticks = RemoteBanners.frameTicks(fileName);
+            if (ticks != null) {
+                SOURCE_FRAME_TICKS.put(rl, ticks);
+            }
             BannerAnimation.invalidate(rl);
             return rl;
         } catch (IOException e) {

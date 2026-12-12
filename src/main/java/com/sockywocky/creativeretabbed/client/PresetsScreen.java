@@ -215,7 +215,10 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
         String ref = renamingRef;
         String name = renameBox.getValue().trim();
         if (!name.isEmpty()) {
-            Presets.rename(ref, name);
+            if (!Presets.rename(ref, name)) {
+                Feedback.error(Component.translatable("creativeretabbed.colors.presets.save.failed"));
+                return;
+            }
             list.updateName(ref, name);
         }
         cancelRename();

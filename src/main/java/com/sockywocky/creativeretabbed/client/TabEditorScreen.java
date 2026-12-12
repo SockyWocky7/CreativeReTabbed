@@ -267,6 +267,11 @@ public class TabEditorScreen extends Screen {
 
     // Placed entries
     private final List<Placed> placed = new ArrayList<>();
+    private TabLayout placedLayout;
+    private int placedColumns;
+    private int placedTarget;
+    private int carriedRevision;
+    private int placedRevision;
 
     private record Placed(TabLayout.Entry entry, int index, int x, int y, boolean header, Integer section) {}
 
@@ -566,7 +571,7 @@ public class TabEditorScreen extends Screen {
     // Undo and redo
     private void undo() {
         nameEditOpen = false;
-        if (!history.canUndo()) {
+        if (dragging || !history.canUndo()) {
             return;
         }
         applyLayout(history.undo(working));
@@ -576,7 +581,7 @@ public class TabEditorScreen extends Screen {
 
     private void redo() {
         nameEditOpen = false;
-        if (!history.canRedo()) {
+        if (dragging || !history.canRedo()) {
             return;
         }
         applyLayout(history.redo(working));
@@ -1156,9 +1161,22 @@ public class TabEditorScreen extends Screen {
         GLFW.glfwSetCursor(window, resize ? resizeCursor : 0L);
     }
 
+    private void cancelDrag() {
+        if (libraryDragBase != null) {
+            working = libraryDragBase;
+            rebuildContainedIndex(working);
+            libraryDragBase = null;
+        }
+        libPress = null;
+        clearCarried();
+        dragging = frozen = carriedFromLibrary = binHot = iconHot = false;
+        dropTarget = -1;
+    }
+
     // Removal
     @Override
     public void removed() {
+        cancelDrag();
         setCursor(false);
         TabLayoutStore.flush();
         super.removed();
@@ -1264,6 +1282,17 @@ public class TabEditorScreen extends Screen {
             return;
         }
 
+        int target = dragging ? dropTarget : -1;
+        if (working == placedLayout && placedColumns == contentsCols && target == placedTarget
+                && placedRevision == carriedRevision) {
+            clampContentsScroll();
+            return;
+        }
+        boolean itemsChanged = working != placedLayout;
+        placedLayout = working;
+        placedColumns = contentsCols;
+        placedTarget = target;
+        placedRevision = carriedRevision;
         placed.clear();
         List<TabLayout.Entry> entries = previewEntries();
         int cols = Math.max(1, contentsCols);
@@ -1301,18 +1330,40 @@ public class TabEditorScreen extends Screen {
 
         contentsHeightPx = y;
         clampContentsScroll();
+        if (!itemsChanged || (slides.isEmpty() && popStart.isEmpty())) {
+            return;
+        }
         Set<TabLayout.Entry> live = identitySet();
         for (Placed p : placed) {
             live.add(p.entry());
         }
         slides.keySet().retainAll(live);
+        popStart.keySet().retainAll(live);
     }
 
     // Hit testing
+    private int firstPlacement(int top) {
+        int first = 0;
+        int end = placed.size();
+        while (first < end) {
+            int mid = (first + end) >>> 1;
+            if (placed.get(mid).y() + Math.max(CELL, HEADER_H) < top) {
+                first = mid + 1;
+            } else {
+                end = mid;
+            }
+        }
+        return first;
+    }
+
     private Placed placedAt(double mouseX, double mouseY) {
         int localX = (int) mouseX - contentsX - INSET;
         int localY = (int) mouseY - contentsY + contentsScroll;
-        for (Placed p : placed) {
+        for (int i = firstPlacement(localY); i < placed.size(); i++) {
+            Placed p = placed.get(i);
+            if (p.y() > localY) {
+                break;
+            }
             int h = p.header() ? HEADER_H : CELL;
             int w = p.header() ? gridW : CELL;
             if (localX >= p.x() && localX < p.x() + w && localY >= p.y() && localY < p.y() + h) {
@@ -1430,6 +1481,7 @@ public class TabEditorScreen extends Screen {
     // Carried entries
     private void setCarried(List<TabLayout.Entry> entries) {
         carried.clear();
+        carriedRevision++;
         carriedSet.clear();
         carried.addAll(entries);
         carriedSet.addAll(entries);
@@ -1437,11 +1489,13 @@ public class TabEditorScreen extends Screen {
 
     private void addCarried(TabLayout.Entry entry) {
         carried.add(entry);
+        carriedRevision++;
         carriedSet.add(entry);
     }
 
     private void clearCarried() {
         carried.clear();
+        carriedRevision++;
         carriedSet.clear();
     }
 
@@ -1540,18 +1594,7 @@ public class TabEditorScreen extends Screen {
         if (source.equals(tabId)) {
             return ReTabbed.nativeItemsOf(tabId);
         }
-        List<ItemStack> hosted = NativeRegistry.itemsOf(source);
-        if (hosted.isEmpty() && ForeignSections.find(source) != null) {
-            hosted = ForeignSections.stacksOf(ForeignSections.find(source));
-        }
-        if (!hosted.isEmpty()) {
-            return LayoutApplier.producedIds(hosted);
-        }
-        CreativeModeTab sourceTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(source);
-        if (sourceTab == null || sourceTab.getDisplayItems() == null) {
-            return List.of();
-        }
-        return LayoutApplier.producedIds(sourceTab.getDisplayItems());
+        return ReTabbed.sourceItemsOf(source);
     }
 
     private String activeSectionTitle() {
@@ -1625,7 +1668,18 @@ public class TabEditorScreen extends Screen {
         Placed best = null;
         int bestScore = Integer.MAX_VALUE;
         boolean after = true;
-        for (Placed p : placed) {
+        int start = firstPlacement(localY);
+        if (start > 0) {
+            int previousRow = placed.get(start - 1).y();
+            while (start > 0 && placed.get(start - 1).y() == previousRow) {
+                start--;
+            }
+        }
+        for (int i = start; i < placed.size(); i++) {
+            Placed p = placed.get(i);
+            if (p.y() > localY && (long) (p.y() - localY) * 1000 > bestScore) {
+                break;
+            }
             int h = p.header() ? HEADER_H : CELL;
             int w = p.header() ? gridW : CELL;
             int dy = localY < p.y() ? p.y() - localY : Math.max(0, localY - (p.y() + h - 1));
@@ -1923,7 +1977,9 @@ public class TabEditorScreen extends Screen {
         TabLayout updated = current.withEntryInserted(added, -1);
         nameEditOpen = false;
         libraryDragBase = current;
-        applyLayout(updated);
+        working = updated;
+        rebuildContainedIndex(updated);
+        layoutContents();
         List<TabLayout.Entry> entries = updated.safeEntries();
         if (entries.isEmpty()) {
             return;
@@ -2178,6 +2234,11 @@ public class TabEditorScreen extends Screen {
             return true;
         }
 
+        if (dragging && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            cancelDrag();
+            layoutContents();
+            return true;
+        }
         if (tour.keyPressed(keyCode)) {
             return true;
         }
@@ -2825,10 +2886,9 @@ public class TabEditorScreen extends Screen {
         int cullBottom = contentsScroll + contentsH + CELL * 2;
         pendingHeaders.clear();
         SafeIcon.beginBatch();
-        for (Placed p : placed) {
-            if (p.y() + CELL < cullTop) {
-                continue;
-            }
+        int first = firstPlacement(cullTop);
+        for (int i = first; i < placed.size(); i++) {
+            Placed p = placed.get(i);
             if (p.y() > cullBottom) {
                 break;
             }

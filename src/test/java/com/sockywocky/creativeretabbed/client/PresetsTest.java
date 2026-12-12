@@ -18,12 +18,18 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.google.gson.Gson;
+import com.google.gson.stream.JsonReader;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ConfigTracker;
@@ -108,6 +114,13 @@ class PresetsTest {
         Path export = gameDir.resolve("export.json");
         Presets.exportToFile(export, preset);
         assertEquals(preset, Presets.loadExternal(export));
+        String serialized = new Gson().toJson(preset);
+        String duplicate = serialized
+                .replace("{\"item\":\"minecraft:oak_planks\"}", "{\"section\":0,\"title\":\"Second\"}");
+        assertNotEquals(serialized, duplicate);
+        assertThrows(IOException.class, () -> Presets.parse(new StringReader(duplicate)));
+        assertThrows(IOException.class, () -> Presets.parse(new StringReader(
+                serialized.replace("\"nextSectionId\":1", "\"nextSectionId\":0"))));
 
         String ref = Presets.save(Presets.loadExternal(export));
         Presets.rename(ref, "Renamed");
@@ -173,6 +186,9 @@ class PresetsTest {
             Config.TEXT_BOX_SECTIONS.set(List.of(section + " = true"));
             Config.TEXT_COLORS.set(List.of(section + " = #FF007755"));
             Config.BANNERS.set(List.of(section + " = file:planks sample.png"));
+            var texture = ResourceLocation.parse("creativeretabbed:custom_banner/planks_sample");
+            Config.setAnimatedBanner(texture, 0);
+            Config.setBannerAlwaysAnimates(texture, true);
             Config.COLLAPSED_SECTIONS.set(List.of(section));
             Config.HUBS_OFF.set(List.of("create"));
             Path image = Files.createDirectories(BannerTextures.BANNERS_DIR).resolve("planks sample.png");
@@ -193,8 +209,18 @@ class PresetsTest {
             Config.HUBS_OFF.set(List.of());
             Files.delete(image);
 
+            Path tmp = Files.createDirectory(image.getParent().getParent().resolve("tab_layouts.json.tmp"));
+            try {
+                assertThrows(IOException.class, () -> Presets.apply(Presets.loadExternal(file)));
+                assertFalse(Files.exists(image));
+            } finally {
+                Files.delete(tmp);
+            }
+            Config.clearAnimatedBanner(texture);
             Presets.apply(Presets.loadExternal(file));
             assertTrue(Files.isRegularFile(image));
+            assertEquals(0, Config.animatedFrameTicks(texture));
+            assertEquals(0, BannerAnimation.currentFrame(texture, new BannerAnimation.AnimInfo(3, 1, false), true));
             assertEquals(captured, Presets.captureCurrent("Woodworking"));
             Presets.apply(Presets.parse(new StringReader("""
                     {"name":"Legacy style","sectionColors":["minecraft:building_blocks = #FF606060"]}
@@ -202,6 +228,14 @@ class PresetsTest {
             assertEquals(List.of(tab), TabLayoutStore.all());
             assertEquals(captured.studio().tabOrder(), Config.TAB_ORDER.get());
             assertEquals(List.of("minecraft:building_blocks = #FF606060"), Config.SECTION_COLORS.get());
+            Config.setBannerAlwaysAnimates(texture, true);
+            Config.SAME_MOD_DETECTION.set(false);
+            Config.CLASSIC_CREATE_ONLY_COMBINES.set(true);
+            Config.resetAllToDefault();
+            assertEquals(Config.TAB_ORDER.getDefault(), Config.TAB_ORDER.get());
+            assertFalse(Config.bannerAlwaysAnimates(texture));
+            assertFalse(Config.SAME_MOD_DETECTION.get());
+            assertTrue(Config.CLASSIC_CREATE_ONLY_COMBINES.get());
         } finally {
             TabLayoutStore.replaceAll(List.of());
             tracker.unloadConfigs(ModConfig.Type.SERVER);
@@ -241,6 +275,98 @@ class PresetsTest {
                 () -> Presets.parse(new StringReader("""
                         {"name":"Future","studio":{"version":2}}
                         """)));
+    }
+
+    @Test
+    void flushRetriesAndUnregisteredSlotsDoNotConsumeSpace() throws IOException {
+        TabLayoutStore.load();
+        int slots = TabLayoutStore.registeredSlotCount();
+        var high = TabLayout.empty(TabLayout.idForSlot(slots + 1), "High", null);
+        TabLayoutStore.replaceAll(List.of(high));
+        assertEquals(slots, TabLayoutStore.freeSlotCount());
+        Path file = gameDir.resolve("config/creativeretabbed/tab_layouts.json");
+        var pending = high.withName("Pending");
+        TabLayoutStore.putQuiet(pending);
+        Path block = Files.createDirectory(file.resolveSibling("tab_layouts.json.tmp"));
+        try {
+            assertFalse(TabLayoutStore.flush());
+            assertTrue(TabLayoutStore.consumeSaveFailure());
+            assertFalse(TabLayoutStore.consumeSaveFailure());
+            assertEquals(List.of(high), new Gson().fromJson(Files.readString(file), SavedLayouts.class).tabs());
+        } finally {
+            Files.delete(block);
+        }
+        assertTrue(TabLayoutStore.flush());
+        assertEquals(List.of(pending), new Gson().fromJson(Files.readString(file), SavedLayouts.class).tabs());
+        TabLayoutStore.replaceAll(List.of());
+    }
+
+    @Test
+    void barebonesKeepsTabEditsAndCustomLayouts() {
+        var items = List.of(TabLayout.Entry.section(0, "Wood"), TabLayout.Entry.item("minecraft:oak_planks"));
+        var edited = new TabLayout("minecraft:building_blocks", "Building", "minecraft:stone", 1,
+                items, List.of("minecraft:dirt"), true);
+        assertEquals(edited.withEntries(List.of(items.getLast())), Presets.withoutSections(edited));
+        var custom = TabLayout.empty(TabLayout.idForSlot(1), "Custom", null).withSectionAdded("First");
+        assertEquals(custom, Presets.withoutSections(custom));
+    }
+
+    @Test
+    void normalizedImageCollisionsAndAbortedImportsProtectExistingFiles(@TempDir Path folder) throws IOException {
+        Path old = Files.writeString(folder.resolve("wall_one.png"), "existing");
+        Path added;
+        try (var files = new PresetImages.Restoration()) {
+            var renamed = files.restore(folder, Map.of("wall one.png", new byte[] {1, 2}));
+            added = folder.resolve(renamed.get("wall one.png"));
+            assertTrue(Files.exists(added));
+            assertNotEquals(BannerTextures.sanitizeStem("wall_one.png"),
+                    BannerTextures.sanitizeStem(added.getFileName().toString()));
+        }
+        assertFalse(Files.exists(added));
+        assertEquals("existing", Files.readString(old));
+    }
+
+    @Test
+    void galleryReadsTopLevelNameAndSkipsImageData() throws IOException {
+        try (var reader = new JsonReader(new StringReader("""
+                {"studio":{"name":"wrong","bannerImages":{"test.png":"data"}},"name":"correct"}
+                """))) {
+            assertEquals("correct", Presets.readName(reader));
+        }
+    }
+
+    @Test
+    void partialDownloadKeepsSuccessfulVersionsAndRetriesFailures() {
+        var old = new RemoteBanners.RemoteBannerFile("a.png", 1, null, null, 2);
+        var fresh = new RemoteBanners.RemoteBannerFile("a.png", 2, null, null, 4);
+        var success = new RemoteBanners.RemoteBannerFile("b.png", 3, null, null, 4);
+        var previous = new RemoteBanners.RemoteContributor("A", null, List.of(old));
+        var incoming = new RemoteBanners.RemoteContributor("A", null, List.of(fresh, success));
+        var partial = RemoteBanners.checkpoint(List.of(previous), List.of(incoming), Set.of("a.png"));
+        assertEquals(List.of(old, success), partial.getFirst().banners());
+        assertEquals(List.of(success), RemoteBanners.checkpoint(null, List.of(incoming),
+                Set.of("a.png")).getFirst().banners());
+    }
+
+    @Test
+    void clearWaitsForWorkerWithoutBlockingCaller() throws InterruptedException {
+        var gate = new CountDownLatch(1);
+        var cleared = new AtomicBoolean();
+        RemoteFetch.startDaemon("test-sync", () -> {
+            try {
+                gate.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, new AtomicBoolean());
+        RemoteFetch.clearWhenIdle(() -> cleared.set(true));
+        assertFalse(cleared.get());
+        gate.countDown();
+        for (int i = 0; i < 200 && !cleared.get(); i++) {
+            Thread.sleep(5);
+            RemoteFetch.runPendingClear();
+        }
+        assertTrue(cleared.get());
     }
 
     private record SavedLayouts(List<TabLayout> tabs) {}

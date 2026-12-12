@@ -23,7 +23,6 @@ import net.neoforged.neoforge.common.CreativeModeTabRegistry;
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabOrder;
-import com.sockywocky.creativeretabbed.ReTabbed;
 
 public class TabArrangerScreen extends Screen {
 
@@ -315,20 +314,16 @@ public class TabArrangerScreen extends Screen {
     private void resetOrder() {
         history.push(new ArrayList<>(order));
         Config.setTabOrder(List.of());
+        Presets.recompose();
         order.clear();
         order.addAll(arrangeableSlots());
-        applyLive();
         refreshHistoryButtons();
     }
 
     private void save() {
         Config.setTabOrder(TabOrder.toIds(order));
-        applyLive();
+        Presets.recompose();
         Feedback.applied(Component.translatable("creativeretabbed.arranger.saved"));
-    }
-
-    private void applyLive() {
-        ReTabbed.refreshTabLayout(ClientRegistries.displayParams());
     }
 
     // Closing

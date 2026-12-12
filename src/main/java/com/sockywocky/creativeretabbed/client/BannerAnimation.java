@@ -61,6 +61,11 @@ public final class BannerAnimation {
         FRAME_COUNT_CACHE.remove(texture);
     }
 
+    static void invalidateAll() {
+        FRAME_COUNT_CACHE.clear();
+        invalidatePlayback();
+    }
+
     static void invalidatePlayback() {
         CACHE.clear();
         FRAME_STATE.clear();
@@ -111,7 +116,7 @@ public final class BannerAnimation {
         boolean hoverOnly = !(Config.bannerAlwaysAnimates(texture) || BannerTextures.sourceAlwaysAnimates(texture));
         Integer declared = Config.animatedFrameTicks(texture);
         if (declared != null) {
-            return Optional.of(new AnimInfo(count, Math.max(1, declared), true, hoverOnly));
+            return Optional.of(new AnimInfo(count, Math.max(1, declared), declared > 0, hoverOnly));
         }
         Integer source = BannerTextures.sourceFrameTicks(texture);
         if (source != null) {

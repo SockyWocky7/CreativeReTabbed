@@ -72,6 +72,7 @@ public final class SectionIndexPanel {
     private static ResourceLocation lastTabId = null;
     private static boolean ftsTab = false;
     private static List<Section<?>> ftsSections = null;
+    private static List<Section<?>> visibleSections = List.of();
 
     // Visible sections after the search filter
     private static List<ResourceLocation> ids = null;
@@ -116,6 +117,10 @@ public final class SectionIndexPanel {
 
     public static void invalidate() {
         RAIL_BUTTON_SPRITE.invalidate();
+        ftsSections = null;
+        visibleSections = List.of();
+        allIcons = List.of();
+        icons = List.of();
     }
 
     // Toggle button
@@ -274,10 +279,13 @@ public final class SectionIndexPanel {
             }
             pinnedId = null;
         }
+        if (CreativeTabTools.filtering()) {
+            return -1;
+        }
         int sel = -1;
-        for (int i = 0; i < ids.size(); i++) {
-            Integer row = rowOf(ids.get(i));
-            if (row == null) {
+        for (int i = 0; i < visibleSections.size(); i++) {
+            int row = FTSInternal.getRowForSection(visibleSections.get(i));
+            if (row < 0) {
                 continue;
             }
             if (row <= topRow) {
@@ -566,6 +574,7 @@ public final class SectionIndexPanel {
         if (!isFtsTab) {
             ftsTab = false;
             ftsSections = null;
+            visibleSections = List.of();
             if (!Objects.equals(tabId, lastTabId)) {
                 lastTabId = tabId;
                 cancelAnimation();
@@ -582,7 +591,7 @@ public final class SectionIndexPanel {
         }
 
         boolean tabChanged = !Objects.equals(tabId, lastTabId);
-        boolean sectionsChanged = sections != ftsSections;
+        boolean sectionsChanged = FastSectionRows.changed(sections) || sections != ftsSections;
         ftsTab = true;
         lastTabId = tabId;
         if (tabChanged) {
@@ -616,21 +625,25 @@ public final class SectionIndexPanel {
         }
         appliedQuery = query;
         if (query.isEmpty()) {
+            visibleSections = ftsSections;
             ids = allIds;
             titles = allTitles;
             icons = allIcons;
             return;
         }
+        List<Section<?>> keptSections = new ArrayList<>();
         List<ResourceLocation> keptIds = new ArrayList<>();
         List<Component> keptTitles = new ArrayList<>();
         List<ItemStack> keptIcons = new ArrayList<>();
         for (int i = 0; i < allIds.size(); i++) {
             if (allTitles.get(i).getString().toLowerCase(Locale.ROOT).contains(query)) {
+                keptSections.add(ftsSections.get(i));
                 keptIds.add(allIds.get(i));
                 keptTitles.add(allTitles.get(i));
                 keptIcons.add(allIcons.get(i));
             }
         }
+        visibleSections = keptSections;
         ids = keptIds;
         titles = keptTitles;
         icons = keptIcons;

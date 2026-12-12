@@ -1229,7 +1229,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
         }
         List<String> drawable = new ArrayList<>();
         for (String ref : refs) {
-            if (!pendingBannerDeletes.contains(ref) && BannerTextures.resolve(ref) != null) {
+            if (!pendingBannerDeletes.contains(ref) && BannerTextures.available(ref)) {
                 drawable.add(ref);
             }
         }
@@ -1655,7 +1655,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
                     } else if (bannerHovered) {
                         outline(g, bx - 1, by - 1, bx + BannerTextures.WIDTH + 1, by + BannerTextures.HEIGHT + 1, 0x80FFFFFF);
                     }
-                    ResourceLocation texture = BannerTextures.resolve(ref);
+                    ResourceLocation texture = BannerTextures.preview(ref);
                     if (texture != null) {
                         int frame = BannerAnimation.get(texture)
                                 .map(info -> BannerAnimation.currentFrame(texture, info, bannerHovered)).orElse(0);
@@ -1733,7 +1733,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
                     } else if (cellHovered) {
                         outline(g, bx - 1, by - 1, bx + previewW + 1, by + previewH + 1, 0x80FFFFFF);
                     }
-                    ResourceLocation texture = BoxTextures.resolve(ref);
+                    ResourceLocation texture = BoxTextures.preview(ref);
                     OptionalInt nativeW = texture != null ? BoxTextures.nativeWidth(texture) : OptionalInt.empty();
                     if (texture != null && nativeW.isPresent()) {
                         BoxTextures.blit3Slice(g, texture, bx, by, previewW, previewH, nativeW.getAsInt(), BoxTextures.HEIGHT);

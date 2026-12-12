@@ -50,8 +50,20 @@ public final class RemoteCache {
                     ClearCacheCooldown.remainingLabel()));
             return;
         }
-        int removed = clearAll();
         ClearCacheCooldown.markUsed();
+        RemoteFetch.clearWhenIdle(RemoteCache::clearAndReport);
+    }
+
+    public static void tick() {
+        RemoteFetch.runPendingClear();
+    }
+
+    private static void clearAndReport() {
+        if (RemoteBanners.isLocalTesting()) {
+            Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.localTesting"));
+            return;
+        }
+        int removed = clearAll();
         if (!Config.fetchOnlineBanners()) {
             Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.offline", removed));
             return;
@@ -60,7 +72,7 @@ public final class RemoteCache {
     }
 
     // Clearing and resync
-    public static int clearAll() {
+    private static int clearAll() {
         int removed = RemoteBanners.clearCache() + RemoteBannerPools.clearCache() + RemoteBoxTextures.clearCache()
                 + RemoteShoutouts.clearCache() + TitleThemes.clearCache();
         BannerTextures.invalidateRemoteCache();

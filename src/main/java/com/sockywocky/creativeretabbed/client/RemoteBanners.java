@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -55,7 +55,11 @@ public final class RemoteBanners {
 
     // Sync flags
     private static final AtomicBoolean SYNC_STARTED = new AtomicBoolean(false);
-    private static final AtomicInteger CONTENT_VERSION = new AtomicInteger();
+    private static final ConcurrentLinkedQueue<String> changedFiles = new ConcurrentLinkedQueue<>();
+
+    static String pollChangedFile() {
+        return changedFiles.poll();
+    }
 
     // State
     private static volatile List<RemoteContributor> contributors = List.of();
@@ -71,7 +75,11 @@ public final class RemoteBanners {
 
     public enum Match { NONE, ALL, PATTERN, MOD }
 
-    public record RemoteBannerFile(String file, int v, List<String> mod, List<String> tabs) {
+    public record RemoteBannerFile(String file, int v, List<String> mod, List<String> tabs, Integer frameTicks) {
+        public RemoteBannerFile(String file, int v, List<String> mod, List<String> tabs) {
+            this(file, v, mod, tabs, null);
+        }
+
         public Match matchFor(ResourceLocation tabId) {
             String namespace = tabId.getNamespace();
             if (tabs != null) {
@@ -185,6 +193,17 @@ public final class RemoteBanners {
         return refs;
     }
 
+    static Integer frameTicks(String filename) {
+        for (RemoteContributor contributor : contributors) {
+            for (RemoteBannerFile file : contributor.banners()) {
+                if (file.file().equals(filename)) {
+                    return file.frameTicks() != null && file.frameTicks() > 0 ? file.frameTicks() : null;
+                }
+            }
+        }
+        return null;
+    }
+
     public static boolean isAvailable(String filename) {
         return availableFiles.contains(filename);
     }
@@ -225,7 +244,7 @@ public final class RemoteBanners {
         contributors = List.of();
         availableFiles = Set.of();
         everCached = false;
-        CONTENT_VERSION.incrementAndGet();
+        changedFiles.clear();
         SYNC_STARTED.set(false);
         return removed;
     }
@@ -313,20 +332,39 @@ public final class RemoteBanners {
             if (newContributors == null) {
                 return;
             }
-            boolean complete = downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
+            Set<String> failed = downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
 
-            if (complete) {
-                Files.deleteIfExists(ETAG_FILE);
+            Files.deleteIfExists(ETAG_FILE);
+            if (failed.isEmpty()) {
                 RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
                 if (result.etag() != null) {
                     RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
                 }
+            } else {
+                newContributors = checkpoint(saved, newContributors, failed);
+                RemoteFetch.writeAtomic(MANIFEST_CACHE, GSON.toJson(newContributors).getBytes(StandardCharsets.UTF_8));
             }
 
             if (localTesting) {
                 return;
             }
+            List<RemoteContributor> previous = contributors;
             contributors = newContributors;
+            if (!previous.equals(newContributors)) {
+                Map<String, Integer> oldTiming = new HashMap<>();
+                for (RemoteContributor c : previous) {
+                    for (RemoteBannerFile f : c.banners()) {
+                        oldTiming.put(f.file(), f.frameTicks());
+                    }
+                }
+                for (RemoteContributor c : newContributors) {
+                    for (RemoteBannerFile f : c.banners()) {
+                        if (!java.util.Objects.equals(oldTiming.get(f.file()), f.frameTicks())) {
+                            changedFiles.add(f.file());
+                        }
+                    }
+                }
+            }
             availableFiles = computeAvailable(newContributors, REMOTE_DIR);
             everCached = true;
         } catch (Exception e) {
@@ -335,9 +373,9 @@ public final class RemoteBanners {
     }
 
     // Downloads
-    private static boolean downloadMissingOrChanged(HttpClient client, String baseUrl,
+    private static Set<String> downloadMissingOrChanged(HttpClient client, String baseUrl,
             List<RemoteContributor> targetContributors, Map<String, Integer> previousVersions) {
-        boolean complete = true;
+        Set<String> failed = new HashSet<>();
         for (RemoteContributor contributor : targetContributors) {
             for (RemoteBannerFile file : contributor.banners()) {
                 Path target = REMOTE_DIR.resolve(file.file());
@@ -347,18 +385,38 @@ public final class RemoteBanners {
                     continue;
                 }
                 boolean downloaded = RemoteFetch.downloadPng(client, baseUrl + file.file(), target, "banner");
-                complete &= downloaded;
-                if (downloaded && !missing) {
-                    CONTENT_VERSION.incrementAndGet();
+                if (downloaded) {
+                    changedFiles.add(file.file());
+                } else {
+                    failed.add(file.file());
                 }
             }
         }
-        return complete;
+        return failed;
     }
 
-    // Content version
-    public static int contentVersion() {
-        return CONTENT_VERSION.get();
+    static List<RemoteContributor> checkpoint(List<RemoteContributor> saved, List<RemoteContributor> incoming,
+            Set<String> failed) {
+        Map<String, RemoteBannerFile> previous = new HashMap<>();
+        if (saved != null) {
+            for (RemoteContributor contributor : saved) {
+                for (RemoteBannerFile file : contributor.banners()) {
+                    previous.put(file.file(), file);
+                }
+            }
+        }
+        List<RemoteContributor> result = new ArrayList<>();
+        for (RemoteContributor contributor : incoming) {
+            List<RemoteBannerFile> files = new ArrayList<>();
+            for (RemoteBannerFile file : contributor.banners()) {
+                RemoteBannerFile available = failed.contains(file.file()) ? previous.get(file.file()) : file;
+                if (available != null) {
+                    files.add(available);
+                }
+            }
+            result.add(new RemoteContributor(contributor.name(), contributor.color(), List.copyOf(files)));
+        }
+        return List.copyOf(result);
     }
 
     // Manifest parsing

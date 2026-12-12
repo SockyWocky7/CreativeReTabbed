@@ -14,6 +14,10 @@ import com.sockywocky.creativeretabbed.client.ClientRegistries;
 import com.sockywocky.creativeretabbed.client.ColorEditorScreen;
 import com.sockywocky.creativeretabbed.client.DevMode;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
+import com.sockywocky.creativeretabbed.client.CollapseSync;
+import com.sockywocky.creativeretabbed.client.FastSectionRows;
+import com.sockywocky.creativeretabbed.client.ItemLibrary;
+import com.sockywocky.creativeretabbed.client.BannerTextures;
 import com.sockywocky.creativeretabbed.client.LegacyKeybinds;
 import com.sockywocky.creativeretabbed.client.LoadingSpinner;
 import com.sockywocky.creativeretabbed.client.MenuPixels;
@@ -145,6 +149,8 @@ public class ReTabbedClient {
         });
         modEventBus.addListener((RegisterClientReloadListenersEvent event) ->
                 event.registerReloadListener((ResourceManagerReloadListener) manager -> {
+                    ItemLibrary.invalidate();
+                    ClientRegistries.resetPrime();
                     IconAtlas.invalidate();
                     AddonGroups.invalidate();
                     FamilyProfiles.invalidate();
@@ -153,20 +159,52 @@ public class ReTabbedClient {
                     ShippedBanners.invalidate();
                     BannerStudioTiles.invalidateAll();
                     NativeRegistry.invalidateLooks();
+                    BannerTextures.reloadResources();
+                    com.sockywocky.creativeretabbed.client.ModIcons.invalidate();
+                    if (done) {
+                        done = false;
+                        stableTicks = 0;
+                        organizeAttempts = 0;
+                    }
                     CreativePageButton.invalidate();
                     CreativeTabTools.invalidate();
                     SectionIndexPanel.invalidate();
                 }));
 
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.TagsUpdatedEvent event) ->
+                ItemLibrary.invalidate());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) -> {
+            ItemLibrary.invalidate();
+            ClientRegistries.resetPrime();
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) -> {
+            CollapseSync.disconnect();
+            ReTabbed.resetSearch();
+            ItemLibrary.invalidate();
+            ClientRegistries.resetPrime();
+            done = false;
+            organizedFor = null;
+            lastSeenLevel = null;
+            organizeAttempts = 0;
+        });
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onClientTick);
-        NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Pre event) -> IconAtlas.uploadPending(event.getGuiGraphics()));
+        NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Pre event) -> {
+            BannerTextures.beginFrame();
+            IconAtlas.uploadPending(event.getGuiGraphics());
+        });
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onHudRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenInit);
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Closing event) -> {
             CreativePageButton.releaseCursor();
+            if (event.getScreen() instanceof SectionColorsScreen
+                    || event.getScreen() instanceof com.sockywocky.creativeretabbed.client.TabStudioScreen) {
+                ClientRegistries.closePrimeScreen();
+            }
             if (event.getScreen() instanceof CreativeModeInventoryScreen) {
                 CreativeTabTools.onMenuClosed();
+                FastSectionRows.invalidate();
+                CollapseSync.tick();
             }
         });
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenKeyPressed);
@@ -315,6 +353,11 @@ public class ReTabbedClient {
             LegacyKeybinds.migrate(mc, KEY_MAPPINGS);
         }
 
+        if (TabLayoutStore.consumeSaveFailure()) {
+            com.sockywocky.creativeretabbed.client.Feedback.error(
+                    Component.translatable("creativeretabbed.bannerStudio.saveFailed"));
+        }
+
         // Open settings key
         while (OPEN_CONFIG_KEY.consumeClick()) {
             ModList.get().getModContainerById(ReTabbed.MODID)
@@ -323,6 +366,10 @@ public class ReTabbedClient {
                         mc.setScreen(new SectionColorsScreen(mc.screen, modContainer));
                     });
         }
+
+        CollapseSync.tick();
+        ReTabbed.flushSearch();
+        RemoteCache.tick();
 
         // Per-tick updates
         ScreenSwoosh.update();
@@ -340,7 +387,6 @@ public class ReTabbedClient {
         // Start remote data sync
         if (!remoteSyncStarted) {
             remoteSyncStarted = true;
-            ClientRegistries.warmUp();
             RemoteBanners.loadCacheFromDisk();
             RemoteBanners.syncAsync();
             RemoteBannerPools.loadCacheFromDisk();

@@ -1899,8 +1899,17 @@ public class SectionColorsScreen extends Screen {
 
     // Resetting everything
     private void resetAllSettings() {
+        List<TabLayout> previous = TabLayoutStore.all();
+        try {
+            TabLayoutStore.replaceAll(List.of());
+        } catch (java.io.IOException e) {
+            ReTabbed.LOGGER.error("[CRT] failed to reset tab layouts", e);
+            Feedback.error(Component.translatable("creativeretabbed.bannerStudio.saveFailed"));
+            return;
+        }
+        previous.forEach(layout -> com.sockywocky.creativeretabbed.CustomTabRegistry.invalidateIcon(layout.id()));
         Config.resetAllToDefault();
-        TabLayoutStore.resetAll();
+        BannerAnimation.invalidatePlayback();
         AbsorbedTabs.IDS.clear();
         ReTabbed.organize(ClientRegistries.displayParams());
         List<SectionCatalog.Entry> entries = SectionCatalog.colorables();

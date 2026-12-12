@@ -67,6 +67,7 @@ public final class LayoutApplier {
         Set<String> removed = layout.removedSet();
         Set<String> placed = new HashSet<>();
         List<ItemStack> ordered = new ArrayList<>(parent.size());
+        Set<ItemStack> inserted = Collections.newSetFromMap(new IdentityHashMap<>());
         for (TabLayout.Entry entry : layout.safeEntries()) {
             if (!entry.isItem() || removed.contains(entry.item()) || !placed.add(entry.item())) {
                 continue;
@@ -79,6 +80,7 @@ public final class LayoutApplier {
             ItemStack added = stackOf(entry.item());
             if (!added.isEmpty()) {
                 ordered.add(added);
+                inserted.add(added);
             }
         }
 
@@ -93,15 +95,19 @@ public final class LayoutApplier {
         }
         FIRST_PASS.put(event, new FirstPass(List.copyOf(parent), identitySet(ordered)));
         for (ItemStack stack : ordered) {
-            CreativeModeTab.TabVisibility visibility = event.getSearchEntries().contains(stack)
-                    ? CreativeModeTab.TabVisibility.PARENT_TAB_ONLY
-                    : CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS;
+            boolean added = inserted.contains(stack);
+            CreativeModeTab.TabVisibility visibility = visibility(added, added && event.getSearchEntries().contains(stack));
             try {
                 event.accept(stack, visibility);
             } catch (IllegalArgumentException e) {
                 ReTabbed.LOGGER.debug("[CRT] could not re-add {} to {}", stack, tabId);
             }
         }
+    }
+
+    static CreativeModeTab.TabVisibility visibility(boolean inserted, boolean alreadySearchable) {
+        return inserted && !alreadySearchable ? CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS
+                : CreativeModeTab.TabVisibility.PARENT_TAB_ONLY;
     }
 
     // First pass input

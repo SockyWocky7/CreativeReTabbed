@@ -12,9 +12,11 @@ import java.util.TreeSet;
 
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
+import com.sockywocky.creativeretabbed.TabSearchIndex;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
@@ -36,7 +38,8 @@ public final class ItemLibrary {
     private static Map<String, Entry> byId;
     private static List<String> modIds;
     private static List<Entry> creative;
-    private static long creativeFingerprint = -1L;
+    private static long creativeRevision;
+    private static Language language;
     private static boolean creativeGrouped;
     private static final Map<String, String> modNames = new HashMap<>();
     private static String lastQuery = "";
@@ -47,6 +50,7 @@ public final class ItemLibrary {
 
     // Lookups
     public static synchronized List<Entry> all() {
+        checkLanguage();
         if (all == null) {
             build();
         }
@@ -54,6 +58,7 @@ public final class ItemLibrary {
     }
 
     public static synchronized Entry byId(String id) {
+        checkLanguage();
         if (all == null) {
             build();
         }
@@ -66,6 +71,7 @@ public final class ItemLibrary {
     }
 
     public static synchronized List<String> modIds() {
+        checkLanguage();
         if (modIds == null) {
             TreeSet<String> ids = new TreeSet<>();
             for (Entry entry : all()) {
@@ -82,14 +88,21 @@ public final class ItemLibrary {
         byId = null;
         modIds = null;
         creative = null;
-        creativeFingerprint = -1L;
+        language = null;
         modNames.clear();
         lastQuery = "";
         lastResult = null;
     }
 
     // Building the full item list
+    private static void checkLanguage() {
+        if (language != null && language != Language.getInstance()) {
+            invalidate();
+        }
+    }
+
     private static void build() {
+        language = Language.getInstance();
         List<Entry> out = new ArrayList<>();
         for (Item item : BuiltInRegistries.ITEM) {
             if (item == Items.AIR) {
@@ -120,10 +133,11 @@ public final class ItemLibrary {
 
     // Creative tab items
     public static synchronized List<Entry> obtainable() {
-        long fingerprint = creativeFingerprint();
+        checkLanguage();
+        long revision = TabSearchIndex.revision();
         boolean grouped = Config.libraryGroupByMod();
-        if (creative == null || fingerprint != creativeFingerprint || grouped != creativeGrouped) {
-            creativeFingerprint = fingerprint;
+        if (creative == null || revision != creativeRevision || grouped != creativeGrouped) {
+            creativeRevision = revision;
             creativeGrouped = grouped;
             lastQuery = "";
             lastResult = null;
@@ -196,18 +210,6 @@ public final class ItemLibrary {
         });
     }
 
-    // Tab fingerprint and item collection
-    private static long creativeFingerprint() {
-        long sum = 0L;
-        for (CreativeModeTab tab : BuiltInRegistries.CREATIVE_MODE_TAB) {
-            try {
-                sum = sum * 31L + tab.getDisplayItems().size();
-            } catch (Throwable ignored) {
-            }
-        }
-        return sum;
-    }
-
     private static Set<Item> creativeItems() {
         Set<Item> out = new LinkedHashSet<>();
         for (CreativeModeTab tab : CreativeModeTabs.allTabs()) {
@@ -235,8 +237,11 @@ public final class ItemLibrary {
         }
         char mode = q.charAt(0) == '@' || q.charAt(0) == '#' ? q.charAt(0) : ' ';
         String needle = mode == ' ' ? q : q.substring(1).trim();
-        obtainable();
-        List<Entry> source = narrowableFrom(q, mode);
+        List<Entry> base = obtainable();
+        if (lastResult != null && lastQuery.equals(q)) {
+            return lastResult;
+        }
+        List<Entry> source = narrowableFrom(q, mode, base);
         List<Entry> out = new ArrayList<>();
         for (Entry entry : source) {
             boolean hit = switch (mode) {
@@ -253,13 +258,13 @@ public final class ItemLibrary {
         return lastResult;
     }
 
-    private static List<Entry> narrowableFrom(String q, char mode) {
+    private static List<Entry> narrowableFrom(String q, char mode, List<Entry> base) {
         if (lastResult != null && !lastQuery.isEmpty()
                 && modeOf(lastQuery) == mode
                 && q.startsWith(lastQuery)) {
             return lastResult;
         }
-        return obtainable();
+        return base;
     }
 
     private static char modeOf(String q) {

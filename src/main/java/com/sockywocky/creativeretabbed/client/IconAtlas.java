@@ -90,7 +90,6 @@ public final class IconAtlas {
         final ItemStack stack;
         final boolean live;
         int slot = -1;
-        long used;
         boolean queued;
 
         Tile(ItemStack stack, boolean live) {
@@ -103,7 +102,8 @@ public final class IconAtlas {
     private static final Map<ItemStack, Tile> tiles = new Object2ObjectOpenCustomHashMap<>(SAME_ICON);
     private static final ArrayDeque<Tile> pending = new ArrayDeque<>();
     private static int nextSlot;
-    private static long useClock;
+    private static final java.util.LinkedHashMap<Tile, Boolean> residents =
+            new java.util.LinkedHashMap<>(128, 0.75f, true);
 
     // Quad batch
     private static int[] quads = new int[512 * 3];
@@ -115,6 +115,7 @@ public final class IconAtlas {
     // Invalidation
     public static void invalidate() {
         tiles.clear();
+        residents.clear();
         pending.clear();
         nextSlot = 0;
         quadCount = 0;
@@ -178,19 +179,11 @@ public final class IconAtlas {
     }
 
     // Slot allocation
-    private static int allocate(Tile requester) {
+    private static int allocate() {
         if (nextSlot < capacity) {
             return nextSlot++;
         }
-        Tile victim = null;
-        for (Tile tile : tiles.values()) {
-            if (tile.slot >= 0 && tile != requester && (victim == null || tile.used < victim.used)) {
-                victim = tile;
-            }
-        }
-        if (victim == null) {
-            return -1;
-        }
+        Tile victim = residents.pollFirstEntry().getKey();
         int slot = victim.slot;
         victim.slot = -1;
         return slot;
@@ -230,13 +223,13 @@ public final class IconAtlas {
             while (!pending.isEmpty() && budget-- > 0) {
                 Tile tile = pending.poll();
                 tile.queued = false;
-                int slot = allocate(tile);
+                int slot = allocate();
                 if (slot < 0) {
                     continue;
                 }
                 renderTile(g, tile.stack, slot);
                 tile.slot = slot;
-                tile.used = ++useClock;
+                residents.put(tile, Boolean.TRUE);
             }
         } finally {
             modelView.popMatrix();
@@ -352,7 +345,7 @@ public final class IconAtlas {
             }
             return -1;
         }
-        tile.used = ++useClock;
+        residents.put(tile, Boolean.TRUE);
         return tile.slot;
     }
 

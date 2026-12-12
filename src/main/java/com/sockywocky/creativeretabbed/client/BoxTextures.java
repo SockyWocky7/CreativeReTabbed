@@ -45,7 +45,6 @@ public final class BoxTextures {
     private static final Map<String, ResourceLocation> REMOTE_REGISTERED = new HashMap<>();
     private static final Set<String> FILE_FAILED = new HashSet<>();
     private static final Set<String> REMOTE_FAILED = new HashSet<>();
-    private static int seenRemoteContentVersion;
     private static final Map<ResourceLocation, Integer> WIDTH_CACHE = new HashMap<>();
     private static final Set<ResourceLocation> BUNDLED_REGISTERED = new HashSet<>();
 
@@ -73,10 +72,6 @@ public final class BoxTextures {
             return loadFileAndCache(BOX_DIR.resolve(fileName), fileName);
         }
         if (ref.startsWith("remote:")) {
-            if (seenRemoteContentVersion != RemoteBoxTextures.contentVersion()) {
-                seenRemoteContentVersion = RemoteBoxTextures.contentVersion();
-                invalidateRemoteCache();
-            }
             String fileName = ref.substring(7);
             ResourceLocation cached = REMOTE_REGISTERED.get(fileName);
             if (cached != null || REMOTE_FAILED.contains(fileName)) {
@@ -89,12 +84,33 @@ public final class BoxTextures {
         return LegacyIds.tryParse(ref);
     }
 
+    static ResourceLocation preview(String ref) {
+        boolean cold = ref.startsWith("remote:") && !REMOTE_REGISTERED.containsKey(ref.substring(7))
+                        && !REMOTE_FAILED.contains(ref.substring(7))
+                || ref.startsWith("file:") && !FILE_REGISTERED.containsKey(ref.substring(5))
+                        && !FILE_FAILED.contains(ref.substring(5))
+                || ref.startsWith("res:") && !BUNDLED_REGISTERED.contains(LegacyIds.tryParse(ref.substring(4)));
+        return !cold || BannerTextures.takePreview() ? resolve(ref) : null;
+    }
+
+    static void reloadResources() {
+        Set<ResourceLocation> bundled = Set.copyOf(BUNDLED_REGISTERED);
+        bundled.forEach(Minecraft.getInstance().getTextureManager()::release);
+        BUNDLED_REGISTERED.clear();
+        FILE_FAILED.clear();
+        REMOTE_FAILED.clear();
+        Set<ResourceLocation> keep = new HashSet<>(FILE_REGISTERED.values());
+        keep.addAll(REMOTE_REGISTERED.values());
+        WIDTH_CACHE.keySet().retainAll(keep);
+        bundled.forEach(BoxTextures::ensureBundledRegistered);
+    }
+
     // Gallery listing
     public static List<String> gallery() {
         Map<ResourceLocation, Resource> found = Minecraft.getInstance().getResourceManager()
                 .listResources("textures/text_banner", p -> p.getPath().endsWith(".png"));
         List<String> bundled = new ArrayList<>();
-        List<String> bundledFileNames = new ArrayList<>();
+        Set<String> bundledFileNames = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (ResourceLocation tex : found.keySet()) {
             bundled.add(resRef(tex));
             bundledFileNames.add(tex.getPath().substring(tex.getPath().lastIndexOf('/') + 1));
@@ -113,7 +129,7 @@ public final class BoxTextures {
         uploads.sort(String.CASE_INSENSITIVE_ORDER);
 
         List<String> remotes = RemoteBoxTextures.availableFilenames().stream()
-                .filter(f -> bundledFileNames.stream().noneMatch(b -> b.equalsIgnoreCase(f)))
+                .filter(f -> !bundledFileNames.contains(f))
                 .sorted(String.CASE_INSENSITIVE_ORDER)
                 .map(f -> "remote:" + f)
                 .toList();
@@ -172,6 +188,19 @@ public final class BoxTextures {
     }
 
     // Cache invalidation
+    static void refreshChangedFiles() {
+        String file;
+        while ((file = RemoteBoxTextures.pollChangedFile()) != null) {
+            REMOTE_FAILED.remove(file);
+            ResourceLocation old = REMOTE_REGISTERED.remove(file);
+            if (old != null) {
+                Minecraft.getInstance().getTextureManager().release(old);
+                WIDTH_CACHE.remove(old);
+                loadRemoteAndCache(RemoteBoxTextures.fileFor(file), file);
+            }
+        }
+    }
+
     public static void invalidateRemoteCache() {
         for (ResourceLocation rl : REMOTE_REGISTERED.values()) {
             Minecraft.getInstance().getTextureManager().release(rl);
@@ -225,6 +254,7 @@ public final class BoxTextures {
         }
         try (InputStream in = resource.get().open()) {
             NativeImage image = NativeImage.read(in);
+            WIDTH_CACHE.put(rl, image.getWidth());
             Minecraft.getInstance().getTextureManager().register(rl, new DynamicTexture(image));
             BUNDLED_REGISTERED.add(rl);
         } catch (IOException e) {

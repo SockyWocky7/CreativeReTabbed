@@ -2,12 +2,15 @@ package com.sockywocky.creativeretabbed;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -452,9 +455,10 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
             return this;
         }
         List<Entry> updated = new ArrayList<>(safeEntries().size());
-        List<String> lostItems = new ArrayList<>();
+        Set<Entry> selected = new ReferenceOpenHashSet<>(doomed);
+        Set<String> lostItems = new ObjectLinkedOpenHashSet<>(doomed.size());
         for (Entry entry : safeEntries()) {
-            if (containsSame(doomed, entry)) {
+            if (selected.contains(entry)) {
                 if (entry.isItem()) {
                     lostItems.add(entry.item());
                 }
@@ -465,27 +469,19 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         if (isCustom() || lostItems.isEmpty()) {
             return withEntries(updated);
         }
-        List<String> nowRemoved = new ArrayList<>(safeRemoved());
-        for (String itemId : lostItems) {
-            if (nowRemoved.contains(itemId) || stillHolds(updated, itemId)) {
-                continue;
-            }
-            nowRemoved.add(itemId);
-        }
-        return withEntriesAndRemoved(updated, nowRemoved);
-    }
-
-    private static boolean stillHolds(List<Entry> entries, String itemId) {
-        for (Entry entry : entries) {
-            if (entry.isItem() && entry.item().equals(itemId)) {
-                return true;
+        for (Entry kept : updated) {
+            if (kept.isItem()) {
+                lostItems.remove(kept.item());
             }
         }
-        return false;
-    }
-
-    private static boolean containsSame(List<Entry> entries, Entry target) {
-        return indexOfSame(entries, target) >= 0;
+        for (String previous : safeRemoved()) {
+            lostItems.remove(previous);
+        }
+        List<String> nowRemoved = new ArrayList<>(safeRemoved().size() + lostItems.size());
+        nowRemoved.addAll(safeRemoved());
+        nowRemoved.addAll(lostItems);
+        return rebuilt(name, icon, nextSectionId, Collections.unmodifiableList(updated),
+                Collections.unmodifiableList(nowRemoved), seeded);
     }
 
     // Reconciling with produced items

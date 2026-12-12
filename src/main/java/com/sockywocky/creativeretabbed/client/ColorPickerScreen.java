@@ -284,9 +284,9 @@ public class ColorPickerScreen extends ColorEditorScreen {
 
     // Animation fields
     private void syncAnimationFields() {
-        Integer declared = selectedTexture != null ? Config.animatedFrameTicks(selectedTexture) : null;
-        this.bannerAnimated = selectedTexture != null && BannerAnimation.isAnimatable(selectedTexture);
-        this.bannerFrameTicks = declared != null ? declared : 2;
+        var animation = selectedTexture == null ? null : BannerAnimation.get(selectedTexture).orElse(null);
+        bannerAnimated = animation != null && animation.cycles();
+        bannerFrameTicks = bannerAnimated ? animation.frameTicks() : 2;
     }
 
     // Widgets
@@ -545,7 +545,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
             }
             List<String> drawable = new ArrayList<>();
             for (String ref : refs) {
-                if (!pendingBannerDeletes.contains(ref) && BannerTextures.resolve(ref) != null) {
+                if (!pendingBannerDeletes.contains(ref) && BannerTextures.available(ref)) {
                     drawable.add(ref);
                 }
             }
@@ -1108,13 +1108,12 @@ public class ColorPickerScreen extends ColorEditorScreen {
                 Config.setSectionBanner(id, selectedRef);
             }
             LiveColors.applyTexture(id, selectedTexture);
-            if (BannerAnimation.isAnimatable(selectedTexture) && !BannerTextures.isNativeRef(selectedRef)) {
-                if (bannerAnimated) {
-                    Config.setAnimatedBanner(selectedTexture, bannerFrameTicks);
-                } else {
-                    Config.clearAnimatedBanner(selectedTexture);
+            if (BannerAnimation.isAnimatable(selectedTexture)) {
+                var current = BannerAnimation.get(selectedTexture).orElseThrow();
+                if (current.cycles() != bannerAnimated || (bannerAnimated && current.frameTicks() != bannerFrameTicks)) {
+                    Config.setAnimatedBanner(selectedTexture, bannerAnimated ? bannerFrameTicks : 0);
+                    BannerAnimation.invalidate(selectedTexture);
                 }
-                BannerAnimation.invalidate(selectedTexture);
             }
         }
 
@@ -1902,7 +1901,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
                     } else if (bannerHovered) {
                         outline(g, bx - 1, by - 1, bx + BannerTextures.WIDTH + 1, by + BannerTextures.HEIGHT + 1, 0x80FFFFFF);
                     }
-                    ResourceLocation texture = BannerTextures.resolve(ref);
+                    ResourceLocation texture = BannerTextures.preview(ref);
                     if (texture != null) {
                         int frame = BannerAnimation.get(texture)
                                 .map(info -> BannerAnimation.currentFrame(texture, info, bannerHovered)).orElse(0);
@@ -2020,7 +2019,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
                     } else if (cellHovered) {
                         outline(g, bx - 1, by - 1, bx + previewW + 1, by + previewH + 1, 0x80FFFFFF);
                     }
-                    ResourceLocation texture = BoxTextures.resolve(ref);
+                    ResourceLocation texture = BoxTextures.preview(ref);
                     OptionalInt nativeW = texture != null ? BoxTextures.nativeWidth(texture) : OptionalInt.empty();
                     if (texture != null && nativeW.isPresent()) {
                         BoxTextures.blit3Slice(g, texture, bx, by, previewW, previewH, nativeW.getAsInt(),

@@ -162,7 +162,7 @@ public class ItemGridWidget extends AbstractWidget {
         if (!isMouseOver(mouseX, mouseY)) {
             return null;
         }
-        int col = (int) ((mouseX - this.getX() - INSET) / CELL);
+        int col = (int) Math.floor((mouseX - this.getX() - INSET) / CELL);
         float top = animate ? scrollRow * (float) CELL : glideTopPx;
         int row = (int) Math.floor((mouseY - this.getY() + top) / CELL);
         List<Row> layout = rows();

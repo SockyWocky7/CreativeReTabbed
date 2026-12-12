@@ -610,7 +610,7 @@ public class Config {
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ANIMATED_BANNERS = BUILDER
             .comment("Marks a banner texture as animated (vertical strip of 17px frames), keyed by texture id.",
-                    "Format: \"<textureId> = <frametime>\" (ticks). Bundled textures auto-detect via .mcmeta.",
+                    "Format: \"<textureId> = <frametime>\" (ticks, 0 disables playback). Bundled textures auto-detect via .mcmeta.",
                     "Managed by the in-game banner editor.")
             .defineListAllowEmpty("animatedBanners", List.of(),
                     () -> "creativeretabbed:custom_banner/example = 2", Config::isValidAnimatedBanner);
@@ -941,6 +941,8 @@ public class Config {
         HUBS_ON.set(HUBS_ON.getDefault());
         HUB_PICKS.set(HUB_PICKS.getDefault());
         COLLAPSED_SECTIONS.set(COLLAPSED_SECTIONS.getDefault());
+        TAB_ORDER.set(TAB_ORDER.getDefault());
+        ALWAYS_ANIMATED_BANNERS.set(ALWAYS_ANIMATED_BANNERS.getDefault());
         DEFAULT_TEXT_OUTLINE_COLOR.set(DEFAULT_TEXT_OUTLINE_COLOR.getDefault());
         DEFAULT_TEXT_OUTLINE_GRADIENT.set(DEFAULT_TEXT_OUTLINE_GRADIENT.getDefault());
         TEXT_OUTLINE_COLORS.set(TEXT_OUTLINE_COLORS.getDefault());
@@ -2795,7 +2797,7 @@ public class Config {
             return false;
         }
         try {
-            return Integer.parseInt(parts[1].trim()) > 0;
+            return Integer.parseInt(parts[1].trim()) >= 0;
         } catch (NumberFormatException e) {
             return false;
         }

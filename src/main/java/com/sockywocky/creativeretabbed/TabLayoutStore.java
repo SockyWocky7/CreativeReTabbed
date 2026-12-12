@@ -46,6 +46,7 @@ public final class TabLayoutStore {
     private static boolean loaded;
     private static boolean dirty;
     private static boolean writeBlocked;
+    private static volatile boolean saveFailed;
     private static int registeredSlots;
     private static volatile boolean anyOverrides;
 
@@ -80,6 +81,11 @@ public final class TabLayoutStore {
     private static void readCurrent() {
         try (Reader reader = Files.newBufferedReader(FILE, StandardCharsets.UTF_8)) {
             StoreData data = GSON.fromJson(reader, StoreData.class);
+            if (data != null && data.version() > VERSION) {
+                writeBlocked = true;
+                ReTabbed.LOGGER.error("[CRT] tab_layouts.json version {} is newer than supported", data.version());
+                return;
+            }
             if (data == null || data.tabs() == null) {
                 return;
             }
@@ -136,14 +142,21 @@ public final class TabLayoutStore {
     }
 
     // Saving
-    public static synchronized void save() {
+    public static synchronized boolean save() {
+        dirty = true;
         if (writeBlocked) {
-            return;
+            saveFailed = true;
+            return false;
         }
         try {
             writeLayouts(List.copyOf(LAYOUTS.values()));
+            dirty = false;
+            saveFailed = false;
+            return true;
         } catch (IOException e) {
             ReTabbed.LOGGER.error("[CRT] failed to write tab_layouts.json", e);
+            saveFailed = true;
+            return false;
         }
     }
 
@@ -163,6 +176,7 @@ public final class TabLayoutStore {
         LAYOUTS.clear();
         LAYOUTS.putAll(replacement);
         dirty = false;
+        saveFailed = false;
         invalidateCaches();
         refreshOverrideFlag();
     }
@@ -215,7 +229,14 @@ public final class TabLayoutStore {
     }
 
     public static synchronized int freeSlotCount() {
-        return Math.max(0, registeredSlots - usedSlotCount());
+        int free = registeredSlots;
+        for (ResourceLocation id : LAYOUTS.keySet()) {
+            int slot = TabLayout.slotOf(id);
+            if (slot >= 0 && slot < registeredSlots && id.equals(TabLayout.idForSlot(slot))) {
+                free--;
+            }
+        }
+        return free;
     }
 
     // Creating and changing layouts
@@ -251,11 +272,16 @@ public final class TabLayoutStore {
     }
 
     // Flushing and deleting
-    public static synchronized void flush() {
-        if (dirty) {
-            dirty = false;
-            save();
+    public static synchronized boolean flush() {
+        return !dirty || save();
+    }
+
+    public static boolean consumeSaveFailure() {
+        if (!saveFailed) {
+            return false;
         }
+        saveFailed = false;
+        return true;
     }
 
     public static synchronized TabLayout delete(ResourceLocation id) {
@@ -271,10 +297,9 @@ public final class TabLayoutStore {
         if (LAYOUTS.isEmpty()) {
             return;
         }
-        for (ResourceLocation id : new ArrayList<>(LAYOUTS.keySet())) {
-            invalidate(id);
-        }
         LAYOUTS.clear();
+        invalidateCaches();
+        refreshOverrideFlag();
         save();
     }
 
