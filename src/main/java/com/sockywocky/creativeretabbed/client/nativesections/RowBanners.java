@@ -34,7 +34,9 @@ public final class RowBanners {
         if (match == null) return null;
         String key = "creative_section." + namespace + "." + match.key();
         Component title = Language.getInstance().has(key) ? Component.translatable(key) : null;
-        return new DeclaredLook(title, BannerTextures.shippedRef(tab.withPath(match.path())), false,
+        ResourceLocation matched = art.stream().filter(a -> a.getPath().equals(match.path())).findFirst()
+                .orElse(tab.withPath(match.path()));
+        return new DeclaredLook(title, BannerTextures.shippedRef(matched), false,
                 null, null, null, null, null, null, null);
     }
 

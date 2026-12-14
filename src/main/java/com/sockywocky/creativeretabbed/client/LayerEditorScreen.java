@@ -45,8 +45,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private static final String K = "creativeretabbed.layers.";
     private static final int BANNER_W = BannerTextures.WIDTH;
     private static final int BANNER_H = CrtSection.CONTENT_H;
-    private static final int TEXT_X = SectionBanner.TITLE_X;
-    private static final int TEXT_Y = SectionBanner.TITLE_Y;
 
     // Layout
     private static final int ROW = 20;
@@ -439,8 +437,13 @@ public class LayerEditorScreen extends ColorEditorScreen {
         return nameValue(Component.translatable(K + key), value);
     }
 
-    private int textWidth() {
-        return Math.min(SectionBanner.titleWidth(draft.cutoff), Math.max(1, font.width(sectionName)));
+    private SectionBanner.TitlePosition titlePosition() {
+        boolean image = draft.layer(LayerDraft.Kind.BANNER).fill == LayerDraft.Fill.IMAGE;
+        return SectionBanner.titlePosition(image ? draft.bannerTexture : null);
+    }
+
+    private int textWidth(SectionBanner.TitlePosition position) {
+        return Math.min(position.width(draft.cutoff), Math.max(1, font.width(sectionName)));
     }
 
     // Color sync
@@ -581,25 +584,28 @@ public class LayerEditorScreen extends ColorEditorScreen {
         if (bx < 0 || by < 0 || bx >= BANNER_W || by >= BANNER_H) {
             return null;
         }
-        int tw = textWidth();
-        if (bx >= TEXT_X && bx < TEXT_X + tw && by >= TEXT_Y && by < TEXT_Y + 9) {
-            int splitRow = TEXT_Y + Math.round(9 * draft.split);
+        var position = titlePosition();
+        int tw = textWidth(position);
+        if (bx >= position.x() && bx < position.x() + tw && by >= position.y() && by < position.y() + 9) {
+            int splitRow = position.y() + Math.round(9 * draft.split);
             return draft.layer(LayerDraft.Kind.TEXT2).on() && by >= splitRow
                     ? LayerDraft.Kind.TEXT2 : LayerDraft.Kind.TEXT;
         }
-        if (draft.boxVisible() && bx >= TEXT_X - 4 && bx < TEXT_X + tw + 3 && by >= TEXT_Y - 3 && by < TEXT_Y + 11) {
+        if (draft.boxVisible() && bx >= position.x() - 4 && bx < position.x() + tw + 3
+                && by >= position.y() - 3 && by < position.y() + 11) {
             return LayerDraft.Kind.BOX;
         }
         return LayerDraft.Kind.BANNER;
     }
 
     private int[] rectFor(LayerDraft.Kind kind) {
-        int tw = textWidth();
+        var position = titlePosition();
+        int tw = textWidth(position);
         return switch (kind) {
             case BANNER -> new int[] {-1, -1, BANNER_W + 2, BANNER_H + 2};
-            case BOX -> new int[] {TEXT_X - 4, TEXT_Y - 3, tw + 7, 14};
+            case BOX -> new int[] {position.x() - 4, position.y() - 3, tw + 7, 14};
             case HIGHLIGHT -> null;
-            default -> new int[] {TEXT_X - 1, TEXT_Y - 1, tw + 2, 11};
+            default -> new int[] {position.x() - 1, position.y() - 1, tw + 2, 11};
         };
     }
 
@@ -628,15 +634,16 @@ public class LayerEditorScreen extends ColorEditorScreen {
         } else {
             BannerFill.draw(g, 0, 0, BANNER_W, BANNER_H, draft.bannerSpec());
         }
-        int viewAvailable = SectionBanner.titleWidth(draft.cutoff);
-        int viewMaxX = TEXT_X + viewAvailable;
+        var position = titlePosition();
+        int viewAvailable = position.width(draft.cutoff);
+        int viewMaxX = position.x() + viewAvailable;
         Component shown = staticFrame ? SectionBanner.clampedTitle(font, sectionName, viewAvailable) : sectionName;
         if (draft.boxVisible()) {
             int w = Math.min(font.width(shown), viewAvailable);
-            BoxTextures.draw(g, draft.boxImage(), TEXT_X - 4, TEXT_Y - 3, TEXT_X + w + 3, TEXT_Y + 9 + 2,
+            BoxTextures.draw(g, draft.boxImage(), position.x() - 4, position.y() - 3, position.x() + w + 3, position.y() + 9 + 2,
                     draft.boxArgb(), draft.boxDarken, draft.boxOpacity);
         }
-        TwoToneText.draw(g, font, shown, TEXT_X, TEXT_Y, viewMaxX, draft.look());
+        TwoToneText.draw(g, font, shown, position.x(), position.y(), viewMaxX, draft.look());
     }
 
     // Layer menu swatches
@@ -945,7 +952,8 @@ public class LayerEditorScreen extends ColorEditorScreen {
     // Gradient geometry
     private LayerWidgets.Geometry geometry() {
         boolean text = selected.onText();
-        int tw = textWidth();
+        var position = titlePosition();
+        int tw = textWidth(position);
         return new LayerWidgets.Geometry() {
             @Override
             public GradientSpec spec() {
@@ -959,12 +967,12 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
             @Override
             public float boxX() {
-                return text ? TEXT_X : 0;
+                return text ? position.x() : 0;
             }
 
             @Override
             public float boxY() {
-                return text ? TEXT_Y : 0;
+                return text ? position.y() : 0;
             }
 
             @Override
@@ -981,7 +989,9 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     private int[] viewRegion() {
         if (selected.onText()) {
-            return new int[] {TEXT_X - 3, TEXT_Y - 3, Math.min(BANNER_W - (TEXT_X - 3), textWidth() + 6), 15};
+            var position = titlePosition();
+            int x = position.x() - 3;
+            return new int[] {x, position.y() - 3, Math.min(BANNER_W - x, textWidth(position) + 6), 14};
         }
         return new int[] {0, 0, BANNER_W, BANNER_H};
     }
@@ -1412,9 +1422,10 @@ public class LayerEditorScreen extends ColorEditorScreen {
     public void quickScreenshot(boolean textOnly) {
         String label = sectionName.getString();
         if (textOnly) {
-            int w = font.width(SectionBanner.clampedTitle(font, sectionName, SectionBanner.titleWidth(draft.cutoff)));
+            var position = titlePosition();
+            int w = font.width(SectionBanner.clampedTitle(font, sectionName, position.width(draft.cutoff)));
             BannerScreenshot.captureText(BANNER_W, BANNER_H, label,
-                    new BannerScreenshot.Crop(TEXT_X - 4, TEXT_Y - 3, TEXT_X + w + 3, TEXT_Y + 9 + 2),
+                    new BannerScreenshot.Crop(position.x() - 4, position.y() - 3, position.x() + w + 3, position.y() + 9 + 2),
                     g -> paintBanner(g, true, false));
         } else {
             BannerScreenshot.capture(BANNER_W, BANNER_H, label, g -> paintBanner(g, true, false));

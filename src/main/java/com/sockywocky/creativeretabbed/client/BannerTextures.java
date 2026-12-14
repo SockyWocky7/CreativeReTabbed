@@ -567,6 +567,16 @@ public final class BannerTextures {
         return CLEANED.containsKey(resolve(ref));
     }
 
+    static BakedTitle.Style detectedTitle(ResourceLocation texture) {
+        return CLEANED.get(texture);
+    }
+
+    public static boolean hasDetectedTitle(DeclaredLook look) {
+        if (look == null) return false;
+        String ref = look.bannerRef();
+        return CLEANED.containsKey(isNativeRef(ref) ? NATIVE_REGISTERED.get(ref) : SHIPPED_REGISTERED.get(ref));
+    }
+
     private static int argb(int abgr) {
         return Integer.reverseBytes(abgr << 8 | abgr >>> 24);
     }
@@ -591,12 +601,11 @@ public final class BannerTextures {
         int insetX = croppable ? (src.getWidth() - WIDTH) / 2 : 0;
         int insetY = croppable ? Math.min(1, frameHeight - CONTENT_HEIGHT) : 0;
 
-        int[] pixels = new int[WIDTH * CONTENT_HEIGHT];
-        BakedTitle detector = titleDetector();
+        int[][] sheet = new int[frames][WIDTH * CONTENT_HEIGHT];
         NativeImage dst = new NativeImage(WIDTH, HEIGHT * frames, false);
         for (int frame = 0; frame < frames; frame++) {
             int srcTop = frame * frameHeight;
-            int dstTop = frame * HEIGHT;
+            int[] pixels = sheet[frame];
             for (int y = 0; y < CONTENT_HEIGHT; y++) {
                 int sy = croppable ? srcTop + insetY + y : srcTop + y * frameHeight / CONTENT_HEIGHT;
                 for (int x = 0; x < WIDTH; x++) {
@@ -604,8 +613,13 @@ public final class BannerTextures {
                     pixels[y * WIDTH + x] = src.getPixelRGBA(sx, Math.min(sy, src.getHeight() - 1));
                 }
             }
-            BakedTitle.Style style = detector.clean(pixels);
-            if (style != null) CLEANED.putIfAbsent(texture, style);
+        }
+        src.close();
+        BakedTitle.Style style = croppable ? titleDetector().clean(sheet) : null;
+        if (style != null) CLEANED.put(texture, style);
+        for (int frame = 0; frame < frames; frame++) {
+            int dstTop = frame * HEIGHT;
+            int[] pixels = sheet[frame];
             for (int i = 0; i < pixels.length; i++) {
                 dst.setPixelRGBA(i % WIDTH, dstTop + i / WIDTH, pixels[i]);
             }
@@ -613,7 +627,6 @@ public final class BannerTextures {
                 dst.setPixelRGBA(x, dstTop + HEIGHT - 1, dst.getPixelRGBA(x, dstTop + CONTENT_HEIGHT - 1));
             }
         }
-        src.close();
         return dst;
     }
 

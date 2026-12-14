@@ -25,6 +25,7 @@ import com.sockywocky.creativeretabbed.LegacyIds;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
 public final class BannerPools {
@@ -67,6 +68,9 @@ public final class BannerPools {
             if (names.add(fileName(ref))) {
                 refs.add(ref);
             }
+        }
+        if (!refs.isEmpty() || BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(tabId)) {
+            refs.addAll(ShippedBanners.allocatedTo(tabId, List.copyOf(refs)));
         }
         return List.copyOf(refs);
     }

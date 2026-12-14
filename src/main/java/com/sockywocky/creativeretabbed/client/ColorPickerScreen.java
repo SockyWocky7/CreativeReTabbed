@@ -1240,15 +1240,20 @@ public class ColorPickerScreen extends ColorEditorScreen {
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
+    private SectionBanner.TitlePosition titlePosition() {
+        return SectionBanner.titlePosition(mode == Mode.IMAGE ? selectedTexture : null);
+    }
+
     // Hit testing
     private EditTarget hitTest(int mx, int my) {
         int bx = previewX();
         int by = previewY;
         boolean hasBanner = mode == Mode.COLOR || selectedTexture != null;
         if (hasBanner) {
-            int textX = bx + SectionBanner.TITLE_X;
-            int textY = by + SectionBanner.TITLE_Y;
-            int w = Math.min(font.width(sectionName), SectionBanner.titleWidth(scrollCutoff));
+            var position = titlePosition();
+            int textX = bx + position.x();
+            int textY = by + position.y();
+            int w = Math.min(font.width(sectionName), position.width(scrollCutoff));
             if (within(mx, my, textX, textY, textX + w, textY + 9)) {
                 return EditTarget.TEXT;
             }
@@ -1316,9 +1321,10 @@ public class ColorPickerScreen extends ColorEditorScreen {
         boolean pulsing = !Config.editorHintSeen();
 
         if (hasBanner) {
-            int textX = bx + SectionBanner.TITLE_X;
-            int textY = by + SectionBanner.TITLE_Y;
-            int w = Math.min(font.width(sectionName), SectionBanner.titleWidth(scrollCutoff));
+            var position = titlePosition();
+            int textX = bx + position.x();
+            int textY = by + position.y();
+            int w = Math.min(font.width(sectionName), position.width(scrollCutoff));
             if (pulsing) {
                 outline(g, textX - 4, textY - 3, textX + w + 3, textY + 9 + 2, pulseColor(0.12f));
                 outline(g, textX, textY, textX + w, textY + 9, pulseColor(0.24f));
@@ -1403,9 +1409,10 @@ public class ColorPickerScreen extends ColorEditorScreen {
     private void captureScreenshot(boolean textOnly) {
         String label = sectionName.getString();
         if (textOnly) {
-            int textX = SectionBanner.TITLE_X;
-            int textY = SectionBanner.TITLE_Y;
-            int w = font.width(SectionBanner.clampedTitle(font, sectionName, SectionBanner.titleWidth(scrollCutoff)));
+            var position = titlePosition();
+            int textX = position.x();
+            int textY = position.y();
+            int w = font.width(SectionBanner.clampedTitle(font, sectionName, position.width(scrollCutoff)));
             BannerScreenshot.captureText(BannerTextures.WIDTH, CrtSection.CONTENT_H, label,
                     new BannerScreenshot.Crop(textX - 4, textY - 3, textX + w + 3, textY + 9 + 2),
                     g -> drawBannerContent(g, 0, 0, -1, -1, true));
@@ -1443,9 +1450,10 @@ public class ColorPickerScreen extends ColorEditorScreen {
 
         // Section name overlay
         if (hasBanner()) {
-            int textX = bx + SectionBanner.TITLE_X;
-            int textY = by + SectionBanner.TITLE_Y;
-            int viewAvailable = SectionBanner.titleWidth(scrollCutoff);
+            var position = titlePosition();
+            int textX = bx + position.x();
+            int textY = by + position.y();
+            int viewAvailable = position.width(scrollCutoff);
             int viewMaxX = textX + viewAvailable;
             Component shown = staticFrame ? SectionBanner.clampedTitle(font, sectionName, viewAvailable) : sectionName;
             if (tintedBox) {

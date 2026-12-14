@@ -14,6 +14,7 @@ import java.util.Set;
 
 import com.sockywocky.creativeretabbed.PackDefaults;
 import com.sockywocky.creativeretabbed.ReTabbed;
+import com.sockywocky.creativeretabbed.nativesections.ShippedArtOwner;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
@@ -67,6 +68,31 @@ public final class ShippedBanners {
         return List.copyOf(refs);
     }
 
+    public static List<String> allocatedTo(ResourceLocation id, List<String> pool) {
+        List<ResourceLocation> art = candidatesFor(id.getNamespace());
+        if (art.isEmpty()) {
+            return List.of();
+        }
+        Set<ResourceLocation> held = new java.util.HashSet<>();
+        for (String ref : pool) {
+            ResourceLocation sprite = BannerTextures.nativeSpriteOf(ref);
+            if (sprite != null) {
+                held.add(BannerTextures.nativeTexturePath(sprite));
+            }
+            ResourceLocation shipped = BannerTextures.shippedArtOf(ref);
+            if (shipped != null) {
+                held.add(shipped);
+            }
+        }
+        List<String> out = new ArrayList<>();
+        art.stream()
+                .sorted(Comparator.comparingInt((ResourceLocation a) ->
+                        ShippedArtOwner.stem(a.getPath()).equals(id.getPath()) ? 0 : 1))
+                .filter(a -> !held.contains(a))
+                .forEach(a -> out.add(BannerTextures.shippedRef(a)));
+        return out;
+    }
+
     private static ResourceLocation bestFor(String namespace) {
         List<ResourceLocation> found = candidatesFor(namespace);
         return found.isEmpty() ? null : found.get(0);
@@ -86,11 +112,14 @@ public final class ShippedBanners {
         Map<ResourceLocation, Resource> found = Minecraft.getInstance().getResourceManager()
                 .listResources(ROOT, p -> p.getPath().endsWith(".png")
                         && p.getPath().toLowerCase(Locale.ROOT).contains(MARKER));
+        Set<String> namespaces = Minecraft.getInstance().getResourceManager().getNamespaces();
         for (Map.Entry<ResourceLocation, Resource> entry : found.entrySet()) {
-            if (isBannerShaped(entry.getKey(), entry.getValue())) {
-                BY_NAMESPACE.computeIfAbsent(entry.getKey().getNamespace(), k -> new ArrayList<>())
-                        .add(entry.getKey());
+            ResourceLocation art = entry.getKey();
+            if (ShippedArtOwner.isPlaceholder(art.getPath()) || !isBannerShaped(art, entry.getValue())) {
+                continue;
             }
+            String owner = ShippedArtOwner.ownerOf(art.getNamespace(), art.getPath(), namespaces::contains);
+            BY_NAMESPACE.computeIfAbsent(owner, k -> new ArrayList<>()).add(art);
         }
         for (List<ResourceLocation> usable : BY_NAMESPACE.values()) {
             usable.sort(Comparator.comparingInt(ShippedBanners::nameRank).thenComparing(ResourceLocation::toString));

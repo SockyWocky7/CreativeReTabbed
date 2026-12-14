@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.sockywocky.creativeretabbed.autocombine.AutoPlan;
+import com.sockywocky.creativeretabbed.client.BannerTextures;
 import com.sockywocky.creativeretabbed.client.ColorSpec;
 import com.sockywocky.creativeretabbed.client.GradientSpec;
 import com.sockywocky.creativeretabbed.client.ColorUtil;
@@ -1814,7 +1815,7 @@ public class Config {
         if (declared != null && declared.boxColor() != null) {
             return (declared.boxColor() >>> 24) != 0;
         }
-        return TINTED_TEXT_BOX.get();
+        return !BannerTextures.hasDetectedTitle(declared) && TINTED_TEXT_BOX.get();
     }
 
     public static void setTintedTextBoxFor(ResourceLocation id, boolean value) {
@@ -2269,7 +2270,7 @@ public class Config {
         if (declared != null && declared.textSecondaryColor() != null) {
             return ColorSpec.solid(declared.textSecondaryColor());
         }
-        if (!TWO_TONE_TEXT.get()) {
+        if (BannerTextures.hasDetectedTitle(declared) || !TWO_TONE_TEXT.get()) {
             return null;
         }
         ColorSpec builtin = BuiltinLooks.textSecondaryColor(id);

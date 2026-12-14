@@ -1,5 +1,6 @@
 package com.sockywocky.creativeretabbed.client;
 
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -11,7 +12,7 @@ final class BakedTitle {
     private static final int H = SectionBanner.HEIGHT;
     private final Map<Long, Character> glyphs = new HashMap<>();
 
-    record Style(String text, int primary, Integer secondary, Float split, Integer shadow) {}
+    record Style(String text, int x, int y, int primary, Integer secondary, Float split, Integer shadow) {}
 
     void addFont(IntBinaryOperator pixels) {
         for (int c = 33; c < 127; c++) {
@@ -27,15 +28,26 @@ final class BakedTitle {
         }
     }
 
-    Style clean(int[] frame) {
+    Style clean(int[]... frames) {
+        if (frames.length == 0) return null;
+        Plan plan = detect(frames[0]);
+        if (plan == null) return null;
+        for (int i = 1; i < frames.length; i++) {
+            if (!plan.equals(detect(frames[i]))) return null;
+        }
+        for (int[] frame : frames) plan.erase(frame);
+        return plan.style();
+    }
+
+    private Plan detect(int[] frame) {
         if (glyphs.isEmpty()) return null;
         Map<Integer, Integer> counts = new HashMap<>();
         for (int color : frame) {
             if (color >>> 24 == 255) counts.merge(color, 1, Integer::sum);
         }
-        Match best = null;
+        Set<Match> matches = new HashSet<>();
         for (var entry : counts.entrySet()) {
-            if (entry.getValue() >= 24) best = scan(frame, entry.getKey(), entry.getKey(), best);
+            if (entry.getValue() >= 24) scan(frame, entry.getKey(), entry.getKey(), entry.getValue(), matches);
         }
 
         Map<Long, Integer> transitions = new HashMap<>();
@@ -48,14 +60,14 @@ final class BakedTitle {
                         || a >>> 24 != 255 || b >>> 24 != 255) continue;
                 long pair = (long) Math.min(a, b) << 32 | Integer.toUnsignedLong(Math.max(a, b));
                 if (transitions.merge(pair, 1, Integer::sum) == 3 && scanned.add(pair)) {
-                    best = scan(frame, a, b, best);
+                    scan(frame, a, b, counts.get(a) + counts.get(b), matches);
                 }
             }
         }
-        return best == null ? null : best.erase(frame);
+        return matches.size() == 1 ? matches.iterator().next().plan(frame) : null;
     }
 
-    private Match scan(int[] frame, int a, int b, Match best) {
+    private void scan(int[] frame, int a, int b, int totalInk, Set<Match> matches) {
         int[] columns = new int[W];
         StringBuilder text = new StringBuilder();
         for (int y = 0; y < H; y++) {
@@ -64,9 +76,10 @@ final class BakedTitle {
                 columns[x] = columns[x] >>> 1 | (pixel == a || pixel == b ? 128 : 0);
             }
             if (y < 7) continue;
-            int start = 0, end = 0, letters = 0, ink = 0;
+            int start = -1, end = 0, letters = 0, ink = 0;
             long first = 0;
             boolean varied = false;
+            text.setLength(0);
             for (int x = 0; x < W;) {
                 if (columns[x] == 0) {
                     x++;
@@ -76,34 +89,29 @@ final class BakedTitle {
                 long glyph = 0;
                 while (x < W && columns[x] != 0) glyph = glyph << 8 | columns[x++];
                 Character letter = x - left > 8 ? null : glyphs.get(glyph);
-                if (letter == null) {
-                    text.setLength(0);
-                    continue;
-                }
-                if (text.isEmpty() || (left - end != 1 && left - end != 5)) {
+                if (letter == null) break;
+                if (start < 0) {
                     start = left;
                     first = glyph;
-                    varied = false;
-                    letters = ink = 0;
-                    text.setLength(0);
                 } else if (left - end == 5) {
                     text.append(' ');
+                } else if (left - end != 1) {
+                    break;
                 }
                 text.append(letter);
                 end = x;
                 if (Character.isLetterOrDigit(letter)) letters++;
                 ink += Long.bitCount(glyph);
                 varied |= first != glyph;
-                if (letters >= 3 && varied && ink >= 24 && (best == null || ink > best.ink)) {
-                    Match candidate = new Match(start, end, y - 7, a, b, ink, text.toString());
-                    if (candidate.style(frame) != null) best = candidate;
-                }
+            }
+            if (letters >= 3 && varied && ink == totalInk) {
+                Match candidate = new Match(start, end, y - 7, a, b, text.toString());
+                if (candidate.style(frame) != null) matches.add(candidate);
             }
         }
-        return best;
     }
 
-    private record Match(int left, int right, int top, int a, int b, int ink, String text) {
+    private record Match(int left, int right, int top, int a, int b, String text) {
         boolean foreground(int color) {
             return color == a || color == b;
         }
@@ -126,50 +134,62 @@ final class BakedTitle {
                 }
             }
             if (a != b && secondary == 0) return null;
-            return new Style(text, primary, secondary == 0 ? null : secondary, secondary == 0 ? null : split / 9f, null);
+            return new Style(text, left, top, primary, secondary == 0 ? null : secondary, secondary == 0 ? null : split / 9f, null);
         }
 
-        Style erase(int[] frame) {
-            boolean[] mask = new boolean[frame.length];
-            for (int y = top; y < top + 8; y++) {
-                for (int x = left; x < right; x++) mask[y * W + x] = foreground(frame[y * W + x]);
-            }
+        Plan plan(int[] frame) {
             Style colors = style(frame);
-            Integer shadow = shadow(frame, mask);
-            if (shadow != null) {
-                for (int i = frame.length - W - 2; i >= 0; i--) {
-                    if (mask[i] && i % W < W - 1) mask[i + W + 1] = true;
+            BitSet ink = new BitSet(frame.length);
+            for (int y = top; y < top + 8; y++) {
+                for (int x = left; x < right; x++) {
+                    int i = y * W + x;
+                    if (foreground(frame[i])) ink.set(i);
                 }
             }
-            for (int i = 0; i < frame.length; i++) {
-                if (!mask[i]) continue;
+
+            BitSet shadow = new BitSet(frame.length);
+            Map<Integer, Integer> samples = new HashMap<>();
+            for (int i = ink.nextSetBit(0); i >= 0; i = ink.nextSetBit(i + 1)) {
+                if (i % W == W - 1 || i + W + 1 >= frame.length) return null;
+                int next = i + W + 1;
+                if (ink.get(next)) continue;
+                shadow.set(next);
+                samples.merge(frame[next], 1, Integer::sum);
+            }
+            Integer shadowColor = null;
+            for (var sample : samples.entrySet()) {
+                if (sample.getValue() * 4 < shadow.cardinality() * 3) continue;
+                int color = sample.getKey();
+                int contrast = 0, background = 0;
+                for (int y = top; y < top + 8; y++) {
+                    for (int x = left; x < right; x++) {
+                        int i = y * W + x;
+                        if (ink.get(i) || shadow.get(i)) continue;
+                        background++;
+                        if (frame[i] != color) contrast++;
+                    }
+                }
+                if (contrast * 2 <= background) break;
+                if (samples.size() != 1 || color >>> 24 != 255) return null;
+                shadowColor = color;
+                ink.or(shadow);
+                break;
+            }
+            return new Plan(new Style(text, left, top, colors.primary, colors.secondary, colors.split, shadowColor), ink);
+        }
+    }
+
+    private record Plan(Style style, BitSet mask) {
+        void erase(int[] frame) {
+            int above = style.y - 1;
+            int below = style.y + 8 + (style.shadow == null ? 0 : 1);
+            for (int i = mask.nextSetBit(0); i >= 0; i = mask.nextSetBit(i + 1)) {
                 int y = i / W;
-                int above = top - 1;
-                int below = top + 8 + (shadow == null ? 0 : 1);
                 int row = above >= 0 && (below >= H || y - above <= below - y) ? above : below;
                 int alternate = row == above ? row - 1 : row + 1;
                 if ((row - y) % 2 != 0 && alternate >= 0 && alternate < H) row = alternate;
                 frame[i] = frame[row * W + i % W];
             }
-            return new Style(text, colors.primary, colors.secondary, colors.split, shadow);
-        }
-
-        Integer shadow(int[] frame, boolean[] mask) {
-            Integer color = null;
-            for (int i = 0; i < frame.length - W - 1; i++) {
-                if (!mask[i] || i % W == W - 1 || mask[i + W + 1]) continue;
-                int pixel = frame[i + W + 1];
-                if (pixel >>> 24 != 255 || color != null && color != pixel) return null;
-                color = pixel;
-            }
-            if (color == null) return null;
-            for (int y = top; y < top + 8; y++) {
-                for (int x = left; x < right; x++) {
-                    int i = y * W + x;
-                    if (!mask[i] && frame[i] != color) return color;
-                }
-            }
-            return null;
         }
     }
 }
