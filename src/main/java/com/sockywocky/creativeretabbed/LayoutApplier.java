@@ -1,6 +1,7 @@
 package com.sockywocky.creativeretabbed;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -9,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -40,6 +43,54 @@ public final class LayoutApplier {
             }
         }
         return out;
+    }
+
+    public static Collection<ItemStack> displaySlots(ResourceLocation id, Collection<ItemStack> live) {
+        TabLayout layout = id == null ? null : TabLayoutStore.byId(id);
+        if (layout == null || layout.sectionCount() != 0 || (!layout.isCustom() && !layout.seeded())) {
+            return live;
+        }
+        return repeatSlots(layout, live, LayoutApplier::idOf, ItemStack::copy);
+    }
+
+    static <T> Collection<T> repeatSlots(TabLayout layout, Collection<T> live,
+            Function<T, String> key, UnaryOperator<T> copy) {
+        Set<String> placed = new HashSet<>();
+        boolean repeated = false;
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            if (entry.isItem() && !placed.add(entry.item())) {
+                repeated = true;
+                break;
+            }
+        }
+        if (!repeated) {
+            return live;
+        }
+        Map<String, List<T>> variants = new LinkedHashMap<>();
+        for (T stack : live) {
+            variants.computeIfAbsent(key.apply(stack), ignored -> new ArrayList<>()).add(stack);
+        }
+        List<T> slots = new ArrayList<>();
+        placed.clear();
+        for (TabLayout.Entry entry : layout.safeEntries()) {
+            List<T> stacks = variants.get(entry.item());
+            if (!entry.isItem() || stacks == null) {
+                continue;
+            }
+            if (placed.add(entry.item())) {
+                slots.addAll(stacks);
+            } else {
+                for (T stack : stacks) {
+                    slots.add(copy.apply(stack));
+                }
+            }
+        }
+        for (T stack : live) {
+            if (!placed.contains(key.apply(stack))) {
+                slots.add(stack);
+            }
+        }
+        return slots;
     }
 
     // Applying a layout

@@ -43,15 +43,20 @@ final class PixelText {
 
     private static final Set<String> FAILED = new HashSet<>();
 
+    static void invalidate() {
+        MASKS.clear();
+        FAILED.clear();
+    }
+
     // Drawing
     static boolean draw(GuiGraphics g, Font font, Component text, int x, int y, GradientSpec spec, boolean shadow,
             int shadowDx, int shadowDy, float shadowBrightness) {
         int width = font.width(text);
-        if (width <= 0) {
+        if (width <= 0 || text.getString().isBlank()) {
             return true;
         }
         int scale = TwoToneText.pixelScale();
-        String maskKey = scale + "|" + text.getStyle().hashCode() + "|" + text.getString();
+        String maskKey = scale + "|" + width + "|" + text.getStyle().hashCode() + "|" + text.getString();
         if (FAILED.contains(maskKey)) {
             return false;
         }
@@ -62,6 +67,9 @@ final class PixelText {
             Mask mask = MASKS.get(maskKey);
             if (mask == null) {
                 mask = renderMask(g, font, text, width, scale);
+                if (mask == null) {
+                    return false;
+                }
                 MASKS.put(maskKey, mask);
             }
             tw = mask.w();
@@ -159,6 +167,7 @@ final class PixelText {
             }
         }
         boolean[] on = new boolean[w * h];
+        boolean visible = false;
         try {
             int iw = Math.min(w, image.getWidth());
             int ih = Math.min(h, image.getHeight());
@@ -166,11 +175,12 @@ final class PixelText {
                 for (int px = 0; px < iw; px++) {
                     int abgr = image.getPixelRGBA(px, py);
                     on[py * w + px] = (abgr & 0xFF) > 127;
+                    visible |= on[py * w + px];
                 }
             }
         } finally {
             image.close();
         }
-        return new Mask(w, h, on);
+        return visible ? new Mask(w, h, on) : null;
     }
 }

@@ -409,10 +409,11 @@ public final class HubHosts {
             }
         }
         List<ResourceLocation> order = new ArrayList<>(Config.tabOrder());
-        if (order.isEmpty()) {
+        if (!order.contains(from)) {
+            Set<ResourceLocation> known = new LinkedHashSet<>(order);
             for (CreativeModeTab tab : CreativeModeTabRegistry.getSortedCreativeModeTabs()) {
                 ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
-                if (id != null) {
+                if (id != null && known.add(id)) {
                     order.add(id);
                 }
             }

@@ -163,7 +163,7 @@ public class TabArrangerScreen extends Screen {
 
     static List<CreativeModeTab> editableTabs() {
         List<CreativeModeTab> out = new ArrayList<>();
-        for (CreativeModeTab tab : CreativeModeTabRegistry.getSortedCreativeModeTabs()) {
+        for (CreativeModeTab tab : TabOrder.apply(CreativeModeTabRegistry.getSortedCreativeModeTabs())) {
             if (CreativeModeTabRegistry.getDefaultTabs().contains(tab)) {
                 continue;
             }

@@ -1750,6 +1750,7 @@ public class SectionColorsScreen extends Screen {
         if (HubHosts.settle()) {
             regroup();
         }
+        allEntries = new ArrayList<>(SectionCatalog.colorables());
         recomposeOnLeave = true;
         orderDirty = false;
         pendingOrder = null;
@@ -1923,39 +1924,12 @@ public class SectionColorsScreen extends Screen {
             LiveColors.applyTitle(entry.id(), entry.name());
         }
 
-        ResourceLocation currentParent = null;
-        List<SectionCatalog.Entry> group = new ArrayList<>();
-        for (SectionCatalog.Entry entry : entries) {
-            if (entry.parent()) {
-                applyAlphabeticalGroup(currentParent, group);
-                currentParent = entry.id();
-                group = new ArrayList<>();
-            } else if (isOrderable(entry)) {
-                group.add(entry);
-            }
-        }
-        applyAlphabeticalGroup(currentParent, group);
         refreshLiveTabLayout();
 
         orderDirty = false;
         pendingOrder = null;
         rebuildWidgets();
         Feedback.applied(Component.translatable("creativeretabbed.colors.resetAll.done"));
-    }
-
-    private static void applyAlphabeticalGroup(ResourceLocation parent, List<SectionCatalog.Entry> group) {
-        if (parent == null || group.isEmpty()) {
-            return;
-        }
-        group.sort(Comparator.comparing(e -> e.name().getString(), String.CASE_INSENSITIVE_ORDER));
-        List<ResourceLocation> ids = new ArrayList<>(group.size());
-        for (SectionCatalog.Entry e : group) {
-            ids.add(e.id());
-        }
-        if (ids.remove(parent)) {
-            ids.add(0, parent);
-        }
-        LiveColors.applyOrder(parent, ids);
     }
 
     // Closing

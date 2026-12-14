@@ -120,7 +120,7 @@ public final class SectionCatalog {
     // Ordering parents and sections
     private static List<ResourceLocation> orderedParents(Set<ResourceLocation> managed) {
         List<ResourceLocation> order = new ArrayList<>();
-        for (CreativeModeTab tab : CreativeModeTabRegistry.getSortedCreativeModeTabs()) {
+        for (CreativeModeTab tab : TabOrder.apply(CreativeModeTabRegistry.getSortedCreativeModeTabs())) {
             ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
             if (id != null && managed.contains(id) && !order.contains(id)) {
                 order.add(id);

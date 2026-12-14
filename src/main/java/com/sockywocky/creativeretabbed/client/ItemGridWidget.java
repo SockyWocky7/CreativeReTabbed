@@ -93,7 +93,7 @@ public class ItemGridWidget extends AbstractWidget {
         g.pose().pushPose();
         g.pose().translate(0f, 0f, BADGE_Z);
         g.drawString(font, text, x + CELL - 1 - font.width(text), y + CELL - 9,
-                GlassSkin.accentBright(), true);
+                0xDDE0E0E0, true);
         g.pose().popPose();
     }
 
@@ -208,7 +208,7 @@ public class ItemGridWidget extends AbstractWidget {
         g.enableScissor(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height);
         if (animate) {
             hoverFade.frame(null);
-            g.drawManaged(() -> renderAnimated(g, cols, drawnRows()));
+            g.drawManaged(() -> renderAnimated(g, cols, drawnRows(), mouseX, mouseY));
         } else {
             g.drawManaged(() -> renderStatic(g, cols, mouseX, mouseY));
         }
@@ -274,7 +274,9 @@ public class ItemGridWidget extends AbstractWidget {
                 if (wash != 0) {
                     fillOverIcon(g, x + 1, y + 1, x + CELL - 1, y + CELL - 1, wash);
                 }
-                drawPlacedBadge(g, entry, x, y);
+                if (entry == hovered) {
+                    drawPlacedBadge(g, entry, x, y);
+                }
             }
         }
     }
@@ -290,7 +292,7 @@ public class ItemGridWidget extends AbstractWidget {
     }
 
     // Animated rendering
-    private void renderAnimated(GuiGraphics g, int cols, int drawn) {
+    private void renderAnimated(GuiGraphics g, int cols, int drawn, int mouseX, int mouseY) {
         long now = System.currentTimeMillis();
         List<Row> layout = rows();
         int last = Math.min(layout.size(), scrollRow + drawn);
@@ -323,7 +325,10 @@ public class ItemGridWidget extends AbstractWidget {
 
                 TabEditorScreen.drawCell(g, dx, dy);
                 SafeIcon.render(g, entry.stack(), dx + 1, dy + 1);
-                drawPlacedBadge(g, entry, dx, dy);
+                if (isMouseOver(mouseX, mouseY) && mouseX >= dx && mouseX < dx + CELL
+                        && mouseY >= dy && mouseY < dy + CELL) {
+                    drawPlacedBadge(g, entry, dx, dy);
+                }
                 float fade = Mth.clamp((now - cell.appearStart) / (float) FADE_MS, 0f, 1f);
                 if (fade < 1f) {
                     int a = Math.round((1f - fade) * 0xDD);

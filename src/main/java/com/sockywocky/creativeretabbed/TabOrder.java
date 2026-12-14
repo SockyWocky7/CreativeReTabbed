@@ -1,9 +1,13 @@
 package com.sockywocky.creativeretabbed;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -15,6 +19,33 @@ public final class TabOrder {
     public static final int PER_PAGE = 10;
 
     private TabOrder() {}
+
+    static List<ResourceLocation> sections(List<ResourceLocation> ids, List<? extends String> saved,
+            Function<ResourceLocation, String> nameOf) {
+        List<ResourceLocation> out = new ArrayList<>(ids);
+        if (saved.isEmpty() && nameOf != null) {
+            out.sort(Comparator.comparing(nameOf, String.CASE_INSENSITIVE_ORDER));
+        } else {
+            Map<String, Integer> rank = new HashMap<>();
+            for (int i = 0; i < saved.size(); i++) {
+                rank.put(saved.get(i), i);
+            }
+            out.sort(Comparator.comparingInt(id -> rank.getOrDefault(id.toString(), Integer.MAX_VALUE)));
+        }
+        return out;
+    }
+
+    static List<String> mergeVisible(List<? extends String> saved, List<ResourceLocation> ids) {
+        var visible = new LinkedHashSet<String>();
+        ids.forEach(id -> visible.add(id.toString()));
+        var next = visible.iterator();
+        List<String> out = new ArrayList<>();
+        for (String id : new LinkedHashSet<>(saved)) {
+            out.add(visible.contains(id) ? next.next() : id);
+        }
+        next.forEachRemaining(out::add);
+        return out;
+    }
 
     // Ordered tab lists
     public static List<CreativeModeTab> apply(List<CreativeModeTab> registryOrder) {

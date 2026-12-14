@@ -288,7 +288,24 @@ public class ReTabbed {
 
     public static boolean organize(CreativeModeTab.ItemDisplayParameters params) {
         try {
-            return organizePasses(params);
+            boolean organized = organizePasses(params);
+            if (organized && Config.SECTION_ORDER.get().isEmpty() && !PackDefaults.hasOrder()) {
+                List<ResourceLocation> initial = new ArrayList<>();
+                for (ResourceLocation parent : MANAGED_PARENTS) {
+                    if (splitIntoGroups(parent)) {
+                        continue;
+                    }
+                    for (Section<?> section : FancyTabSections.REGISTERED_TABS.getOrDefault(parent, List.of())) {
+                        if (section instanceof CrtSection && section.id() != null) {
+                            initial.add(section.id());
+                        }
+                    }
+                }
+                if (!initial.isEmpty()) {
+                    Config.setSectionOrder(initial);
+                }
+            }
+            return organized;
         } finally {
             publishSearch(params, true);
         }
@@ -1832,7 +1849,7 @@ public class ReTabbed {
         if (addons.isEmpty()) {
             return addons;
         }
-        Map<ResourceLocation, Section<?>> byId = new HashMap<>();
+        Map<ResourceLocation, Section<?>> byId = new LinkedHashMap<>();
         for (Section<?> s : addons) {
             byId.put(s.id(), s);
         }
@@ -1847,7 +1864,7 @@ public class ReTabbed {
 
     // Building sections
     private static Section<?> sectionOf(BuildCreativeModeTabContentsEvent event, ResourceLocation id) {
-        return sectionFromItems(id, event.getParentEntries(), baseTitle(event.getTab(), id));
+        return sectionFromItems(id, LayoutApplier.displaySlots(id, event.getParentEntries()), baseTitle(event.getTab(), id));
     }
 
     // Automatic tab names

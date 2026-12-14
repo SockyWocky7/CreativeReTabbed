@@ -5,7 +5,6 @@ import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -707,8 +706,7 @@ public class Config {
             .defineListAllowEmpty("highlightColors", List.of(), () -> "create:base = #4A90D9", Config::isValidSectionColor);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> SECTION_ORDER = BUILDER
-            .comment("Manual drag order of sections within each parent tab. Unlisted sections are appended",
-                    "alphabetically.")
+            .comment("Sections start alphabetically. After setup, new sections follow the saved order.")
             .defineListAllowEmpty("sectionOrder", List.of(), () -> "somemod:main", Config::isValidTabId);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> SECTION_NAMES = BUILDER
@@ -1677,23 +1675,12 @@ public class Config {
 
     // Section order
     public static void setSectionOrder(List<ResourceLocation> ids) {
-        List<String> updated = new ArrayList<>();
-        for (ResourceLocation id : ids) {
-            updated.add(id.toString());
-        }
-        SECTION_ORDER.set(updated);
+        SECTION_ORDER.set(TabOrder.mergeVisible(effectiveSectionOrder(), ids));
         save();
     }
 
     public static List<ResourceLocation> applyOrderStable(List<ResourceLocation> ids) {
-        List<? extends String> order = effectiveSectionOrder();
-        Map<String, Integer> index = new HashMap<>();
-        for (int i = 0; i < order.size(); i++) {
-            index.put(order.get(i), i);
-        }
-        List<ResourceLocation> out = new ArrayList<>(ids);
-        out.sort(Comparator.comparingInt(id -> index.getOrDefault(id.toString(), Integer.MAX_VALUE)));
-        return out;
+        return TabOrder.sections(ids, effectiveSectionOrder(), null);
     }
 
     public static boolean bannerDrawDiagnostics() {
@@ -1710,15 +1697,7 @@ public class Config {
     }
 
     public static List<ResourceLocation> applyOrder(List<ResourceLocation> ids, Function<ResourceLocation, String> nameOf) {
-        List<? extends String> order = effectiveSectionOrder();
-        Map<String, Integer> index = new HashMap<>();
-        for (int i = 0; i < order.size(); i++) {
-            index.put(order.get(i), i);
-        }
-        List<ResourceLocation> out = new ArrayList<>(ids);
-        out.sort(Comparator.<ResourceLocation>comparingInt(id -> index.getOrDefault(id.toString(), Integer.MAX_VALUE))
-                .thenComparing(nameOf, String.CASE_INSENSITIVE_ORDER));
-        return out;
+        return TabOrder.sections(ids, effectiveSectionOrder(), nameOf);
     }
 
     // Banner colors

@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
+import java.util.ArrayDeque;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
@@ -24,6 +26,14 @@ public final class TwoToneText {
     private TwoToneText() {}
 
     // Render target state
+    record Clip(int left, int top, int right, int bottom) {
+        Clip intersect(Clip other) {
+            return new Clip(Math.max(left, other.left), Math.max(top, other.top),
+                    Math.min(right, other.right), Math.min(bottom, other.bottom));
+        }
+    }
+
+    private static final ArrayDeque<Clip> targetClips = new ArrayDeque<>();
     private static Integer targetHeight = null;
     private static Double targetScale = null;
 
@@ -33,6 +43,7 @@ public final class TwoToneText {
     }
 
     public static void clearRenderTarget() {
+        targetClips.clear();
         targetHeight = null;
         targetScale = null;
     }
@@ -348,7 +359,9 @@ public final class TwoToneText {
             return;
         }
         if (targetHeight != null) {
-            enableTargetScissor(x1, y1, x2, y2);
+            Clip clip = new Clip(x1, y1, x2, y2);
+            targetClips.push(targetClips.isEmpty() ? clip : targetClips.peek().intersect(clip));
+            enableTargetScissor(targetClips.peek());
         } else {
             g.enableScissor(x1, y1, x2, y2);
         }
@@ -357,7 +370,12 @@ public final class TwoToneText {
     public static void endScissor(GuiGraphics g) {
         g.flush();
         if (targetHeight != null) {
-            RenderSystem.disableScissor();
+            targetClips.pop();
+            if (targetClips.isEmpty()) {
+                RenderSystem.disableScissor();
+            } else {
+                enableTargetScissor(targetClips.peek());
+            }
         } else {
             g.disableScissor();
         }
@@ -371,12 +389,12 @@ public final class TwoToneText {
         return Math.max(1, (int) Math.round(net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale()));
     }
 
-    private static void enableTargetScissor(int x1, int y1, int x2, int y2) {
+    private static void enableTargetScissor(Clip clip) {
         double scale = targetScale;
-        double px = x1 * scale;
-        double py = targetHeight - y2 * scale;
-        double pw = (x2 - x1) * scale;
-        double ph = (y2 - y1) * scale;
+        double px = clip.left() * scale;
+        double py = targetHeight - clip.bottom() * scale;
+        double pw = (clip.right() - clip.left()) * scale;
+        double ph = (clip.bottom() - clip.top()) * scale;
         RenderSystem.enableScissor((int) px, (int) py, Math.max(0, (int) pw), Math.max(0, (int) ph));
     }
 }

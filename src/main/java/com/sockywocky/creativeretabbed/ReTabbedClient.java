@@ -13,6 +13,7 @@ import com.sockywocky.creativeretabbed.client.ClearCacheCooldown;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
 import com.sockywocky.creativeretabbed.client.ColorEditorScreen;
 import com.sockywocky.creativeretabbed.client.DevMode;
+import com.sockywocky.creativeretabbed.client.GradientTextures;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
 import com.sockywocky.creativeretabbed.client.CollapseSync;
 import com.sockywocky.creativeretabbed.client.FastSectionRows;
@@ -152,6 +153,7 @@ public class ReTabbedClient {
                     ItemLibrary.invalidate();
                     ClientRegistries.resetPrime();
                     IconAtlas.invalidate();
+                    GradientTextures.invalidate();
                     AddonGroups.invalidate();
                     FamilyProfiles.invalidate();
                     MenuPixels.invalidate();

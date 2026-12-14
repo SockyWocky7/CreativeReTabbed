@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.Mixin;
 
 import com.sockywocky.creativeretabbed.GuardLog;
+import com.sockywocky.creativeretabbed.LayoutApplier;
 import com.sockywocky.creativeretabbed.NativeHostHooks;
 import com.sockywocky.creativeretabbed.TabSearchIndex;
 
@@ -37,6 +38,14 @@ public class CreativeModeTabBuildContentsGuardMixin {
             } else {
                 bareHost = id != null && NativeHostHooks.isBareHost(id);
                 original.call(params);
+                if (id != null && !FancyTabSections.REGISTERED_TABS.containsKey(id)) {
+                    CreativeModeTabAccessor access = (CreativeModeTabAccessor) self;
+                    var live = access.creativeretabbed$rawDisplayItems();
+                    var slots = LayoutApplier.displaySlots(id, live);
+                    if (slots != live) {
+                        access.creativeretabbed$setRawDisplayItems(slots);
+                    }
+                }
             }
         } catch (Throwable t) {
             NativeHostHooks.noteBuildFailed(id);

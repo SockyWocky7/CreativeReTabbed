@@ -46,6 +46,7 @@ public final class GlScope implements AutoCloseable {
         depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);
+        GlStateManager._disableScissorTest();
     }
 
     // Restoring state
@@ -68,9 +69,10 @@ public final class GlScope implements AutoCloseable {
             RenderSystem.disableDepthTest();
         }
         if (scissor) {
-            RenderSystem.enableScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
+            GlStateManager._enableScissorTest();
+            GlStateManager._scissorBox(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
         } else {
-            RenderSystem.disableScissor();
+            GlStateManager._disableScissorTest();
         }
     }
 }

@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStackLinkedSet;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -70,8 +71,8 @@ public final class CustomTabRegistry {
         if (tab == null) {
             return;
         }
-        for (ItemStack stack : tab.resolvedItems()) {
-            output.accept(stack);
-        }
+        var unique = ItemStackLinkedSet.createTypeAndComponentsSet();
+        unique.addAll(tab.resolvedItems());
+        unique.forEach(output::accept);
     }
 }

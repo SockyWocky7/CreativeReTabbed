@@ -51,6 +51,12 @@ public final class GradientTextures {
         return TwoToneText.pixelScale();
     }
 
+    public static void invalidate() {
+        PixelText.invalidate();
+        TEXTURES.values().forEach(Minecraft.getInstance().getTextureManager()::release);
+        TEXTURES.clear();
+    }
+
     // Texture creation
     public static ResourceLocation fill(GradientSpec spec, int w, int h, int scale) {
         String key = "f|" + spec.encode() + "|" + w + "x" + h + "@" + scale;
