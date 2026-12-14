@@ -142,7 +142,8 @@ public final class SectionBanner {
     public static void drawRef(GuiGraphics g, Font font, int topLeftX, int topLeftY, ResourceLocation id,
             Component title, String ref, ColorSpec bannerColor, ColorSpec textColor, boolean bevels) {
         ResourceLocation sprite = BannerTextures.nativeSpriteOf(ref);
-        if (sprite != null && NativeBannerPainter.canPaint(sprite)) {
+        if (sprite != null && !NativeRegistry.usesConvertedTexture(sprite)
+                && NativeBannerPainter.canPaint(sprite)) {
             NativeBannerPainter.draw(g, font, topLeftX, topLeftY, id, title, sprite,
                     NativeRegistry.hoverOnlyFor(id, sprite), textColor, bevels);
             return;

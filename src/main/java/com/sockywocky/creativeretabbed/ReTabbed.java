@@ -341,6 +341,7 @@ public class ReTabbed {
 
         noteForeignFtsTabs(previousManagedParents);
         SELF_BUILT_HUBS.removeAll(FOREIGN_FTS_TABS);
+        SELF_BUILT_HUBS.removeIf(id -> Config.isForceExcluded(id) || AddonDetection.foldsOnRequest(id));
         AutoCombines.beginPass();
         HubHosts.settle();
         NativeRegistry.clearFailures();
@@ -415,7 +416,7 @@ public class ReTabbed {
         }
 
         // Settle hosts and the auto plan
-        AutoCombines.hiddenDuring(() -> keepTabsThatNeverReportedAsHubs(touchedParents));
+        AutoCombines.hiddenDuring(() -> discoverNativeHubs(touchedParents));
         NativeRegistry.refresh(params);
         HubHosts.migrateOnce();
         NativeSeedMigration.runOnce();
@@ -855,11 +856,28 @@ public class ReTabbed {
         }
     }
 
+    private static void promoteRowHost(ResourceLocation tabId, Set<ResourceLocation> touchedParents) {
+        if (AbsorbedTabs.IDS.remove(tabId)) {
+            for (List<Section<?>> sections : PENDING.values()) {
+                sections.removeIf(section -> tabId.equals(section.id()));
+            }
+        }
+        SELF_BUILT_HUBS.add(tabId);
+        MANAGED_PARENTS.add(tabId);
+        touchedParents.add(tabId);
+    }
+
     // Reading self-built tabs from live contents
-    private static void keepTabsThatNeverReportedAsHubs(Set<ResourceLocation> touchedParents) {
+    private static void discoverNativeHubs(Set<ResourceLocation> touchedParents) {
         List<ResourceLocation> promoted = new ArrayList<>();
         List<ResourceLocation> folded = new ArrayList<>();
         for (ResourceLocation tabId : BuiltInRegistries.CREATIVE_MODE_TAB.keySet()) {
+            if (!SELF_BUILT_HUBS.contains(tabId) && !FOREIGN_FTS_TABS.contains(tabId)
+                    && NativeRegistry.hasSectionRows(tabId) && !Config.isForceExcluded(tabId)
+                    && !AddonDetection.foldsOnRequest(tabId) && !tabId.equals(NativeRegistry.simulatedHubId())) {
+                promoteRowHost(tabId, touchedParents);
+                continue;
+            }
             if (REPORTED_THIS_PASS.contains(tabId)) {
                 continue;
             }
@@ -1758,7 +1776,10 @@ public class ReTabbed {
             if (hostSectionElsewhere(sectionId, parent) || !covered.add(sectionId)) {
                 continue;
             }
-            Section<?> section = sectionFromItems(sectionId, group.items(), Component.literal(group.title()), true);
+            DeclaredLook look = DeclaredLooks.of(sectionId);
+            Component title = look != null && look.title() != null && look.title().getString().equals(group.title())
+                    ? look.title() : Component.literal(group.title());
+            Section<?> section = sectionFromItems(sectionId, group.items(), title, true);
             addSection(parent, section);
         }
 

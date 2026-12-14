@@ -74,6 +74,18 @@ public final class BannerTextures {
     private BannerTextures() {}
 
     // Shipped reference helpers
+    public static String animatedSectionRef(ResourceLocation art, float millis) {
+        String ref = shippedRef(art);
+        ResourceLocation texture = resolve(ref);
+        if (texture != null) {
+            int ticks = Math.max(1, Math.round(millis / 50f));
+            if (!Integer.valueOf(ticks).equals(SOURCE_FRAME_TICKS.put(texture, ticks))) {
+                BannerAnimation.invalidate(texture);
+            }
+        }
+        return ref;
+    }
+
     public static String shippedRef(ResourceLocation art) {
         return SHIPPED_PREFIX + art;
     }

@@ -7,9 +7,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.GuardLog;
@@ -20,6 +22,7 @@ import com.sockywocky.creativeretabbed.client.BannerTextures;
 import com.sockywocky.creativeretabbed.client.ShippedBanners;
 import com.sockywocky.creativeretabbed.client.simulated.SimulatedSource;
 import com.sockywocky.creativeretabbed.client.simulated.SimulatedSupport;
+import com.sockywocky.creativeretabbed.mixin.CreativeModeTabAccessor;
 import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
 import com.sockywocky.creativeretabbed.nativesections.GapRowParser;
 import com.sockywocky.creativeretabbed.nativesections.SectionMatcher;
@@ -46,6 +49,8 @@ public final class NativeRegistry {
     public record NativeHost(ResourceLocation tabId, HostKind kind, List<NativeSection> sections) {}
 
     // State
+    private static volatile Set<ResourceLocation> rowSprites = Set.of();
+    private static volatile Map<ResourceLocation, DeclaredLook> rowLooks = Map.of();
     private static volatile List<NativeHost> hosts = List.of();
     private static volatile Map<ResourceLocation, List<ItemStack>> searchOnly = Map.of();
     private static volatile Set<ResourceLocation> sectionIds = Set.of();
@@ -57,6 +62,7 @@ public final class NativeRegistry {
 
     // Refreshing
     public static void refresh(CreativeModeTab.ItemDisplayParameters params) {
+        Map<ResourceLocation, DeclaredLook> looks = new LinkedHashMap<>();
         List<NativeHost> found = new ArrayList<>();
         Map<ResourceLocation, List<ItemStack>> foundSearchOnly = new LinkedHashMap<>();
         Set<ResourceLocation> claimed = new HashSet<>();
@@ -88,7 +94,7 @@ public final class NativeRegistry {
                 continue;
             }
             try {
-                NativeHost host = captureSelfBuilt(tabId, params, claimed, foundSearchOnly);
+                NativeHost host = captureSelfBuilt(tabId, params, claimed, foundSearchOnly, looks);
                 if (host == null) {
                     continue;
                 }
@@ -125,6 +131,10 @@ public final class NativeRegistry {
             ReTabbed.LOGGER.debug("[CRT] native host {} ({}) sections={}", host.tabId(), host.kind(),
                     host.sections().stream().map(s -> s.id() + "x" + s.items().size()).toList());
         }
+        looks.keySet().retainAll(ids);
+        rowLooks = Map.copyOf(looks);
+        rowSprites = looks.values().stream().map(look -> BannerTextures.nativeSpriteOf(look.bannerRef()))
+                .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         hosts = List.copyOf(found);
         searchOnly = Map.copyOf(foundSearchOnly);
         sectionIds = Set.copyOf(ids);
@@ -312,6 +322,10 @@ public final class NativeRegistry {
     }
 
     private static DeclaredLook resolveLook(ResourceLocation id) {
+        DeclaredLook captured = rowLooks.get(id);
+        if (captured != null) {
+            return captured;
+        }
         boolean simulated = SimulatedSupport.isLoaded();
         if (simulated) {
             SimulatedSource.Declared declared = SimulatedSource.declared(id);
@@ -341,10 +355,15 @@ public final class NativeRegistry {
 
     // Banner gallery and hover
     public static List<String> galleryRefs() {
-        if (!SimulatedSupport.isLoaded()) {
-            return List.of();
-        }
         Set<String> refs = new java.util.LinkedHashSet<>();
+        for (DeclaredLook look : rowLooks.values()) {
+            if (BannerTextures.isNativeRef(look.bannerRef()) && BannerTextures.resolve(look.bannerRef()) != null) {
+                refs.add(look.bannerRef());
+            }
+        }
+        if (!SimulatedSupport.isLoaded()) {
+            return List.copyOf(refs);
+        }
         try {
             for (SimulatedSource.Declared declared : SimulatedSource.declared()) {
                 if (declared.sprite() == null) {
@@ -359,6 +378,10 @@ public final class NativeRegistry {
             GuardLog.report("listing the banner sprites other mods draw failed", t);
         }
         return List.copyOf(refs);
+    }
+
+    public static boolean usesConvertedTexture(ResourceLocation sprite) {
+        return rowSprites.contains(sprite);
     }
 
     public static boolean hoverOnlyFor(ResourceLocation sectionId, ResourceLocation sprite) {
@@ -404,7 +427,7 @@ public final class NativeRegistry {
         List<ItemStack> search = new ArrayList<>();
         SimulatedSource.captureHub(display, search);
 
-        List<GapRowParser.Segment> segments = GapRowParser.withItems(GapRowParser.parse(emptyFlags(display), COLUMNS));
+        List<GapRowParser.Segment> segments = populatedRows(display);
         List<List<String>> declaredIds = new ArrayList<>(segments.size());
         for (GapRowParser.Segment segment : segments) {
             List<String> ids = new ArrayList<>(segment.slots().size());
@@ -450,9 +473,27 @@ public final class NativeRegistry {
     // Snapshot of a built tab
     private record Snapshot(List<ItemStack> display, List<ItemStack> search) {}
 
+    public static boolean hasSectionRows(ResourceLocation id) {
+        CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(id);
+        if (tab == null || tab.getType() != CreativeModeTab.Type.CATEGORY || id.getNamespace().equals("minecraft")
+                || FancyTabSections.REGISTERED_TABS.containsKey(id) || NativeHostHooks.buildFailed(id)) {
+            return false;
+        }
+        Collection<ItemStack> raw = ((CreativeModeTabAccessor) tab).creativeretabbed$rawDisplayItems();
+        if (!(raw instanceof List<ItemStack> slots) || slots.size() < 2 * COLUMNS + 1) {
+            return false;
+        }
+        return slots.stream().anyMatch(ItemStack::isEmpty) && GapRowParser.hasSections(populatedRows(slots));
+    }
+
+    private static List<GapRowParser.Segment> populatedRows(List<ItemStack> slots) {
+        return GapRowParser.withItems(GapRowParser.parse(emptyFlags(slots), COLUMNS));
+    }
+
     // Capture a self-built tab
     private static NativeHost captureSelfBuilt(ResourceLocation tabId, CreativeModeTab.ItemDisplayParameters params,
-            Set<ResourceLocation> claimed, Map<ResourceLocation, List<ItemStack>> searchOnlyOut) {
+            Set<ResourceLocation> claimed, Map<ResourceLocation, List<ItemStack>> searchOnlyOut,
+            Map<ResourceLocation, DeclaredLook> looks) {
         CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.get(tabId);
         if (tab == null) {
             return null;
@@ -468,8 +509,14 @@ public final class NativeRegistry {
                 }
             }
         }
-        List<GapRowParser.Segment> segments = GapRowParser.withItems(GapRowParser.parse(emptyFlags(display), COLUMNS));
+        List<GapRowParser.Segment> segments = populatedRows(display);
         boolean hasGap = segments.stream().anyMatch(s -> s.bannerRow() >= 0);
+        if (candidates.isEmpty() && hasGap) {
+            Map<Integer, RowBanners.Banner> banners = RowBanners.read(tabId);
+            if (!banners.isEmpty() || GapRowParser.hasSections(segments)) {
+                return captureRows(tabId, display, segments, claimed, looks, banners);
+            }
+        }
         if (candidates.isEmpty() || !hasGap) {
             List<ItemStack> items = nonEmpty(display);
             List<NativeSection> sections = items.isEmpty() ? List.of() : List.of(new NativeSection(tabId, 0, items));
@@ -488,17 +535,46 @@ public final class NativeRegistry {
         return new NativeHost(tabId, HostKind.SELF_BUILT, toSections(tabId, display, segments, matched, claimed));
     }
 
+    private static NativeHost captureRows(ResourceLocation tabId, List<ItemStack> display,
+            List<GapRowParser.Segment> segments, Set<ResourceLocation> claimed,
+            Map<ResourceLocation, DeclaredLook> looks, Map<Integer, RowBanners.Banner> banners) {
+        List<NativeSection> sections = new ArrayList<>();
+        Set<ResourceLocation> used = new HashSet<>();
+        for (GapRowParser.Segment segment : segments) {
+            List<ItemStack> items = segment.slots().stream().map(display::get).toList();
+            RowBanners.Banner banner = banners.get(segment.bannerRow());
+            ResourceLocation id = banner != null ? banner.id() : sections.isEmpty() ? tabId : null;
+            if (id == null || used.contains(id) || claimed.contains(id)
+                    || (!id.equals(tabId) && BuiltInRegistries.CREATIVE_MODE_TAB.containsKey(id))) {
+                id = syntheticId(tabId, items.getFirst(), used, claimed);
+            }
+            used.add(id);
+            DeclaredLook look = banner != null ? banner.look() : RowBanners.match(tabId, items);
+            if (look != null) {
+                looks.put(id, look);
+            }
+            sections.add(new NativeSection(id, sections.size(), items));
+        }
+        return new NativeHost(tabId, HostKind.SELF_BUILT, List.copyOf(sections));
+    }
+
+    private static Snapshot snapshotOf(CreativeModeTab tab) {
+        Collection<ItemStack> raw = ((CreativeModeTabAccessor) tab).creativeretabbed$rawDisplayItems();
+        return new Snapshot(new ArrayList<>(raw instanceof List<?> ? raw : tab.getDisplayItems()),
+                new ArrayList<>(tab.getSearchTabDisplayItems()));
+    }
+
     // Rebuilding a native tab
     private static Snapshot snapshotNative(ResourceLocation tabId, CreativeModeTab tab,
             CreativeModeTab.ItemDisplayParameters params) {
         List<Section<?>> registered = FancyTabSections.REGISTERED_TABS.remove(tabId);
         if (registered == null) {
-            return new Snapshot(new ArrayList<>(tab.getDisplayItems()), new ArrayList<>(tab.getSearchTabDisplayItems()));
+            return snapshotOf(tab);
         }
         try {
             ModernFixCompat.clearMemoizedParams(tab);
             tab.buildContents(params);
-            return new Snapshot(new ArrayList<>(tab.getDisplayItems()), new ArrayList<>(tab.getSearchTabDisplayItems()));
+            return snapshotOf(tab);
         } finally {
             FancyTabSections.REGISTERED_TABS.put(tabId, registered);
             ModernFixCompat.clearMemoizedParams(tab);

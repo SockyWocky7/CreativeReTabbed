@@ -49,6 +49,10 @@ public final class GapRowParser {
         return out;
     }
 
+    public static boolean hasSections(List<Segment> populated) {
+        return populated.size() > 1 && populated.get(1).bannerRow() >= 0;
+    }
+
     // Helpers
     private static boolean allEmpty(List<Boolean> empty, int start, int end) {
         for (int i = start; i < end; i++) {

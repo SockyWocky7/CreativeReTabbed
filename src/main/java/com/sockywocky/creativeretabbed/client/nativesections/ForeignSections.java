@@ -11,6 +11,7 @@ import com.sockywocky.creativeretabbed.ReTabbed;
 import com.sockywocky.creativeretabbed.client.BannerTextures;
 import com.sockywocky.creativeretabbed.client.CrtSection;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
+import com.sockywocky.creativeretabbed.mixin.AnimatedSectionAccessor;
 import com.sockywocky.creativeretabbed.mixin.SectionTexturedAccessor;
 import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
 import com.sockywocky.creativeretabbed.nativesections.HostAssembly;
@@ -228,10 +229,14 @@ public final class ForeignSections {
         }
         Integer bannerColor = section instanceof SectionColored colored ? colored.bannerColor : null;
         String bannerRef = null;
-        if (section instanceof SectionTextured && !(section instanceof SectionAnimatedTextured)
-                && section instanceof SectionTexturedAccessor textured) {
+        if (section instanceof SectionTextured && section instanceof SectionTexturedAccessor textured) {
             ResourceLocation texture = textured.creativeretabbed$texture();
-            bannerRef = texture == null ? null : BannerTextures.resRef(texture);
+            if (texture != null && section instanceof SectionAnimatedTextured
+                    && section instanceof AnimatedSectionAccessor animation) {
+                bannerRef = BannerTextures.animatedSectionRef(texture, animation.creativeretabbed$frameMillis());
+            } else if (texture != null) {
+                bannerRef = BannerTextures.resRef(texture);
+            }
         }
         return new DeclaredLook(CrtSection.titleOf(section), bannerRef, null, bannerColor, textColor, null, null,
                 textShadow, null, null);

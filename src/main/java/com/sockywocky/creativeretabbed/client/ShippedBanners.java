@@ -60,12 +60,8 @@ public final class ShippedBanners {
         sweep();
         Set<String> refs = new LinkedHashSet<>();
         for (List<ResourceLocation> found : BY_NAMESPACE.values()) {
-            if (found.isEmpty()) {
-                continue;
-            }
-            String ref = BannerTextures.shippedRef(found.get(0));
-            if (BannerTextures.resolve(ref) != null) {
-                refs.add(ref);
+            for (ResourceLocation art : found) {
+                refs.add(BannerTextures.shippedRef(art));
             }
         }
         return List.copyOf(refs);

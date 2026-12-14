@@ -12,6 +12,7 @@
   ],
   "client": [
     "CreativeModeTabsMixin",
+    "LoconauticsBannerMixin",
     "CreativeModeTabsAccessor",
     "CreativeModeTabDisplayMixin",
     "CreativeModeTabGapMixin",
@@ -41,6 +42,7 @@
     "FontSplitProbeMixin",
     "TooltipMessageAccessor",
     "SectionTexturedAccessor",
+    "AnimatedSectionAccessor",
     "BannerRendererSectionMixin",
     "FTSInternalSearchMixin",
     "RecipeBookTabButtonMixin"

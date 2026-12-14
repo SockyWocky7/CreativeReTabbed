@@ -111,7 +111,7 @@ dependencies {
         'maven.modrinth:emixx:AwvnugPB',
         'maven.modrinth:jei:Tn0dgwL0',
         'maven.modrinth:music-notification:ZQ4seOu5',
-        'maven.modrinth:veil:dzQ4eH6T'
+        'maven.modrinth:veil:IpGnlNgK'
     ].each { dependency ->
         compileOnly(dependency) {
             transitive = false
