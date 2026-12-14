@@ -115,7 +115,6 @@ public final class DevMode {
         BannerTextures.invalidateRemoteCache();
         RemoteBoxTextures.setLocalTesting(wanted);
         BoxTextures.invalidateRemoteCache();
-        RemoteShoutouts.reloadLocal();
     }
 
     // Shift gesture

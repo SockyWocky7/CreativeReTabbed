@@ -513,7 +513,7 @@ public class SectionColorsScreen extends Screen {
             addRenderableWidget(new ToolIconButton(panelX, footerY, CLASSIC_BUTTON_H, ToolGlyph.HEART,
                     Component.translatable("creativeretabbed.colors.credits"),
                     b -> ScreenNav.push(this, () -> new CreditsScreen()))
-                    .tint(GlassSidebar.HEART_TINT)
+                    .tint(GlassSidebar.HEART_TINT).badge(BannerNotices::total)
                     .tooltip(Component.translatable("creativeretabbed.colors.credits")));
             addRenderableWidget(new ToolIconButton(panelX + CLASSIC_BUTTON_H + CLASSIC_GAP, footerY,
                     CLASSIC_BUTTON_H, ToolGlyph.BUG, Component.translatable("creativeretabbed.colors.bugReport"),
@@ -778,7 +778,7 @@ public class SectionColorsScreen extends Screen {
                     .theme("creative")
                     .shine(true)
                     .formerName()
-                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.PAGE_URL))
+                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.pageUrl()))
                     .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                             Component.translatable("creativeretabbed.settings.openFolder"));
         }
@@ -833,7 +833,7 @@ public class SectionColorsScreen extends Screen {
                 .active(() -> pane instanceof AccentColorScreen));
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits"),
                         () -> openInfo(InfoPane.Kind.CREDITS))
-                .active(() -> infoPage == InfoPane.Kind.CREDITS));
+                .active(() -> infoPage == InfoPane.Kind.CREDITS).bannerNotices());
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.bugReport"),
                         () -> openInfo(InfoPane.Kind.BUGS))
                 .active(() -> infoPage == InfoPane.Kind.BUGS));

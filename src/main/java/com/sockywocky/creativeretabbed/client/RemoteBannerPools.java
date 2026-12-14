@@ -16,7 +16,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
-import com.sockywocky.creativeretabbed.Links;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
@@ -33,8 +32,7 @@ public final class RemoteBannerPools {
     private static final Path REMOTE_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/remote_banner_pools");
     private static final Path MANIFEST_CACHE = REMOTE_DIR.resolve("pools.json");
     private static final Path ETAG_FILE = REMOTE_DIR.resolve("pools.etag");
-    private static final String RAW_FALLBACK_URL =
-            Links.RAW + "banners/pools.json";
+    private static final String MANIFEST_PATH = "banners/pools.json";
 
     // State
     private static final AtomicBoolean SYNC_STARTED = new AtomicBoolean(false);
@@ -141,27 +139,22 @@ public final class RemoteBannerPools {
                 return;
             }
             HttpClient client = RemoteFetch.newClient();
-            String etag = RemoteFetch.readEtag(ETAG_FILE, "banner-pool manifest");
-
-            RemoteFetch.FetchResult result = RemoteFetch.fetchWithFallback(
-                    client, Config.bannerPoolsManifestUrl(), RAW_FALLBACK_URL, etag, "banner-pool manifest");
-            if (result == null) {
+            var feed = CommunityFeed.fetch(client, CommunityFeed.sources(Config.bannerPoolsManifestUrl(), MANIFEST_PATH),
+                    ETAG_FILE, everCached ? pools : null, RemoteBannerPools::parseManifest,
+                    map -> !map.isEmpty(), "banner-pool manifest");
+            if (feed == null) {
                 ReTabbed.LOGGER.debug("[CRT] remote banner-pool manifest fetch failed (primary and fallback)");
                 return;
             }
+            var result = feed.response();
             if (result.notModified()) {
                 return;
             }
 
-            Map<String, List<String>> parsed = parseManifest(result.body());
-            if (parsed == null) {
-                return;
-            }
-
+            Map<String, List<String>> parsed = feed.data();
+            Files.deleteIfExists(ETAG_FILE);
             RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
-            if (result.etag() != null) {
-                RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
-            }
+            feed.saveValidator(ETAG_FILE, true);
 
             if (RemoteBanners.isLocalTesting()) {
                 return;

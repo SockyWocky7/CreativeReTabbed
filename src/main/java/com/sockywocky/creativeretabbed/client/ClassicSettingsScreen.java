@@ -54,6 +54,7 @@ public class ClassicSettingsScreen extends Screen {
     private HeaderAndFooterLayout layout;
     private OptionList list;
     private boolean builtUnlocked;
+    private boolean hasNewBanners;
 
     // Construction
     public ClassicSettingsScreen(Screen parent, ModContainer container) {
@@ -66,6 +67,7 @@ public class ClassicSettingsScreen extends Screen {
     protected void init() {
         double restoreScroll = list != null ? list.getScrollAmount() : 0;
         builtUnlocked = DevMode.isUnlocked();
+        hasNewBanners = BannerNotices.total() > 0;
         layout = new HeaderAndFooterLayout(this);
         layout.addTitleHeader(this.title, this.font);
         list = layout.addToContents(new OptionList(this.minecraft, this.width, layout));
@@ -78,13 +80,18 @@ public class ClassicSettingsScreen extends Screen {
         }
 
         // Links and tools
+        MutableComponent credits = Component.translatable("creativeretabbed.colors.credits");
+        if (hasNewBanners) {
+            credits.append(" ").append(Component.translatable("creativeretabbed.colors.credits.new")
+                    .withStyle(ChatFormatting.YELLOW));
+        }
         list.add(Row.of(this));
         list.add(Row.of(this,
                 Button.builder(Component.translatable("creativeretabbed.integrations.title"),
                         b -> ScreenSwoosh.drill(() -> new InfoScreen(this, InfoPane.Kind.INTEGRATIONS,
                                 Component.translatable("creativeretabbed.integrations.title"))))
                         .width(HALF_W).build(),
-                Button.builder(Component.translatable("creativeretabbed.colors.credits"),
+                Button.builder(credits,
                         b -> ScreenNav.push(this, () -> new CreditsScreen())).width(HALF_W).build()));
         list.add(Row.of(this,
                 Button.builder(Component.translatable("creativeretabbed.bugreport.title"),
@@ -108,7 +115,7 @@ public class ClassicSettingsScreen extends Screen {
             list.add(Row.of(this, folder, Button.builder(
                             Component.translatable("creativeretabbed.settings.update")
                                     .withStyle(ChatFormatting.GREEN),
-                            ConfirmLinkScreen.confirmLink(this, UpdateCheck.PAGE_URL))
+                            ConfirmLinkScreen.confirmLink(this, UpdateCheck.pageUrl()))
                     .tooltip(Tooltip.create(Component.translatable("creativeretabbed.settings.update.tooltip",
                             UpdateCheck.latestVersion())))
                     .width(HALF_W).build()));
@@ -120,6 +127,12 @@ public class ClassicSettingsScreen extends Screen {
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
         list.setScrollAmount(restoreScroll);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (hasNewBanners != (BannerNotices.total() > 0)) rebuildWidgets();
     }
 
     // Layout

@@ -6,6 +6,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.google.gson.Gson;
@@ -22,9 +23,9 @@ import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 public final class UpdateCheck {
 
     // Constants
-    public static final String PAGE_URL = "https://modrinth.com/mod/creative-re-tabbed";
-    private static final String API_URL =
-            "https://api.modrinth.com/v2/project/creative-re-tabbed/version";
+    static final String CRT = "creative-re-tabbed";
+    static final String CAO = "CKNIaFKn";
+    private static final String API = "https://api.modrinth.com/v2/project/";
     private static final String LOADER = "neoforge";
     private static final String USER_AGENT = "SockyWocky7/creativeretabbed";
     private static final String NO_VERSION = "NONE";
@@ -34,6 +35,11 @@ public final class UpdateCheck {
 
     // State
     private static volatile String latest;
+    private static volatile String project = CRT;
+
+    public static String pageUrl() {
+        return "https://modrinth.com/mod/" + project;
+    }
 
     // Construction
     private UpdateCheck() {}
@@ -69,14 +75,10 @@ public final class UpdateCheck {
         if (installed == null) {
             return;
         }
-        String body = fetch();
-        if (body == null) {
-            return;
-        }
-        String newest = newestCompatible(body);
-        if (newest == null) {
-            return;
-        }
+        Release release = findRelease(id -> fetch(id, installed), SharedConstants.getCurrentVersion().getName());
+        if (release == null) return;
+        project = release.project();
+        String newest = release.version();
         ArtifactVersion here = new DefaultArtifactVersion(installed);
         ArtifactVersion there = new DefaultArtifactVersion(newest);
         if (there.compareTo(here) > 0) {
@@ -87,23 +89,36 @@ public final class UpdateCheck {
     }
 
     // Network and parsing
-    private static String fetch() {
+    record Release(String project, String version) {}
+
+    static Release findRelease(Function<String, String> request, String mcVersion) {
+        for (String id : new String[]{CRT, CAO}) {
+            String body = request.apply(id);
+            if (body == null) continue;
+            String version = newestCompatible(body, mcVersion);
+            if (version != null) return new Release(id, version);
+        }
+        return null;
+    }
+
+    private static String fetch(String id, String installed) {
+        String url = API + id + "/version";
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(API_URL))
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(8))
-                    .header("User-Agent", USER_AGENT + "/" + installedVersion())
+                    .header("User-Agent", USER_AGENT + "/" + installed)
                     .GET()
                     .build();
             HttpResponse<String> response =
                     RemoteFetch.newClient().send(request, HttpResponse.BodyHandlers.ofString());
             return response.statusCode() == 200 ? response.body() : null;
         } catch (IOException | InterruptedException | IllegalArgumentException e) {
-            RemoteFetch.logNetworkFailure("update check", API_URL, e);
+            RemoteFetch.logNetworkFailure("update check", url, e);
             return null;
         }
     }
 
-    private static String newestCompatible(String json) {
+    private static String newestCompatible(String json, String mcVersion) {
         RemoteVersion[] versions;
         try {
             versions = GSON.fromJson(json, RemoteVersion[].class);
@@ -114,9 +129,8 @@ public final class UpdateCheck {
         if (versions == null) {
             return null;
         }
-        String mcVersion = SharedConstants.getCurrentVersion().getName();
         for (RemoteVersion version : versions) {
-            if (version == null || version.version_number() == null) {
+            if (version == null || version.version_number() == null || version.version_number().isBlank()) {
                 continue;
             }
             if (contains(version.game_versions(), mcVersion) && contains(version.loaders(), LOADER)) {

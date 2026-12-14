@@ -21,7 +21,6 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
-import com.sockywocky.creativeretabbed.Links;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
@@ -47,11 +46,11 @@ public final class RemoteBanners {
             .create();
     // Paths
     private static final Path REMOTE_DIR = FMLPaths.CONFIGDIR.get().resolve("creativeretabbed/remote_banners");
+    static final BannerSeen HISTORY = new BannerSeen(REMOTE_DIR.resolveSibling("seen_banners.json"));
     private static final Path LEGACY_MANIFEST_CACHE = REMOTE_DIR.resolve("manifest.json");
     private static final Path MANIFEST_CACHE = REMOTE_DIR.resolve("manifest-v2.json");
     private static final Path ETAG_FILE = REMOTE_DIR.resolve("manifest-v2.etag");
-    private static final String RAW_FALLBACK_URL =
-            Links.RAW + "banners/index.json";
+    private static final String MANIFEST_PATH = "banners/index.json";
 
     // Sync flags
     private static final AtomicBoolean SYNC_STARTED = new AtomicBoolean(false);
@@ -154,8 +153,8 @@ public final class RemoteBanners {
                 return;
             }
             contributors = parsed;
-            availableFiles = computeAvailable(parsed, REMOTE_DIR);
-            everCached = true;
+            HISTORY.baseline(versionsOf(parsed).keySet());
+            publishAvailable(parsed);
         } catch (IOException | RuntimeException e) {
             ReTabbed.LOGGER.warn("[CRT] failed to load cached remote banner manifest", e);
             contributors = List.of();
@@ -244,6 +243,7 @@ public final class RemoteBanners {
         contributors = List.of();
         availableFiles = Set.of();
         everCached = false;
+        HISTORY.available(Set.of());
         changedFiles.clear();
         SYNC_STARTED.set(false);
         return removed;
@@ -303,14 +303,14 @@ public final class RemoteBanners {
             HttpClient client = RemoteFetch.newClient();
             List<RemoteContributor> saved = Files.isRegularFile(MANIFEST_CACHE)
                     ? parseManifest(Files.readAllBytes(MANIFEST_CACHE)) : null;
-            String etag = saved == null ? null : RemoteFetch.readEtag(ETAG_FILE, "banner manifest");
-
-            RemoteFetch.FetchResult result = RemoteFetch.fetchWithFallback(
-                    client, Config.bannerManifestUrl(), RAW_FALLBACK_URL, etag, "banner manifest");
-            if (result == null) {
+            var feed = CommunityFeed.fetch(client, CommunityFeed.sources(Config.bannerManifestUrl(), MANIFEST_PATH),
+                    ETAG_FILE, saved, RemoteBanners::parseManifest,
+                    list -> list.stream().anyMatch(c -> !c.banners().isEmpty()), "banner manifest");
+            if (feed == null) {
                 ReTabbed.LOGGER.debug("[CRT] remote banner manifest fetch failed (primary and fallback)");
                 return;
             }
+            var result = feed.response();
 
             Map<String, Integer> previousVersions = saved == null ? Map.of() : versionsOf(saved);
 
@@ -323,28 +323,24 @@ public final class RemoteBanners {
                     return;
                 }
                 contributors = saved;
-                availableFiles = computeAvailable(saved, REMOTE_DIR);
-                everCached = true;
+                HISTORY.baseline(previousVersions.keySet());
+                publishAvailable(saved);
                 return;
             }
 
-            List<RemoteContributor> newContributors = parseManifest(result.body());
-            if (newContributors == null) {
-                return;
-            }
+            List<RemoteContributor> newContributors = feed.data();
+            HISTORY.baseline(versionsOf(newContributors).keySet());
             Set<String> failed = downloadMissingOrChanged(client, result.baseUrl(), newContributors, previousVersions);
 
             Files.deleteIfExists(ETAG_FILE);
             if (failed.isEmpty()) {
                 RemoteFetch.writeAtomic(MANIFEST_CACHE, result.body());
-                if (result.etag() != null) {
-                    RemoteFetch.writeAtomic(ETAG_FILE, result.etag().getBytes(StandardCharsets.UTF_8));
-                }
             } else {
                 newContributors = checkpoint(saved, newContributors, failed);
                 RemoteFetch.writeAtomic(MANIFEST_CACHE, GSON.toJson(newContributors).getBytes(StandardCharsets.UTF_8));
             }
 
+            feed.saveValidator(ETAG_FILE, failed.isEmpty());
             if (localTesting) {
                 return;
             }
@@ -365,8 +361,7 @@ public final class RemoteBanners {
                     }
                 }
             }
-            availableFiles = computeAvailable(newContributors, REMOTE_DIR);
-            everCached = true;
+            publishAvailable(newContributors);
         } catch (Exception e) {
             ReTabbed.LOGGER.warn("[CRT] remote banner sync failed", e);
         }
@@ -376,6 +371,10 @@ public final class RemoteBanners {
     private static Set<String> downloadMissingOrChanged(HttpClient client, String baseUrl,
             List<RemoteContributor> targetContributors, Map<String, Integer> previousVersions) {
         Set<String> failed = new HashSet<>();
+        var images = new CommunityFeed.Images(client, baseUrl, MANIFEST_PATH, bytes -> {
+            var parsed = parseManifest(bytes);
+            return parsed == null ? Map.of() : versionsOf(parsed);
+        });
         for (RemoteContributor contributor : targetContributors) {
             for (RemoteBannerFile file : contributor.banners()) {
                 Path target = REMOTE_DIR.resolve(file.file());
@@ -384,13 +383,17 @@ public final class RemoteBanners {
                 if (!missing && !changed) {
                     continue;
                 }
-                boolean downloaded = RemoteFetch.downloadPng(client, baseUrl + file.file(), target, "banner");
+                boolean downloaded = images.download(file.file(), file.v(), target, "banner");
                 if (downloaded) {
                     changedFiles.add(file.file());
                 } else {
                     failed.add(file.file());
                 }
             }
+        }
+        if (!failed.isEmpty()) {
+            ReTabbed.LOGGER.warn("[CRT] Could not fetch {} banner image(s) after retries. Will retry on next sync.",
+                    failed.size());
         }
         return failed;
     }
@@ -458,6 +461,13 @@ public final class RemoteBanners {
     }
 
     // Helpers
+    private static void publishAvailable(List<RemoteContributor> manifest) {
+        Set<String> files = computeAvailable(manifest, REMOTE_DIR);
+        HISTORY.available(files);
+        everCached = true;
+        availableFiles = files;
+    }
+
     private static Set<String> computeAvailable(List<RemoteContributor> manifestContributors, Path dir) {
         Set<String> listed = new HashSet<>();
         for (RemoteContributor contributor : manifestContributors) {

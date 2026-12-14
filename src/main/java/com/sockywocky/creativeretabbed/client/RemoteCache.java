@@ -74,14 +74,13 @@ public final class RemoteCache {
     // Clearing and resync
     private static int clearAll() {
         int removed = RemoteBanners.clearCache() + RemoteBannerPools.clearCache() + RemoteBoxTextures.clearCache()
-                + RemoteShoutouts.clearCache() + TitleThemes.clearCache();
+                + TitleThemes.clearCache();
         BannerTextures.invalidateRemoteCache();
         BoxTextures.invalidateRemoteCache();
         ReTabbed.LOGGER.info("[CRT] cleared {} cached remote file(s); fetching them again", removed);
         RemoteBanners.syncAsync();
         RemoteBannerPools.syncAsync();
         RemoteBoxTextures.syncAsync();
-        RemoteShoutouts.syncAsync();
         TitleThemes.syncAsync();
         return removed;
     }

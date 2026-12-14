@@ -3,6 +3,7 @@ package com.sockywocky.creativeretabbed.client;
 import com.sockywocky.creativeretabbed.Links;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -39,19 +40,17 @@ final class InfoPane {
     private static final int MOD_LINK_H = 15;
     private static final int MOD_LINK_GAP = 5;
     private static final int PILL_PAD = 4;
-    private static final int TICKER_H = 13;
     private static final int PAGES_H = 18;
     private static final int LINK_COLOR = 0xFF5599FF;
     private static final int LINK_HOVER = 0xFF99C4FF;
 
     // Row model
-    private enum RowKind { HEADER, NOTE, INTRO, LINK, TICKER, PAGES, BANNER, BOX, MOD }
+    private enum RowKind { HEADER, NOTE, INTRO, LINK, PAGES, BANNER, BOX, MOD }
 
     // State
     private final Screen owner;
     private final List<Row> rows = new ArrayList<>();
     private final Scrollbar bar = new Scrollbar();
-    private final ShoutoutTicker ticker = new ShoutoutTicker();
 
     private int x;
     private int top;
@@ -61,7 +60,7 @@ final class InfoPane {
     private Kind kind;
     private Font font;
     private int creditsPage;
-    private boolean builtWithTicker;
+    private Set<String> creditSource;
     private int previewPx = 1;
     private int titleInset;
 
@@ -106,6 +105,7 @@ final class InfoPane {
     // Credits rows
     private void buildCredits() {
         boolean textPage = creditsPage == 1;
+        creditSource = textPage ? RemoteBoxTextures.availableFilenames() : RemoteBanners.availableFilenames();
         rows.add(Row.header(Component.translatable(textPage
                 ? "creativeretabbed.colors.textBannerCredits.title"
                 : "creativeretabbed.colors.credits.title"), 0));
@@ -114,11 +114,6 @@ final class InfoPane {
                         : "creativeretabbed.colors.credits.description"),
                 Component.translatable("creativeretabbed.settings.credits.discordLink"),
                 () -> openLink(Links.DISCORD)));
-        RemoteShoutouts.reloadLocal();
-        builtWithTicker = !RemoteShoutouts.entries().isEmpty();
-        if (builtWithTicker) {
-            rows.add(Row.ticker());
-        }
         rows.add(Row.pages());
 
         List<CreditsCatalog.Entry> entries = textPage ? CreditsCatalog.textBannerRows() : CreditsCatalog.rows();
@@ -240,14 +235,13 @@ final class InfoPane {
     // Row layout
     private void layout(Font font) {
         int rowWidth = rowWidth();
-        previewPx = CreditPreview.pixels(rowWidth);
+        if (kind == Kind.CREDITS) previewPx = BannerNotices.previewPixels(rowWidth, font, creditsPage == 1);
         int y = 0;
         for (Row row : rows) {
             row.y = y;
             switch (row.kind) {
                 case HEADER -> row.height = GROUP_H;
                 case LINK -> row.height = LINK_H;
-                case TICKER -> row.height = TICKER_H;
                 case PAGES -> row.height = PAGES_H;
                 case BANNER -> row.height = CreditPreview.size(BannerTextures.HEIGHT, previewPx) + 8;
                 case BOX -> row.height = CreditPreview.size(BoxTextures.HEIGHT, previewPx) + 8;
@@ -310,7 +304,8 @@ final class InfoPane {
 
     void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
         hoverTip = null;
-        if (kind == Kind.CREDITS && builtWithTicker == RemoteShoutouts.entries().isEmpty()) {
+        if (kind == Kind.CREDITS && creditSource != (creditsPage == 1
+                ? RemoteBoxTextures.availableFilenames() : RemoteBanners.availableFilenames())) {
             build(Kind.CREDITS, font);
         }
         int offset = bar.offset();
@@ -330,13 +325,6 @@ final class InfoPane {
                 case HEADER -> renderHeader(g, font, row, rowX, y, rowWidth);
                 case NOTE -> renderNote(g, font, row, rowX, y);
                 case INTRO -> renderIntro(g, font, row, rowX, y, overPane, mouseX, mouseY);
-                case TICKER -> {
-                    Component tip = ticker.render(g, font, rowX, y, rowWidth, row.height, mouseX, mouseY,
-                            overPane);
-                    if (tip != null) {
-                        hoverTip = tip;
-                    }
-                }
                 case PAGES -> renderPages(g, font, rowX, y, rowWidth, overPane, mouseX, mouseY);
                 case BOX -> renderBox(g, row, rowX, y, rowWidth, mouseX, mouseY);
                 case LINK -> renderLink(g, font, row, rowX, y, rowWidth, hovered);
@@ -397,6 +385,7 @@ final class InfoPane {
             int[] rect = pageButton(rowX, rowWidth, y, i);
             boolean hovered = overPane && inRect(mouseX, mouseY, rect);
             GlassSkin.widgetBox(g, rect[0], rect[1], rect[2], rect[3], hovered);
+            if (BannerNotices.count(i == 1) > 0) BannerNotices.dot(g, rect[0] + rect[2] - 6, rect[1] + 3);
             Component label = i == creditsPage ? labels[i].copy().withStyle(ChatFormatting.UNDERLINE) : labels[i];
             g.drawString(font, label, rect[0] + (rect[2] - font.width(label)) / 2, rect[1] + 5,
                     GlassSkin.titleTextColor(), GlassSkin.shadow());
@@ -484,7 +473,7 @@ final class InfoPane {
         CreditsCatalog.Entry entry = row.credit;
         int bannerW = CreditPreview.size(BannerTextures.WIDTH, previewPx);
         int bannerH = CreditPreview.size(BannerTextures.HEIGHT, previewPx);
-        int bx = rowX + (rowWidth - bannerW) / 2;
+        int bx = BannerNotices.previewX(rowX, rowWidth, bannerW, font, false);
         int by = y + 4;
         ResourceLocation texture = entry.texture();
         Optional<BannerAnimation.AnimInfo> anim = BannerAnimation.get(texture);
@@ -496,6 +485,7 @@ final class InfoPane {
                 p -> p.blit(texture, 0, 0, BannerTextures.WIDTH, BannerTextures.HEIGHT, 0.0F,
                         frame * BannerTextures.HEIGHT, BannerTextures.WIDTH, BannerTextures.HEIGHT,
                         BannerTextures.WIDTH, frameCount * BannerTextures.HEIGHT));
+        BannerNotices.render(g, font, false, entry.filename(), hovered, bx + bannerW, by + bannerH / 2, rowX + rowWidth);
         if (hovered && entry.filename() != null) {
             hoverTip = Component.literal(entry.filename());
         }
@@ -505,7 +495,7 @@ final class InfoPane {
         CreditsCatalog.Entry entry = row.credit;
         int previewW = CreditPreview.size(BannerTextures.WIDTH, previewPx);
         int previewH = CreditPreview.size(BoxTextures.HEIGHT, previewPx);
-        int bx = rowX + (rowWidth - previewW) / 2;
+        int bx = BannerNotices.previewX(rowX, rowWidth, previewW, font, true);
         int by = y + 4;
         OptionalInt nativeW = BoxTextures.nativeWidth(entry.texture());
         CreditPreview.draw(g, bx, by, BannerTextures.WIDTH, BoxTextures.HEIGHT, previewPx, p -> {
@@ -516,6 +506,7 @@ final class InfoPane {
         });
         boolean hovered = BannerAnimation.isHovering(bx, by, previewW, previewH, mouseX, mouseY)
                 && mouseY >= top && mouseY < bottom;
+        BannerNotices.render(g, font, true, entry.filename(), hovered, bx + previewW, by + previewH / 2, rowX + rowWidth);
         if (hovered && entry.filename() != null) {
             hoverTip = Component.literal(entry.filename());
         }
@@ -587,9 +578,6 @@ final class InfoPane {
         if (!inside(mouseX, mouseY)) {
             return false;
         }
-        if (kind == Kind.CREDITS && builtWithTicker && ticker.mouseScrolled(mouseX, mouseY, amount)) {
-            return true;
-        }
         return bar.wheel(amount);
     }
 
@@ -657,10 +645,6 @@ final class InfoPane {
             row.link = link;
             row.color = GlassSkin.bodyTextColor();
             return row;
-        }
-
-        static Row ticker() {
-            return new Row(RowKind.TICKER, null, null, null, false);
         }
 
         static Row pages() {

@@ -2,6 +2,7 @@ package com.sockywocky.creativeretabbed.client;
 
 import com.sockywocky.creativeretabbed.Links;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 import net.minecraft.ChatFormatting;
@@ -30,6 +31,7 @@ public class CreditsScreen extends Screen {
 
     // State
     private boolean empty;
+    private Set<String> creditSource;
     private Component hoverBannerTooltip;
     private int panelW = MenuLayout.PANEL_W;
     private int previewPx = 1;
@@ -48,7 +50,8 @@ public class CreditsScreen extends Screen {
         // Credits list
         int listTop = MenuLayout.ROW_1 + MenuLayout.GAP;
         int listBottom = MenuLayout.listBottom(this.height, 0);
-        previewPx = CreditPreview.pixels(panelW - 16);
+        creditSource = RemoteBanners.availableFilenames();
+        previewPx = BannerNotices.previewPixels(panelW - 16, font, false);
         int rowHeight = CreditPreview.size(BannerTextures.HEIGHT, previewPx) + 8;
         CreditsList list = new CreditsList(this.minecraft, panelW, listBottom - listTop, listTop, rowHeight);
         list.setX(panelX);
@@ -91,7 +94,7 @@ public class CreditsScreen extends Screen {
         int iconW = MenuLayout.ROW_H;
         Component nextPage = Component.translatable("creativeretabbed.colors.credits.viewTextBanner");
         addRenderableWidget(new ToolIconButton(panelX, doneY, iconW, ToolGlyph.CHEVRON_RIGHT, nextPage,
-                b -> ScreenSwoosh.pull(TextBannerCreditsScreen::new)).tooltip(nextPage));
+                b -> ScreenSwoosh.pull(TextBannerCreditsScreen::new)).badge(() -> BannerNotices.count(true)).tooltip(nextPage));
         addRenderableWidget(GlassButton.of(Component.translatable("gui.done"), b -> onClose()).accent()
                 .bounds(panelX + iconW + MenuLayout.GAP, doneY,
                         panelW - (iconW + MenuLayout.GAP) * 2, MenuLayout.ROW_H).build());
@@ -103,6 +106,7 @@ public class CreditsScreen extends Screen {
     // Rendering
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (creditSource != RemoteBanners.availableFilenames()) rebuildWidgets();
         hoverBannerTooltip = null;
         super.render(g, mouseX, mouseY, partialTick);
 
@@ -274,7 +278,7 @@ public class CreditsScreen extends Screen {
                 // Banner preview
                 int bannerW = CreditPreview.size(BannerTextures.WIDTH, previewPx);
                 int bannerH = CreditPreview.size(BannerTextures.HEIGHT, previewPx);
-                int bx = left + (rowWidth - bannerW) / 2;
+                int bx = BannerNotices.previewX(left, rowWidth, bannerW, font, false);
                 int by = top + (rowHeight - bannerH) / 2;
                 Optional<BannerAnimation.AnimInfo> anim = BannerAnimation.get(data.texture());
                 int frameCount = anim.map(BannerAnimation.AnimInfo::frameCount).orElse(1);
@@ -284,6 +288,8 @@ public class CreditsScreen extends Screen {
                         p -> p.blit(data.texture(), 0, 0, BannerTextures.WIDTH, BannerTextures.HEIGHT, 0.0F,
                                 frame * BannerTextures.HEIGHT, BannerTextures.WIDTH, BannerTextures.HEIGHT,
                                 BannerTextures.WIDTH, frameCount * BannerTextures.HEIGHT));
+                BannerNotices.render(g, font, false, data.filename(), hovered && bannerHovered,
+                        bx + bannerW, by + bannerH / 2, left + rowWidth);
                 if (bannerHovered && data.filename() != null) {
                     CreditsScreen.this.hoverBannerTooltip = Component.literal(data.filename());
                 }

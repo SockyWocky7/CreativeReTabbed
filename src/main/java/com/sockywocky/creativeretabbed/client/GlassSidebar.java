@@ -55,6 +55,7 @@ final class GlassSidebar {
         private final boolean divider;
         private boolean external;
         private boolean heading;
+        private boolean bannerNotices;
         private Tone tone = Tone.NORMAL;
         private Glyph glyph = Glyph.NONE;
         private Supplier<Component> trailing;
@@ -88,6 +89,11 @@ final class GlassSidebar {
         Row active(BooleanSupplier supplier) {
             this.active = supplier;
             return this;
+        }
+
+        Row bannerNotices() {
+            bannerNotices = true;
+            return trailing(BannerNotices::sidebar);
         }
 
         Row trailing(Supplier<Component> supplier) {
@@ -495,6 +501,14 @@ final class GlassSidebar {
             linkArrow(g, textX + font.width(label) + 3, rowY + 3, color);
         }
         if (tail != null && tailWidth > 0) {
+            if (row.bannerNotices) {
+                if (tailWidth == font.width(tail)) {
+                    BannerNotices.draw(g, font, x + width - PAD - tailWidth, rowY + 3);
+                } else {
+                    BannerNotices.dot(g, x + width - PAD - 4, rowY + 5);
+                }
+                return;
+            }
             String tailText = font.plainSubstrByWidth(tail.getString(), tailWidth);
             g.drawString(font, tailText, x + width - PAD - font.width(tailText), rowY + 3,
                     lit ? GlassSkin.accent() : GlassSkin.bodyTextColor(), GlassSkin.shadow());

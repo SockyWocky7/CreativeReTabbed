@@ -126,11 +126,11 @@ public final class RemoteFetch {
                     .build();
             HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() != 200) {
-                ReTabbed.LOGGER.warn("[CRT] remote {} download failed ({}): {}", label, response.statusCode(), url);
+                ReTabbed.LOGGER.debug("[CRT] remote {} download failed ({}): {}", label, response.statusCode(), url);
                 return false;
             }
             if (!isReadablePng(response.body())) {
-                ReTabbed.LOGGER.warn("[CRT] remote {} is not a readable PNG, will retry: {}", label, url);
+                ReTabbed.LOGGER.debug("[CRT] remote {} is not a readable PNG, will retry: {}", label, url);
                 return false;
             }
             writeAtomic(target, response.body());

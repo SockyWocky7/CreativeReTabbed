@@ -154,7 +154,7 @@ public class AllSettingsScreen extends Screen {
                 .title(this.title)
                 .theme("settings")
                 .shine(true)
-                .onUpdate(() -> openLink(UpdateCheck.PAGE_URL))
+                .onUpdate(() -> openLink(UpdateCheck.pageUrl()))
                 .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                         Component.translatable("creativeretabbed.settings.openFolder"));
     }
@@ -262,7 +262,7 @@ public class AllSettingsScreen extends Screen {
             bar.reset();
             infoPane.resetScroll();
             rebuild();
-        }).active(() -> page == Page.CREDITS));
+        }).active(() -> page == Page.CREDITS).bannerNotices());
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.bugreport.title"), () -> {
             slide.play(navIndex(), categories.size() + 2);
             page = Page.BUGS;

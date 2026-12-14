@@ -446,6 +446,10 @@ public class Config {
                     "for offline use.")
             .define("fetchOnlineBanners", true);
 
+    public static final ModConfigSpec.BooleanValue SHOW_NEW_BANNERS = BUILDER
+            .comment("Mark newly fetched artwork and text banners in Credits until hovered.")
+            .define("showNewBanners", true);
+
     public static final ModConfigSpec.ConfigValue<String> BANNER_MANIFEST_URL = BUILDER
             .comment("URL of the remote banner manifest (JSON). Used only when fetchOnlineBanners is true.")
             .define("bannerManifestUrl",
@@ -818,14 +822,6 @@ public class Config {
             .comment("Show every shipped banner in the picker instead of only the ones a section is allowed.")
             .define("unrestrictedBannerPools", false);
 
-    public enum DevShoutouts { REAL, SAMPLE, DISABLED }
-
-    public static final ModConfigSpec.EnumValue<DevShoutouts> DEV_SHOUTOUTS = BUILDER
-            .comment("What the credits shoutout strip shows: REAL (the fetched or bundled list), SAMPLE (a",
-                    "built-in board using every icon and formatting tag) or DISABLED (as if the file said",
-                    "\"enabled\": false).")
-            .defineEnum("shoutoutPreview", DevShoutouts.REAL);
-
     public static final ModConfigSpec.BooleanValue DEV_TEXT_EDITOR = BUILDER
             .comment("Edit any on-screen wording in place. Hover a line and press the Edit Hovered Text key to",
                     "rewrite it; the overlay key outlines everything the editor can reach. Edits land in the",
@@ -838,7 +834,7 @@ public class Config {
             .define("hideDevElements", false);
 
     public static final ModConfigSpec.BooleanValue DEV_LOCAL_TESTING = BUILDER
-            .comment("Load community banners, pools, text boxes and shoutouts from the project folder instead of",
+            .comment("Load community banners, pools and text boxes from the project folder instead of",
                     "the downloaded cache. Only works when the game runs from source.")
             .define("localTesting", false);
 
@@ -889,10 +885,6 @@ public class Config {
 
     public static boolean devFakeUpdate() {
         return DEV_FAKE_UPDATE.get();
-    }
-
-    public static DevShoutouts devShoutouts() {
-        return DEV_SHOUTOUTS.get();
     }
 
     public static boolean devAllBannerPools() {

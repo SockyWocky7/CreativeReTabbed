@@ -34,7 +34,6 @@ import com.sockywocky.creativeretabbed.client.RemoteBannerPools;
 import com.sockywocky.creativeretabbed.client.RemoteBanners;
 import com.sockywocky.creativeretabbed.client.RemoteBoxTextures;
 import com.sockywocky.creativeretabbed.client.RemoteCache;
-import com.sockywocky.creativeretabbed.client.RemoteShoutouts;
 import com.sockywocky.creativeretabbed.client.SectionColorsScreen;
 import com.sockywocky.creativeretabbed.client.ShippedBanners;
 import com.sockywocky.creativeretabbed.client.TabEditorScreen;
@@ -395,8 +394,6 @@ public class ReTabbedClient {
             RemoteBannerPools.syncAsync();
             RemoteBoxTextures.loadCacheFromDisk();
             RemoteBoxTextures.syncAsync();
-            RemoteShoutouts.loadCacheFromDisk();
-            RemoteShoutouts.syncAsync();
             TitleThemes.loadCacheFromDisk();
             TitleThemes.syncAsync();
             UpdateCheck.syncAsync();

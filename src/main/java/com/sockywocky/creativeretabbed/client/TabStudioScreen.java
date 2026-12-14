@@ -298,7 +298,7 @@ public class TabStudioScreen extends Screen {
                     .title(this.title)
                     .theme("studio")
                     .shine(true)
-                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.PAGE_URL));
+                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.pageUrl()));
         }
         List<GlassSidebar.Row> rows = sidebar.rows();
         rows.clear();

@@ -1,13 +1,9 @@
 package com.sockywocky.creativeretabbed.client;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.image.BufferedImage;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.zip.ZipFile;
 
 import javax.imageio.ImageIO;
 
@@ -174,30 +170,27 @@ class BannerTitleTest {
 
     @Test
     void loconauticsLetteringAndShadowAreRemovedTogether() throws Exception {
-        Path jar = Path.of("run/mods/loconautics-0.1.4BETA.jar");
-        assumeTrue(Files.isRegularFile(jar));
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            var entry = zip.getEntry("assets/loconautics/textures/gui/sprites/section_banner_boilerworks.png");
-            var image = ImageIO.read(zip.getInputStream(entry));
-            int[] frame = image.getRGB(1, 1, 160, 16, null, 0, 160);
-            int[] original = frame.clone();
-            var detector = vanillaFont();
-            var style = detector.clean(frame);
-            assertEquals(new BakedTitle.Style("Boilerworks", 4, 4, 0xFFFFF6AA, 0xFFF9D986, 5f / 9, 0xFF000000), style);
-            int removed = 0;
-            for (int i = 0; i < frame.length; i++) {
-                if (frame[i] == original[i]) continue;
-                removed++;
-                assertTrue(i % 160 >= 4 && i % 160 < 62 && i / 160 >= 4 && i / 160 < 12);
-            }
-            assertEquals(235, removed);
-            assertNull(detector.clean(frame));
-
-            var position = SectionBanner.positionFor(style);
-            draw(frame, style.text(), position.x() + 1, position.y() + 1, style.shadow(), 0);
-            draw(frame, style.text(), position.x(), position.y(), style.primary(), 0);
-            draw(frame, style.text(), position.x(), position.y(), style.secondary(), Math.round(style.split() * 9));
-            assertArrayEquals(original, frame);
+        int[] frame = banner("", 0, -1);
+        draw(frame, "Boilerworks", 5, 5, 0xFF000000, 0);
+        draw(frame, "Boilerworks", 4, 4, 0xFFFFF6AA, 0);
+        draw(frame, "Boilerworks", 4, 4, 0xFFF9D986, 5);
+        int[] original = frame.clone();
+        var detector = vanillaFont();
+        var style = detector.clean(frame);
+        assertEquals(new BakedTitle.Style("Boilerworks", 4, 4, 0xFFFFF6AA, 0xFFF9D986, 5f / 9, 0xFF000000), style);
+        int removed = 0;
+        for (int i = 0; i < frame.length; i++) {
+            if (frame[i] == original[i]) continue;
+            removed++;
+            assertTrue(i % 160 >= 4 && i % 160 < 62 && i / 160 >= 4 && i / 160 < 12);
         }
+        assertEquals(235, removed);
+        assertNull(detector.clean(frame));
+
+        var position = SectionBanner.positionFor(style);
+        draw(frame, style.text(), position.x() + 1, position.y() + 1, style.shadow(), 0);
+        draw(frame, style.text(), position.x(), position.y(), style.primary(), 0);
+        draw(frame, style.text(), position.x(), position.y(), style.secondary(), Math.round(style.split() * 9));
+        assertArrayEquals(original, frame);
     }
 }

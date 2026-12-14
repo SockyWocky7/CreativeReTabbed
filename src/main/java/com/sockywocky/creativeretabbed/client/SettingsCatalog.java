@@ -134,7 +134,7 @@ public final class SettingsCatalog {
                     slot(GENERAL, "allSounds", "sliderSounds", "dragSounds", "snapSounds", "pickupSounds", "deleteSounds")),
             place("online", CONFIG + "online",
                     slot(GROUP + "updates", "checkForUpdates"),
-                    slot(GROUP + "communityBanners", "fetchOnlineBanners", "bannerManifestUrl",
+                    slot(GROUP + "communityBanners", "showNewBanners", "fetchOnlineBanners", "bannerManifestUrl",
                             "bannerPoolsManifestUrl"),
                     slot(GROUP + "communityText", "fetchOnlineBoxTextures", "boxManifestUrl")),
             place("classic", CATEGORY + "classic",
@@ -146,7 +146,7 @@ public final class SettingsCatalog {
                     slot(GROUP + "diagnostics", "bannerDrawDiagnostics")),
             place(DEV_SECTION, CONFIG + DEV_SECTION,
                     slot(CONFIG + DEV_SECTION, "hideDevElements", "localTesting", "fakeUpdateAvailable",
-                            "unrestrictedBannerPools", "textEditor", "shoutoutPreview")));
+                            "unrestrictedBannerPools", "textEditor")));
 
     // Layout builders
     private static Place place(String key, String label, Slot... groups) {
