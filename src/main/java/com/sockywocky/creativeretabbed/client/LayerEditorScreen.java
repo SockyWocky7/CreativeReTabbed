@@ -45,8 +45,8 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private static final String K = "creativeretabbed.layers.";
     private static final int BANNER_W = BannerTextures.WIDTH;
     private static final int BANNER_H = CrtSection.CONTENT_H;
-    private static final int TEXT_X = 5;
-    private static final int TEXT_Y = 4;
+    private static final int TEXT_X = SectionBanner.TITLE_X;
+    private static final int TEXT_Y = SectionBanner.TITLE_Y;
 
     // Layout
     private static final int ROW = 20;
@@ -440,7 +440,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     }
 
     private int textWidth() {
-        return Math.max(1, this.font.width(this.sectionName));
+        return Math.min(SectionBanner.titleWidth(draft.cutoff), Math.max(1, font.width(sectionName)));
     }
 
     // Color sync
@@ -628,17 +628,15 @@ public class LayerEditorScreen extends ColorEditorScreen {
         } else {
             BannerFill.draw(g, 0, 0, BANNER_W, BANNER_H, draft.bannerSpec());
         }
-        int maxX = BANNER_W - 3;
-        int available = maxX - TEXT_X;
-        int viewMaxX = TEXT_X + Math.round(available * draft.cutoff);
-        int viewAvailable = viewMaxX - TEXT_X;
-        boolean scrolling = !staticFrame && this.font.width(this.sectionName) > viewAvailable;
+        int viewAvailable = SectionBanner.titleWidth(draft.cutoff);
+        int viewMaxX = TEXT_X + viewAvailable;
+        Component shown = staticFrame ? SectionBanner.clampedTitle(font, sectionName, viewAvailable) : sectionName;
         if (draft.boxVisible()) {
-            int w = scrolling ? viewAvailable : this.font.width(this.sectionName);
+            int w = Math.min(font.width(shown), viewAvailable);
             BoxTextures.draw(g, draft.boxImage(), TEXT_X - 4, TEXT_Y - 3, TEXT_X + w + 3, TEXT_Y + 9 + 2,
                     draft.boxArgb(), draft.boxDarken, draft.boxOpacity);
         }
-        TwoToneText.draw(g, this.font, this.sectionName, TEXT_X, TEXT_Y, viewMaxX, draft.look());
+        TwoToneText.draw(g, font, shown, TEXT_X, TEXT_Y, viewMaxX, draft.look());
     }
 
     // Layer menu swatches
@@ -1414,7 +1412,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     public void quickScreenshot(boolean textOnly) {
         String label = sectionName.getString();
         if (textOnly) {
-            int w = this.font.width(this.sectionName);
+            int w = font.width(SectionBanner.clampedTitle(font, sectionName, SectionBanner.titleWidth(draft.cutoff)));
             BannerScreenshot.captureText(BANNER_W, BANNER_H, label,
                     new BannerScreenshot.Crop(TEXT_X - 4, TEXT_Y - 3, TEXT_X + w + 3, TEXT_Y + 9 + 2),
                     g -> paintBanner(g, true, false));

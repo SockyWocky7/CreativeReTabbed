@@ -484,6 +484,8 @@ final class LayerDraft {
             } else {
                 Config.setTextShadowSpec(id, spec);
             }
+        } else if (shadow.fill == Fill.AUTO) {
+            Config.useAutoTextShadow(id);
         } else {
             Config.clearTextShadowColor(id);
         }

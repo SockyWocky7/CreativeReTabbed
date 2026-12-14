@@ -1192,6 +1192,8 @@ public class ColorPickerScreen extends ColorEditorScreen {
         Integer shadowBaseline = Config.textShadowColorBaseline(id);
         if (shadowUnlinked && (shadowBaseline == null || shadowHsva.toArgb() != shadowBaseline)) {
             Config.setTextShadowColor(id, shadowHsva.toArgb());
+        } else if (!shadowUnlinked) {
+            Config.useAutoTextShadow(id);
         } else {
             Config.clearTextShadowColor(id);
         }
@@ -1244,9 +1246,9 @@ public class ColorPickerScreen extends ColorEditorScreen {
         int by = previewY;
         boolean hasBanner = mode == Mode.COLOR || selectedTexture != null;
         if (hasBanner) {
-            int textX = bx + 5;
-            int textY = by + 4;
-            int w = this.font.width(this.sectionName);
+            int textX = bx + SectionBanner.TITLE_X;
+            int textY = by + SectionBanner.TITLE_Y;
+            int w = Math.min(font.width(sectionName), SectionBanner.titleWidth(scrollCutoff));
             if (within(mx, my, textX, textY, textX + w, textY + 9)) {
                 return EditTarget.TEXT;
             }
@@ -1314,9 +1316,9 @@ public class ColorPickerScreen extends ColorEditorScreen {
         boolean pulsing = !Config.editorHintSeen();
 
         if (hasBanner) {
-            int textX = bx + 5;
-            int textY = by + 4;
-            int w = this.font.width(this.sectionName);
+            int textX = bx + SectionBanner.TITLE_X;
+            int textY = by + SectionBanner.TITLE_Y;
+            int w = Math.min(font.width(sectionName), SectionBanner.titleWidth(scrollCutoff));
             if (pulsing) {
                 outline(g, textX - 4, textY - 3, textX + w + 3, textY + 9 + 2, pulseColor(0.12f));
                 outline(g, textX, textY, textX + w, textY + 9, pulseColor(0.24f));
@@ -1401,9 +1403,9 @@ public class ColorPickerScreen extends ColorEditorScreen {
     private void captureScreenshot(boolean textOnly) {
         String label = sectionName.getString();
         if (textOnly) {
-            int textX = 5;
-            int textY = 4;
-            int w = this.font.width(this.sectionName);
+            int textX = SectionBanner.TITLE_X;
+            int textY = SectionBanner.TITLE_Y;
+            int w = font.width(SectionBanner.clampedTitle(font, sectionName, SectionBanner.titleWidth(scrollCutoff)));
             BannerScreenshot.captureText(BannerTextures.WIDTH, CrtSection.CONTENT_H, label,
                     new BannerScreenshot.Crop(textX - 4, textY - 3, textX + w + 3, textY + 9 + 2),
                     g -> drawBannerContent(g, 0, 0, -1, -1, true));
@@ -1441,15 +1443,13 @@ public class ColorPickerScreen extends ColorEditorScreen {
 
         // Section name overlay
         if (hasBanner()) {
-            int textX = bx + 5;
-            int textY = by + 4;
-            int maxX = bx + BannerTextures.WIDTH - 3;
-            int available = maxX - textX;
-            int viewMaxX = textX + Math.round(available * scrollCutoff);
-            int viewAvailable = viewMaxX - textX;
-            boolean scrolling = !staticFrame && this.font.width(this.sectionName) > viewAvailable;
+            int textX = bx + SectionBanner.TITLE_X;
+            int textY = by + SectionBanner.TITLE_Y;
+            int viewAvailable = SectionBanner.titleWidth(scrollCutoff);
+            int viewMaxX = textX + viewAvailable;
+            Component shown = staticFrame ? SectionBanner.clampedTitle(font, sectionName, viewAvailable) : sectionName;
             if (tintedBox) {
-                int w = scrolling ? viewAvailable : this.font.width(this.sectionName);
+                int w = Math.min(font.width(shown), viewAvailable);
                 ResourceLocation boxTex = boxMode == Mode.IMAGE ? selectedBoxTexture : null;
                 BoxTextures.draw(g, boxTex, textX - 4, textY - 3, textX + w + 3, textY + 9 + 2, boxHsva.toArgb(),
                         boxDarken, boxOpacity);
@@ -1466,8 +1466,11 @@ public class ColorPickerScreen extends ColorEditorScreen {
                     ? outlineLoaded.keep(buildSpec(outlineHsva, outlineGradientEnabled, outlineHsva2,
                             ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH))
                     : null;
-            TwoToneText.draw(g, this.font, this.sectionName, textX, textY, viewMaxX, textSpec,
-                    secondarySpec, twoToneSplit, vanillaShadow, manualShadowArgb, outlineSpec);
+            int[] offset = Config.textShadowOffset(id);
+            ColorSpec manual = (manualShadowArgb >>> 24) == 0 ? null : ColorSpec.solid(manualShadowArgb);
+            TwoToneText.draw(g, font, shown, textX, textY, viewMaxX, new TwoToneText.Look(textSpec,
+                    secondarySpec, twoToneSplit, vanillaShadow, manual, offset[0], offset[1], outlineSpec,
+                    Config.textOutlineSquare(id)));
 
             if (!staticFrame && target == EditTarget.TEXT && textEditTarget == TextTarget.PRIMARY) {
                 g.fill(viewMaxX, by, viewMaxX + 1, by + renderHeight, 0xFFFFFF55);

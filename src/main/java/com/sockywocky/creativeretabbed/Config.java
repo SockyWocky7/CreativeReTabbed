@@ -657,7 +657,7 @@ public class Config {
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SECONDARY_COLORS = BUILDER
             .comment("Per-section secondary text color overrides, keyed by tab ID. Only used while",
                     "twoToneText is on.")
-            .defineListAllowEmpty("textSecondaryColors", List.of(), () -> "somemod:main = #FFCEA05A", Config::isValidTextSecondaryEntry);
+            .defineListAllowEmpty("textSecondaryColors", List.of(), () -> "somemod:main = #FFCEA05A", Config::isValidOptionalTextColorEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SPLITS = BUILDER
             .comment("Per-section two-tone split overrides, keyed by tab ID. Format: \"<tabId> = <fraction>\".",
@@ -687,7 +687,7 @@ public class Config {
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SHADOW_COLORS = BUILDER
             .comment("Per-section custom drop-shadow colors, keyed by tab ID. An entry unlinks that shadow",
                     "from the primary text color. Only drawn while titleTextShadow is on.")
-            .defineListAllowEmpty("textShadowColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidTextColorSpecEntry);
+            .defineListAllowEmpty("textShadowColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidOptionalTextColorEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_OUTLINE_SHAPES = BUILDER
             .comment("Per-section outline shape, keyed by tab ID. Format: \"<tabId> = square\" also fills the",
@@ -2240,7 +2240,7 @@ public class Config {
     public static ColorSpec textSecondaryColorFor(ResourceLocation id) {
         String own = lookupValue(TEXT_SECONDARY_COLORS.get(), id);
         if (own != null) {
-            if (TEXT_SECONDARY_NONE.equals(own.trim())) {
+            if (NO_CUSTOM_COLOR.equals(own.trim())) {
                 return null;
             }
             ColorSpec override = parseColorSpecEntry(own, false);
@@ -2251,7 +2251,7 @@ public class Config {
         return textSecondaryColorBaseline(id);
     }
 
-    private static final String TEXT_SECONDARY_NONE = "none";
+    private static final String NO_CUSTOM_COLOR = "none";
 
     public static void hideTextSecondaryColor(ResourceLocation id) {
         if (textSecondaryColorBaseline(id) == null) {
@@ -2259,7 +2259,7 @@ public class Config {
             return;
         }
         List<String> updated = withoutEntry(TEXT_SECONDARY_COLORS.get(), id);
-        updated.add(id + " = " + TEXT_SECONDARY_NONE);
+        updated.add(id + " = " + NO_CUSTOM_COLOR);
         TEXT_SECONDARY_COLORS.set(updated);
         save();
     }
@@ -2342,17 +2342,27 @@ public class Config {
 
     // Text shadow color
     public static Integer textShadowColorFor(ResourceLocation id) {
-        ColorSpec override = lookupColorSpec(TEXT_SHADOW_COLORS.get(), id, false);
-        if (override != null) {
-            return override.color1();
+        ColorSpec spec = textShadowSpecFor(id);
+        return spec == null ? null : spec.color1();
+    }
+
+    public static void useAutoTextShadow(ResourceLocation id) {
+        if (textShadowColorBaseline(id) == null) {
+            clearTextShadowColor(id);
+            return;
         }
-        return textShadowColorBaseline(id);
+        List<String> updated = withoutEntry(TEXT_SHADOW_COLORS.get(), id);
+        updated.add(id + " = " + NO_CUSTOM_COLOR);
+        TEXT_SHADOW_COLORS.set(updated);
+        save();
     }
 
     public static ColorSpec textShadowSpecFor(ResourceLocation id) {
-        ColorSpec override = lookupColorSpec(TEXT_SHADOW_COLORS.get(), id, false);
-        if (override != null) {
-            return override;
+        String own = lookupValue(TEXT_SHADOW_COLORS.get(), id);
+        if (own != null) {
+            if (NO_CUSTOM_COLOR.equals(own.trim())) return null;
+            ColorSpec override = parseColorSpecEntry(own, false);
+            if (override != null) return override;
         }
         Integer baseline = textShadowColorBaseline(id);
         return baseline != null ? ColorSpec.solid(baseline) : null;
@@ -3120,10 +3130,10 @@ public class Config {
         return isValidColorSpecEntry(obj, false);
     }
 
-    private static boolean isValidTextSecondaryEntry(final Object obj) {
+    private static boolean isValidOptionalTextColorEntry(final Object obj) {
         if (obj instanceof String s) {
             String[] parts = s.split("=", 2);
-            if (parts.length == 2 && TEXT_SECONDARY_NONE.equals(parts[1].trim())
+            if (parts.length == 2 && NO_CUSTOM_COLOR.equals(parts[1].trim())
                     && ResourceLocation.tryParse(parts[0].trim()) != null) {
                 return true;
             }

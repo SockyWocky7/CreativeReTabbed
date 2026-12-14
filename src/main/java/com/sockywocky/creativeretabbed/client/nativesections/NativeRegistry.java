@@ -318,7 +318,8 @@ public final class NativeRegistry {
         if (sectionId == null) {
             return null;
         }
-        return LOOKS.computeIfAbsent(sectionId, id -> Optional.ofNullable(resolveLook(id))).orElse(null);
+        return LOOKS.computeIfAbsent(sectionId, id ->
+                Optional.ofNullable(BannerTextures.withDetectedTitle(resolveLook(id)))).orElse(null);
     }
 
     private static DeclaredLook resolveLook(ResourceLocation id) {

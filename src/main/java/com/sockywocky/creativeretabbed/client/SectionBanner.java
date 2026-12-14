@@ -67,18 +67,25 @@ public final class SectionBanner {
             BannerFill.draw(g, x1, contentTop, x2, contentBottom, bannerColor);
         }
 
-        int textX = topLeftX + 6;
-        int textY = topLeftY + 5;
-        int maxX = x2 - 3;
-        int available = maxX - textX;
-        float cutoff = Config.scrollCutoffFor(id);
-        int viewMaxX = textX + Math.round(available * cutoff);
-        int viewAvailable = viewMaxX - textX;
-        Component shown = screenshot ? clampedTitle(font, title, viewAvailable) : title;
-        boolean scrolling = !screenshot && font.width(shown) > viewAvailable;
+        drawTitle(g, font, topLeftX, topLeftY, id, title, textColor);
+    }
 
+    static final int TITLE_X = 5;
+    static final int TITLE_Y = 4;
+
+    static int titleWidth(float cutoff) {
+        return Math.round((WIDTH - TITLE_X - 3) * cutoff);
+    }
+
+    private static void drawTitle(GuiGraphics g, Font font, int x, int y, ResourceLocation id,
+            Component title, ColorSpec textColor) {
+        int textX = x + 1 + TITLE_X;
+        int textY = y + 1 + TITLE_Y;
+        int viewAvailable = titleWidth(Config.scrollCutoffFor(id));
+        int viewMaxX = textX + viewAvailable;
+        Component shown = TwoToneText.renderTargetActive() ? clampedTitle(font, title, viewAvailable) : title;
         if (Config.tintedTextBoxFor(id)) {
-            int w = scrolling ? viewAvailable : font.width(shown);
+            int w = Math.min(viewAvailable, font.width(shown));
             ResourceLocation boxTexture = BoxTextures.resolve(Config.boxTextureRefFor(id));
             BoxTextures.draw(g, boxTexture, textX - 4, textY - 3, textX + w + 3, textY + 9 + 2,
                     Config.boxColorFor(id), Config.boxDarkenFor(id), Config.boxOpacityFor(id));
@@ -143,9 +150,9 @@ public final class SectionBanner {
             Component title, String ref, ColorSpec bannerColor, ColorSpec textColor, boolean bevels) {
         ResourceLocation sprite = BannerTextures.nativeSpriteOf(ref);
         if (sprite != null && !NativeRegistry.usesConvertedTexture(sprite)
-                && NativeBannerPainter.canPaint(sprite)) {
-            NativeBannerPainter.draw(g, font, topLeftX, topLeftY, id, title, sprite,
-                    NativeRegistry.hoverOnlyFor(id, sprite), textColor, bevels);
+                && !BannerTextures.hasCleanedTitle(ref) && NativeBannerPainter.canPaint(sprite)) {
+            NativeBannerPainter.draw(g, topLeftX, topLeftY, sprite, NativeRegistry.hoverOnlyFor(id, sprite), bevels);
+            drawTitle(g, font, topLeftX, topLeftY, id, title, textColor);
             return;
         }
         draw(g, font, topLeftX, topLeftY, id, title, bannerColor, ref == null ? null : BannerTextures.resolve(ref),
@@ -155,16 +162,15 @@ public final class SectionBanner {
     // Screenshot crop
     public static BannerScreenshot.Crop screenshotTextBox(Font font, int topLeftX, int topLeftY,
             ResourceLocation id, Component title) {
-        int textX = topLeftX + 6;
-        int textY = topLeftY + 5;
-        int available = topLeftX + 1 + WIDTH - 3 - textX;
-        int viewAvailable = Math.round(available * Config.scrollCutoffFor(id));
+        int textX = topLeftX + 1 + TITLE_X;
+        int textY = topLeftY + 1 + TITLE_Y;
+        int viewAvailable = titleWidth(Config.scrollCutoffFor(id));
         int w = font.width(clampedTitle(font, title, viewAvailable));
         return new BannerScreenshot.Crop(textX - 4, textY - 3, textX + w + 3, textY + 9 + 2);
     }
 
     // Helpers
-    private static Component clampedTitle(Font font, Component title, int maxW) {
+    static Component clampedTitle(Font font, Component title, int maxW) {
         if (font.width(title) <= maxW) {
             return title;
         }

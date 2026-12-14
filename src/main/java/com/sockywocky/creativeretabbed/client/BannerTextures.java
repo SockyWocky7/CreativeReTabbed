@@ -20,12 +20,14 @@ import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.sockywocky.creativeretabbed.LegacyIds;
+import com.sockywocky.creativeretabbed.nativesections.DeclaredLook;
 import com.sockywocky.creativeretabbed.ReTabbed;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.neoforged.fml.loading.FMLPaths;
@@ -60,13 +62,16 @@ public final class BannerTextures {
     private static final Map<ResourceLocation, Integer> SOURCE_FRAME_TICKS = new HashMap<>();
     private static final Set<ResourceLocation> SOURCE_ALWAYS_ANIMATES = new HashSet<>();
 
+    private static final Map<ResourceLocation, BakedTitle.Style> CLEANED = new HashMap<>();
+    private static BakedTitle detector;
+
     // Frame sizes and reference prefixes
     private static final int NATIVE_FRAME_HEIGHT = 18;
     private static final int CONTENT_HEIGHT = 16;
     private static final int MAX_CROP_WIDTH = WIDTH + 4;
     private static final int MAX_CROP_FRAME_HEIGHT = CONTENT_HEIGHT + 4;
 
-    private static final int[] FALLBACK_FRAME_HEIGHTS = {NATIVE_FRAME_HEIGHT, 19, HEIGHT};
+    private static final int[] FALLBACK_FRAME_HEIGHTS = {NATIVE_FRAME_HEIGHT, 19, HEIGHT, CONTENT_HEIGHT};
     private static final String NATIVE_PREFIX = "native:";
     private static final String SHIPPED_PREFIX = "shipped:";
 
@@ -332,6 +337,8 @@ public final class BannerTextures {
             SOURCE_ALWAYS_ANIMATES.remove(texture);
             FILE_HEIGHTS.remove(texture);
         }
+        detector = null;
+        CLEANED.clear();
         NATIVE_REGISTERED.clear();
         SHIPPED_REGISTERED.clear();
         BUNDLED_REGISTERED.clear();
@@ -509,7 +516,7 @@ public final class BannerTextures {
 
     private static ResourceLocation convertAndRegister(Resource resource, ResourceLocation rl) {
         try (InputStream in = resource.open()) {
-            NativeImage converted = convertNative(NativeImage.read(in), resource);
+            NativeImage converted = convertNative(NativeImage.read(in), resource, rl);
             FILE_HEIGHTS.put(rl, converted.getHeight());
             Minecraft.getInstance().getTextureManager().register(rl, new DynamicTexture(converted));
             BannerAnimation.invalidate(rl);
@@ -540,8 +547,43 @@ public final class BannerTextures {
         return src.getHeight();
     }
 
+    // Bitmap fonts
+    private static BakedTitle titleDetector() {
+        if (detector == null) {
+            detector = new BakedTitle();
+            var font = ResourceLocation.withDefaultNamespace("textures/font/ascii.png");
+            for (Resource resource : Minecraft.getInstance().getResourceManager().getResourceStack(font)) {
+                try (InputStream stream = resource.open(); NativeImage image = NativeImage.read(stream)) {
+                    if (image.getWidth() == 128 && image.getHeight() == 128) detector.addFont(image::getPixelRGBA);
+                } catch (IOException | RuntimeException e) {
+                    ReTabbed.LOGGER.warn("[CRT] Could not read bitmap font for banner detection", e);
+                }
+            }
+        }
+        return detector;
+    }
+
+    public static boolean hasCleanedTitle(String ref) {
+        return CLEANED.containsKey(resolve(ref));
+    }
+
+    private static int argb(int abgr) {
+        return Integer.reverseBytes(abgr << 8 | abgr >>> 24);
+    }
+
+    public static DeclaredLook withDetectedTitle(DeclaredLook look) {
+        if (look == null || (!isNativeRef(look.bannerRef()) && !isShippedRef(look.bannerRef()))) return look;
+        BakedTitle.Style style = CLEANED.get(resolve(look.bannerRef()));
+        if (style == null) return look;
+        Component title = look.title();
+        if (title == null || title.getString().isBlank()) title = Component.literal(style.text());
+        return new DeclaredLook(title, look.bannerRef(), look.hoverOnly(), look.bannerColor(),
+                argb(style.primary()), style.secondary() == null ? null : argb(style.secondary()), style.split(),
+                style.shadow() != null, style.shadow() == null ? null : argb(style.shadow()), look.boxColor());
+    }
+
     // Image conversion
-    private static NativeImage convertNative(NativeImage src, Resource resource) {
+    private static NativeImage convertNative(NativeImage src, Resource resource, ResourceLocation texture) {
         int frameHeight = Math.max(1, frameHeightOf(resource, src));
         int frames = Math.max(1, src.getHeight() / frameHeight);
         boolean croppable = src.getWidth() >= WIDTH && src.getWidth() <= MAX_CROP_WIDTH
@@ -549,6 +591,8 @@ public final class BannerTextures {
         int insetX = croppable ? (src.getWidth() - WIDTH) / 2 : 0;
         int insetY = croppable ? Math.min(1, frameHeight - CONTENT_HEIGHT) : 0;
 
+        int[] pixels = new int[WIDTH * CONTENT_HEIGHT];
+        BakedTitle detector = titleDetector();
         NativeImage dst = new NativeImage(WIDTH, HEIGHT * frames, false);
         for (int frame = 0; frame < frames; frame++) {
             int srcTop = frame * frameHeight;
@@ -557,8 +601,13 @@ public final class BannerTextures {
                 int sy = croppable ? srcTop + insetY + y : srcTop + y * frameHeight / CONTENT_HEIGHT;
                 for (int x = 0; x < WIDTH; x++) {
                     int sx = croppable ? insetX + x : x * src.getWidth() / WIDTH;
-                    dst.setPixelRGBA(x, dstTop + y, src.getPixelRGBA(sx, Math.min(sy, src.getHeight() - 1)));
+                    pixels[y * WIDTH + x] = src.getPixelRGBA(sx, Math.min(sy, src.getHeight() - 1));
                 }
+            }
+            BakedTitle.Style style = detector.clean(pixels);
+            if (style != null) CLEANED.putIfAbsent(texture, style);
+            for (int i = 0; i < pixels.length; i++) {
+                dst.setPixelRGBA(i % WIDTH, dstTop + i / WIDTH, pixels[i]);
             }
             for (int x = 0; x < WIDTH; x++) {
                 dst.setPixelRGBA(x, dstTop + HEIGHT - 1, dst.getPixelRGBA(x, dstTop + CONTENT_HEIGHT - 1));

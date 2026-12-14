@@ -27,7 +27,7 @@ public final class ShippedBanners {
     private static final String ROOT = "textures/gui";
     private static final int MIN_WIDTH = 160;
     private static final int MAX_WIDTH = 164;
-    private static final int[] FALLBACK_FRAME_HEIGHTS = {18, 19, 17};
+    private static final int[] FALLBACK_FRAME_HEIGHTS = {18, 19, 17, 16};
 
     // State
     private static final Map<String, List<ResourceLocation>> BY_NAMESPACE = new LinkedHashMap<>();
