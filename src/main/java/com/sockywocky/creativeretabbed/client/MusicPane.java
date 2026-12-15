@@ -38,6 +38,9 @@ final class MusicPane {
             ResourceLocation.fromNamespaceAndPath(MusicNotificationSupport.MOD_ID, "jukebox/icon");
     private static final ResourceLocation JUKEBOX_SPRITE_HOT =
             ResourceLocation.fromNamespaceAndPath(MusicNotificationSupport.MOD_ID, "jukebox/icon_focused");
+    private static final int NEW_JUKEBOX_ICON = 14;
+    private static final ResourceLocation NEW_JUKEBOX_SPRITE =
+            ResourceLocation.fromNamespaceAndPath(MusicNotificationSupport.MOD_ID, "jukebox/jukebox");
     private static final int STRIP_BUTTON_W = 74;
     private static final String ELLIPSIS = "...";
 
@@ -70,14 +73,25 @@ final class MusicPane {
     // Jukebox button
     static ToolIconButton discButton(int x, int y, int slot, BooleanSupplier open, Button.OnPress press) {
         Component label = Component.translatable("creativeretabbed.music.button");
-        int inset = (slot - JUKEBOX_ICON) / 2;
-        ToolIconButton button = new ToolIconButton(x + inset, y + inset, JUKEBOX_ICON, ToolGlyph.DISC, label, press)
-                .lit(open)
-                .sprite(JUKEBOX_SPRITE, JUKEBOX_SPRITE_HOT);
+        boolean framed = hasSprite(JUKEBOX_SPRITE) && hasSprite(JUKEBOX_SPRITE_HOT);
+        int size = framed ? JUKEBOX_ICON : slot;
+        int inset = (slot - size) / 2;
+        ToolIconButton button = new ToolIconButton(x + inset, y + inset, size, ToolGlyph.DISC, label, press)
+                .lit(open);
+        if (framed) {
+            button.sprite(JUKEBOX_SPRITE, JUKEBOX_SPRITE_HOT);
+        } else if (hasSprite(NEW_JUKEBOX_SPRITE)) {
+            button.icon(NEW_JUKEBOX_SPRITE, NEW_JUKEBOX_ICON);
+        }
         button.setTooltip(Tooltip.create(Component.empty().append(label).append("\n")
                 .append(Component.translatable("creativeretabbed.music.button.tooltip")
                         .withStyle(ChatFormatting.GRAY))));
         return button;
+    }
+
+    private static boolean hasSprite(ResourceLocation sprite) {
+        return Minecraft.getInstance().getResourceManager()
+                .getResource(sprite.withPath(path -> "textures/gui/sprites/" + path + ".png")).isPresent();
     }
 
     // Construction

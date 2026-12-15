@@ -5,10 +5,8 @@ import java.util.List;
 
 import com.mojang.blaze3d.platform.Window;
 
-import net.mcexpanded.fancytabsections.FTSInternal;
 import net.mcexpanded.fancytabsections.FancyTabSections;
 import net.mcexpanded.fancytabsections.Section.Section;
-import net.mcexpanded.fancytabsections.Section.StickySection;
 import net.mcexpanded.fancytabsections.creativetab.BannerRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -41,6 +39,7 @@ public final class SmoothGrid {
     private static int row;
     private static int shift;
     private static boolean snapPending;
+    private static StickyPin pin;
     private static int clipDepth;
     private static int clipX;
     private static int clipY;
@@ -53,6 +52,7 @@ public final class SmoothGrid {
     // Per frame update
     public static void frame(CreativeModeInventoryScreen screen) {
         clipDepth = 0;
+        pin = null;
         CreativeModeTab selected = CreativeModeInventoryScreenAccessor.getSelectedTab();
         if (!enabled() || selected == null || !selected.canScroll()) {
             reset(selected);
@@ -74,6 +74,9 @@ public final class SmoothGrid {
             glide.jumpTo(now);
         }
         shift = Math.round((float) ((row - glide.displayed()) * ROW));
+        if (gliding() && Config.stickySectionBanners() && !CreativeTabTools.filtering()) {
+            pin = FastSectionRows.pinAt(row * ROW - shift);
+        }
     }
 
     // Snapping
@@ -106,6 +109,12 @@ public final class SmoothGrid {
     // Clip stack
     private static void scissor(GuiGraphics g, CreativeModeInventoryScreen screen) {
         beginClip(g, screen.getGuiLeft() + GRID_X, screen.getGuiTop() + GRID_Y, COLS * ROW, ROWS * ROW);
+    }
+
+    private static void scissorItems(GuiGraphics g, CreativeModeInventoryScreen screen) {
+        int cover = pin == null ? 0 : pin.cover();
+        beginClip(g, screen.getGuiLeft() + GRID_X, screen.getGuiTop() + GRID_Y + cover, COLS * ROW,
+                ROWS * ROW - cover);
     }
 
     private static void unscissor(GuiGraphics g) {
@@ -171,7 +180,7 @@ public final class SmoothGrid {
 
     // Drawing with the glide offset
     public static void push(GuiGraphics g, CreativeModeInventoryScreen screen) {
-        scissor(g, screen);
+        scissorItems(g, screen);
         g.pose().pushPose();
         g.pose().translate(0f, shift, 0f);
     }
@@ -189,7 +198,11 @@ public final class SmoothGrid {
         int x = screen.getGuiLeft() + GRID_X;
         int top = screen.getGuiTop() + GRID_Y;
         int offset = Math.floorMod(shift, ROW);
-        scissor(g, screen);
+        if (pin != null && pin.y() == 0) {
+            scissorItems(g, screen);
+        } else {
+            scissor(g, screen);
+        }
         for (int r = -1; r <= ROWS; r++) {
             g.blit(texture, x, top + r * ROW + offset, GRID_X, GRID_Y, COLS * ROW, ROW);
         }
@@ -219,27 +232,32 @@ public final class SmoothGrid {
         Font font = Minecraft.getInstance().font;
         int left = screen.getGuiLeft() + SLOT_X;
         int top = screen.getGuiTop() + SLOT_Y + shift;
-        scissor(g, screen);
+        scissorItems(g, screen);
         for (int r = Math.max(0, first); r <= last && r < total; r++) {
-            if (sectioned && FastSectionRows.isBannerRow(tabId, r)) {
-                continue;
-            }
-            int y = top + (r - row) * ROW;
-            for (int c = 0; c < COLS; c++) {
-                int index = r * COLS + c;
-                if (index >= items.size()) {
-                    break;
-                }
-                ItemStack stack = items.get(index);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                int x = left + c * ROW;
-                g.renderItem(stack, x, y, index);
-                g.renderItemDecorations(font, stack, x, y);
+            if (!sectioned || !FastSectionRows.isBannerRow(tabId, r)) {
+                renderRow(g, font, items, r, left, top + (r - row) * ROW);
             }
         }
+        if (sectioned && FastSectionRows.isBannerRow(tabId, row)) {
+            renderRow(g, font, items, row, left, top);
+        }
         unscissor(g);
+    }
+
+    private static void renderRow(GuiGraphics g, Font font, List<ItemStack> items, int r, int left, int y) {
+        for (int c = 0; c < COLS; c++) {
+            int index = r * COLS + c;
+            if (index >= items.size()) {
+                break;
+            }
+            ItemStack stack = items.get(index);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            int x = left + c * ROW;
+            g.renderItem(stack, x, y, index);
+            g.renderItemDecorations(font, stack, x, y);
+        }
     }
 
     // Banner rendering with the glide
@@ -250,50 +268,44 @@ public final class SmoothGrid {
             return;
         }
         int current = BannerRenderer.CURRENT_ROW;
-        boolean sticky = Config.stickySectionBanners();
-        List<Section<?>> pinned = new ArrayList<>();
-        List<Section<?>> moving = new ArrayList<>();
-        List<Section<?>> loose = new ArrayList<>();
-        for (Section<?> section : sections) {
-            boolean stickyOne = sticky && section instanceof StickySection s && s.isSticky();
-            if (stickyOne && FTSInternal.getRowForSection(section) == current) {
-                pinned.add(section);
-                continue;
-            }
-            moving.add(section);
-            if (!stickyOne) {
-                loose.add(section);
-            }
-        }
+        Section<?> pinned = pin == null ? null : FastSectionRows.sectionAt(pin.index());
+        List<Section<?>> moving = new ArrayList<>(sections);
+        moving.removeIf(section -> section == pinned);
 
-        // Draw moving rows in passes
         int extra = (Math.abs(shift) + ROW - 1) / ROW;
         int passes = (extra + ROWS - 1) / ROWS;
         int direction = shift > 0 ? -1 : 1;
-        push(g, screen);
+        scissor(g, screen);
+        FastSectionRows.unpinned(true);
         TwoToneText.setPoseAwareScissor(true);
         try {
-            original.render(screen, g, moving, mouseX, mouseY);
-            for (int pass = 1; pass <= passes; pass++) {
+            for (int pass = 0; pass <= passes; pass++) {
                 int step = direction * ROWS * pass;
                 int offset = step * ROW + shift;
                 if (offset <= -ROWS * ROW || offset >= ROWS * ROW) {
                     continue;
                 }
-                BannerRenderer.CURRENT_ROW = current + step;
-                g.pose().pushPose();
-                g.pose().translate(0f, step * ROW, 0f);
-                original.render(screen, g, loose, mouseX, mouseY);
-                g.pose().popPose();
+                renderAt(screen, g, moving, current + step, offset, mouseX, mouseY, original);
+            }
+            if (pinned != null) {
+                renderAt(screen, g, List.of(pinned), FastSectionRows.startAt(pin.index()), pin.y(), mouseX,
+                        mouseY - pin.y(), original);
             }
         } finally {
             TwoToneText.setPoseAwareScissor(false);
+            FastSectionRows.unpinned(false);
             BannerRenderer.CURRENT_ROW = current;
-            pop(g);
+            unscissor(g);
         }
-        if (!pinned.isEmpty()) {
-            original.render(screen, g, pinned, mouseX, mouseY);
-        }
+    }
+
+    private static void renderAt(CreativeModeInventoryScreen screen, GuiGraphics g, List<Section<?>> sections,
+            int topRow, int offset, int mouseX, int mouseY, BannerPass original) {
+        BannerRenderer.CURRENT_ROW = topRow;
+        g.pose().pushPose();
+        g.pose().translate(0f, offset, 0f);
+        original.render(screen, g, sections, mouseX, mouseY);
+        g.pose().popPose();
     }
 
     // Banner pass callback

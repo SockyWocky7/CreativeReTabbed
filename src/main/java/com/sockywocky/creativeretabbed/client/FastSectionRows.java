@@ -16,13 +16,14 @@ public final class FastSectionRows {
     private static List<Section<?>> source;
     private static boolean rendering;
     private static boolean changed;
+    private static boolean unpinned;
 
     private FastSectionRows() {}
 
     private record Row(Section<?> section, int start, int content) {
         int visible() {
             int scroll = BannerRenderer.CURRENT_ROW;
-            return scroll >= start && scroll <= start + content
+            return !unpinned && scroll >= start && scroll <= start + content
                     && section instanceof StickySection sticky && sticky.isSticky() ? scroll : start;
         }
     }
@@ -63,6 +64,28 @@ public final class FastSectionRows {
                 rows.putIfAbsent(row.section, row);
             }
         }
+    }
+
+    static void unpinned(boolean value) {
+        unpinned = value;
+    }
+
+    static StickyPin pinAt(int topPx) {
+        int[] starts = new int[ordered.length];
+        boolean[] sticky = new boolean[ordered.length];
+        for (int i = 0; i < ordered.length; i++) {
+            starts[i] = ordered[i].start;
+            sticky[i] = ordered[i].section instanceof StickySection s && s.isSticky();
+        }
+        return StickyPin.at(starts, sticky, topPx);
+    }
+
+    static Section<?> sectionAt(int index) {
+        return ordered[index].section;
+    }
+
+    static int startAt(int index) {
+        return ordered[index].start;
     }
 
     public static void endFrame() {

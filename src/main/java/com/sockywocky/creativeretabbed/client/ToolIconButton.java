@@ -31,6 +31,8 @@ public class ToolIconButton extends Button {
     private IntSupplier second;
     private ResourceLocation sprite;
     private ResourceLocation spriteHot;
+    private ResourceLocation icon;
+    private int iconSize;
 
     // Construction
     ToolIconButton(int x, int y, int size, ToolGlyph glyph, Component label, OnPress onPress) {
@@ -75,6 +77,12 @@ public class ToolIconButton extends Button {
         return this;
     }
 
+    ToolIconButton icon(ResourceLocation value, int size) {
+        this.icon = value;
+        this.iconSize = size;
+        return this;
+    }
+
     ToolIconButton tooltip(Component text) {
         setTooltip(Tooltip.create(text));
         return this;
@@ -111,6 +119,14 @@ public class ToolIconButton extends Button {
         }
         if (on && look == Look.GHOST) {
             g.fill(x - 3, y + 3, x - 1, y + h - 3, MenuSkin.fade(GlassSkin.accent(), a));
+        }
+
+        if (icon != null) {
+            RenderSystem.enableBlend();
+            g.setColor(1f, 1f, 1f, this.active ? a : a * 0.5f);
+            g.blitSprite(icon, x + (w - iconSize) / 2, y + (h - iconSize) / 2, iconSize, iconSize);
+            g.setColor(1f, 1f, 1f, 1f);
+            return;
         }
 
         int color = MenuSkin.fade(this.active ? tint : GlassSkin.disabledTextColor(), a);

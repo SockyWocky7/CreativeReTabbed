@@ -110,7 +110,7 @@ dependencies {
         'maven.modrinth:emi:5sIPA1To',
         'maven.modrinth:emixx:AwvnugPB',
         'maven.modrinth:jei:Tn0dgwL0',
-        'maven.modrinth:music-notification:ZQ4seOu5',
+        'maven.modrinth:music-notification:2cX6HlBp',
         'maven.modrinth:veil:IpGnlNgK'
     ].each { dependency ->
         compileOnly(dependency) {
