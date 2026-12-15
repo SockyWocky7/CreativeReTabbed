@@ -851,6 +851,8 @@
   "creativeretabbed.tabs.page": "Page %s",
   "creativeretabbed.tabs.defaultTabName": "Custom Tab %s",
   "creativeretabbed.tabs.defaultSectionName": "Section %s",
+  "creativeretabbed.configuration.classicSectionListStyle": "Classic Section List Spacing",
+  "creativeretabbed.configuration.classicSectionListStyle.tooltip": "Brings back the old, tighter spacing in the section list. Off by default.",
   "creativeretabbed.configuration.classicColorEditor": "Classic Color Editor",
   "creativeretabbed.configuration.classicColorEditor.tooltip": "Brings back the old two-stop gradient editor. Off by default.",
   "creativeretabbed.configuration.classicTabEditor": "Classic Tab Editor",

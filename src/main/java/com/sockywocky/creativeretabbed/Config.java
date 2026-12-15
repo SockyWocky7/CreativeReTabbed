@@ -324,6 +324,11 @@ public class Config {
             .comment("Use the classic (pre-1.3) organizer menu: centered column, per-row Edit button, no search or sidebar.")
             .define("classicOrganizerLayout", false);
 
+    public static final ModConfigSpec.BooleanValue CLASSIC_SECTION_LIST_STYLE = BUILDER
+            .comment("Use the older, tighter spacing in the section list menu.",
+                    "Ignored by the classic organizer layout.")
+            .define("classicSectionListStyle", false);
+
     public static final ModConfigSpec.BooleanValue CLASSIC_COLOR_EDITOR = BUILDER
             .comment("Use the classic banner color editor (two-stop gradients, cycle buttons) instead of the",
                     "layered editor. Layered gradients saved by the new editor are kept but shown as their",
@@ -1873,6 +1878,10 @@ public class Config {
     // Menu toggles
     public static boolean classicOrganizerLayout() {
         return CLASSIC_ORGANIZER_LAYOUT.get();
+    }
+
+    public static boolean classicSectionListStyle() {
+        return CLASSIC_SECTION_LIST_STYLE.get();
     }
 
     public static boolean classicColorEditor() {

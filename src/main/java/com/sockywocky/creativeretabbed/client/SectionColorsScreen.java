@@ -69,6 +69,14 @@ public class SectionColorsScreen extends Screen {
 
     private static final int SIDE_GUTTER = 26;
 
+    // Tidy row metrics
+    private static final int TIDY_OUTER = 8;
+    private static final int TIDY_ROW_END = 14;
+    private static final int TIDY_ROW_PITCH = 26;
+    private static final int TIDY_SELECT_INSET = 4;
+    private static final int TIDY_BUTTON_H = 18;
+    private static final int TIDY_BUTTON_GAP = 4;
+
     // Header color
     private static final float HEADER_TONE = 0.28f;
 
@@ -156,6 +164,7 @@ public class SectionColorsScreen extends Screen {
     private static ResourceLocation lastSelectedId;
     private static String lastSearch = "";
     private boolean classic;
+    private boolean tidy;
     // Classic title and layout
     private final long openedAt = System.currentTimeMillis();
     private final FormerName classicFormerName = new FormerName();
@@ -323,6 +332,7 @@ public class SectionColorsScreen extends Screen {
         searchBox = null;
         devTray = null;
         classic = Config.classicOrganizerLayout();
+        tidy = !classic && !Config.classicSectionListStyle();
         if (classic) {
             infoPage = null;
             pane = null;
@@ -418,7 +428,7 @@ public class SectionColorsScreen extends Screen {
             // Panel layout
             layoutPanels();
 
-            listTop = panelTop + SEARCH_H + 12;
+            listTop = panelTop + (tidy ? GlassSidebar.TIDY_HEADER_H + 2 : SEARCH_H + 12);
             listBottom = panelBottom - 4;
 
             if (infoPage == null) {
@@ -427,9 +437,9 @@ public class SectionColorsScreen extends Screen {
                     musicPane = new MusicPane(this, this.font, false, false);
                 }
                 boolean music = MusicNotificationSupport.showButton();
-                searchX = contentX + LIST_PAD;
-                searchY = panelTop + 6;
-                headerRight = contentX + contentW - LIST_PAD;
+                searchX = contentX + listPad();
+                searchY = panelTop + (tidy ? 8 : 6);
+                headerRight = contentX + contentW - (tidy ? TIDY_ROW_END : LIST_PAD);
                 int discX = headerRight - SEARCH_H;
                 searchW = Math.max(60, Math.min(SEARCH_MAX_W,
                         contentW - LIST_PAD * 3 - 60 - (music ? SEARCH_H : 0)));
@@ -479,7 +489,8 @@ public class SectionColorsScreen extends Screen {
             list.setX((this.width - listW) / 2);
         } else {
             int listW = contentW - 2;
-            list = new ColorList(this.minecraft, listW, listBottom - listTop, listTop, 24);
+            list = new ColorList(this.minecraft, listW, listBottom - listTop, listTop,
+                    tidy ? TIDY_ROW_PITCH : 24);
             list.setX(contentX + 1);
         }
 
@@ -564,15 +575,21 @@ public class SectionColorsScreen extends Screen {
     }
 
     // Panel layout
+    private int listPad() {
+        return tidy ? GlassSidebar.TIDY_PAD : LIST_PAD;
+    }
+
     private void layoutPanels() {
+        int outer = tidy ? TIDY_OUTER : OUTER;
+        int gap = tidy ? TIDY_OUTER : PANEL_GAP;
         sidebarW = GlassSidebar.widthFor(this.width);
         boolean sidebarRight = Config.colorsSidebarSide() == Config.SidebarSide.RIGHT;
-        panelTop = OUTER;
-        panelBottom = this.height - OUTER;
-        contentW = this.width - sidebarW - PANEL_GAP - SIDE_GUTTER * 2;
+        panelTop = outer;
+        panelBottom = this.height - outer;
+        contentW = this.width - sidebarW - gap - SIDE_GUTTER * 2;
         sidebarX = sidebarRight ? this.width - SIDE_GUTTER - sidebarW : SIDE_GUTTER;
-        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + PANEL_GAP;
-        listRowWidth = contentW - LIST_PAD * 2 - 2;
+        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + gap;
+        listRowWidth = tidy ? contentW - listPad() - TIDY_ROW_END : contentW - LIST_PAD * 2 - 2;
         listCenterX = contentX + contentW / 2;
     }
 
@@ -790,6 +807,8 @@ public class SectionColorsScreen extends Screen {
                     .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                             Component.translatable("creativeretabbed.settings.openFolder"));
         }
+
+        sidebar.tidy(tidy);
 
         List<GlassSidebar.Row> jump = sidebar.jumpRows();
         jump.clear();
@@ -1152,8 +1171,9 @@ public class SectionColorsScreen extends Screen {
 
     private void renderTip(GuiGraphics g, int mouseX, int mouseY, int textY) {
         int left = searchX + searchW + 8;
+        boolean toolsRight = devTray != null || (musicButton != null && musicButton.visible);
         int right = (devTray != null ? devTray.left()
-                : musicButton != null && musicButton.visible ? musicButton.getX() : headerRight) - 6;
+                : toolsRight ? musicButton.getX() : headerRight) - (!tidy ? 6 : toolsRight ? 10 : 0);
         if (right - left < 40) {
             tipLeft = 0;
             tipRight = 0;
@@ -1184,7 +1204,7 @@ public class SectionColorsScreen extends Screen {
             tipRight = 0;
             return;
         }
-        int centerX = (left + right) / 2;
+        int centerX = tidy ? right - width / 2 : (left + right) / 2;
         tipLeft = centerX - width / 2 - 4;
         tipRight = centerX + width / 2 + 4;
 
@@ -1314,13 +1334,14 @@ public class SectionColorsScreen extends Screen {
 
     // Empty state
     private void renderEmptyState(GuiGraphics g) {
+        int centerX = tidy ? listCenterX : this.width / 2;
         int y = listAreaTop + (listAreaBottom - listAreaTop) / 2 - 4;
         if (konamiTriggeredMillis != 0) {
             if (System.currentTimeMillis() - konamiTriggeredMillis >= KONAMI_CLOSE_DELAY_MS) {
                 ScreenSwoosh.pull(() -> parent);
                 return;
             }
-            g.drawCenteredString(this.font, Component.literal("told you not to"), this.width / 2, y, 0xFFFF5555);
+            g.drawCenteredString(this.font, Component.literal("told you not to"), centerX, y, 0xFFFF5555);
             return;
         }
         if (UNDERTALE_LINE.equals(emptyStateText)) {
@@ -1330,12 +1351,12 @@ public class SectionColorsScreen extends Screen {
             int width = this.font.width(line);
             g.pose().pushPose();
             g.pose().scale(scale, scale, scale);
-            g.drawString(this.font, line, Math.round(this.width / 2 / scale - width / 2f), Math.round(y / scale),
+            g.drawString(this.font, line, Math.round(centerX / scale - width / 2f), Math.round(y / scale),
                     0xFFAAAAAA, false);
             g.pose().popPose();
             return;
         }
-        g.drawCenteredString(this.font, Component.literal(emptyStateText), this.width / 2, y, 0xFFAAAAAA);
+        g.drawCenteredString(this.font, Component.literal(emptyStateText), centerX, y, 0xFFAAAAAA);
     }
 
     // Input
@@ -1617,7 +1638,7 @@ public class SectionColorsScreen extends Screen {
     // Renaming
     private void startRename(SectionCatalog.Entry entry) {
         renamingId = entry.id();
-        renameBox = new EditBox(this.font, 0, 0, 100, 20, Component.empty());
+        renameBox = new EditBox(this.font, 0, 0, 100, rowButtonH(), Component.empty());
         renameBox.setMaxLength(TabLayout.SECTION_NAME_LIMIT);
         String stored = TabLayout.ownerOfSectionId(entry.id()) == null
                 ? Config.sectionNameOverride(entry.id()) : null;
@@ -1626,16 +1647,24 @@ public class SectionColorsScreen extends Screen {
         renameBox.setFocused(true);
         renameBox.setTooltip(Tooltip.create(Component.translatable("creativeretabbed.rename.hint")));
         Component ok = Component.translatable("creativeretabbed.colors.ok");
-        renameConfirm = new ToolIconButton(0, 0, 20, ToolGlyph.CHECK, ok, b -> confirmRename()).tooltip(ok);
+        renameConfirm = new ToolIconButton(0, 0, rowButtonH(), ToolGlyph.CHECK, ok, b -> confirmRename()).tooltip(ok);
         Component cancel = Component.translatable("creativeretabbed.colors.cancel");
-        renameCancel = new ToolIconButton(0, 0, 20, ToolGlyph.CROSS, cancel, b -> cancelRename()).tooltip(cancel);
+        renameCancel = new ToolIconButton(0, 0, rowButtonH(), ToolGlyph.CROSS, cancel, b -> cancelRename()).tooltip(cancel);
+    }
+
+    private int rowButtonH() {
+        return tidy ? TIDY_BUTTON_H : 20;
+    }
+
+    private int rowButtonGap() {
+        return tidy ? TIDY_BUTTON_GAP : 2;
     }
 
     private Button rowButton(Component label, int width, Button.OnPress press) {
         if (classic) {
             return Button.builder(label, press).size(width, 20).build();
         }
-        return GlassButton.of(label, press).size(width, 20).build();
+        return GlassButton.of(label, press).size(width, rowButtonH()).build();
     }
 
     private void confirmRename() {
@@ -2015,6 +2044,10 @@ public class SectionColorsScreen extends Screen {
         private static final int SLIVER_LINE_OVERLAP = 3;
         private static final int PACK_TAG_COLOR = 0xFFB79CF0;
 
+        private int subLineX() {
+            return SectionColorsScreen.this.tidy ? 2 : SUB_LINE_X;
+        }
+
         // Construction
         ColorList(Minecraft mc, int width, int height, int top, int itemHeight) {
             super(mc, width, height, top, itemHeight);
@@ -2128,6 +2161,12 @@ public class SectionColorsScreen extends Screen {
         @Override
         public int getRowWidth() {
             return SectionColorsScreen.this.listRowWidth;
+        }
+
+        @Override
+        public int getRowLeft() {
+            return SectionColorsScreen.this.tidy
+                    ? SectionColorsScreen.this.contentX + listPad() : super.getRowLeft();
         }
 
         @Override
@@ -2378,7 +2417,8 @@ public class SectionColorsScreen extends Screen {
                 this.tab = sliver && !SectionColorsScreen.this.classic
                         && BannerEditor.isEditableInTabCreator(entry.id())
                                 ? SectionColorsScreen.this.rowButton(
-                                        Component.translatable("creativeretabbed.colors.panel.tabCreator"), 34,
+                                        Component.translatable("creativeretabbed.colors.panel.tabCreator"),
+                                        SectionColorsScreen.this.tidy ? 44 : 34,
                                         b -> BannerEditor.openInTabCreator(SectionColorsScreen.this, data.id()))
                                 : null;
             }
@@ -2396,10 +2436,11 @@ public class SectionColorsScreen extends Screen {
             // Sliver rendering
             private void renderSliver(GuiGraphics g, int left, int top, int rowWidth, int rowHeight,
                     int mouseX, int mouseY, float alpha, boolean hovered) {
+                boolean tidy = SectionColorsScreen.this.tidy;
                 Integer highlight = Config.highlightColorFor(data.id());
                 int accent = highlight != null ? (0xFF000000 | (highlight & 0x00FFFFFF)) : GlassSkin.accent();
 
-                int widgetY = top + (rowHeight - 20) / 2;
+                int widgetY = top + (rowHeight - SectionColorsScreen.this.rowButtonH()) / 2;
                 int actionX = left + rowWidth;
                 if (edit != null) {
                     edit.setX(left + rowWidth - edit.getWidth());
@@ -2407,7 +2448,7 @@ public class SectionColorsScreen extends Screen {
                     actionX = edit.getX();
                 }
                 if (tab != null) {
-                    tab.setX(actionX - 2 - tab.getWidth());
+                    tab.setX(actionX - SectionColorsScreen.this.rowButtonGap() - tab.getWidth());
                     tab.setY(widgetY);
                     actionX = tab.getX();
                 }
@@ -2425,7 +2466,7 @@ public class SectionColorsScreen extends Screen {
                             bandTextY, mulAlpha(0xFFFFFFFF, alpha), false);
                 } else {
                     Component label = boldFitting(tabTitle().getString(), Math.max(0, actionX - 10 - left));
-                    TwoToneText.draw(g, font, label, left, top + rowHeight - 14, mulAlpha(accent, alpha),
+                    TwoToneText.draw(g, font, label, left, tidy ? top + (rowHeight - 8) / 2 : top + rowHeight - 14, mulAlpha(accent, alpha),
                             mulAlpha(MenuSkin.mixColor(accent, 0xFF000000, HEADER_TONE), alpha),
                             5f / 9f, GlassSkin.shadow());
                 }
@@ -2433,7 +2474,7 @@ public class SectionColorsScreen extends Screen {
                 if (!ColorList.this.renderingGhost) {
                     int lineColor = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF)
                             : GlassSkin.accent(0x90);
-                    int lineX = left + SUB_LINE_X;
+                    int lineX = left + ColorList.this.subLineX();
                     int lineTop = top + rowHeight - SLIVER_LINE_OVERLAP;
                     int gapToNext = ColorList.this.rowHeight - rowHeight;
                     g.fill(lineX, lineTop, lineX + 2, top + rowHeight + gapToNext, mulAlpha(lineColor, alpha));
@@ -2746,8 +2787,9 @@ public class SectionColorsScreen extends Screen {
                 if (!ColorList.this.renderingGhost && !SectionColorsScreen.this.classic
                         && data.id().equals(SectionColorsScreen.this.selectedId)) {
                     int selAccent = GlassSkin.accent();
-                    g.fill(left, top, left + rowWidth, top + rowHeight, MenuSkin.fade(selAccent, 0.14f));
-                    g.fill(left, top, left + 2, top + rowHeight, selAccent);
+                    int selLeft = SectionColorsScreen.this.tidy ? left - TIDY_SELECT_INSET : left;
+                    g.fill(selLeft, top, left + rowWidth, top + rowHeight, MenuSkin.fade(selAccent, 0.14f));
+                    g.fill(selLeft, top, selLeft + 2, top + rowHeight, selAccent);
                 }
 
                 if (!ColorList.this.renderingGhost) {
@@ -2755,7 +2797,7 @@ public class SectionColorsScreen extends Screen {
                     Integer highlight = groupParent != null ? Config.highlightColorFor(groupParent) : null;
                     int lineColor = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF)
                             : GlassSkin.accent(0x90);
-                    int lineX = left + SUB_LINE_X;
+                    int lineX = left + ColorList.this.subLineX();
                     int lineBottom = top + rowHeight;
                     int gapToNext = ColorList.this.rowHeight - rowHeight;
                     if (ColorList.this.isLastInGroup(index)) {
@@ -2775,7 +2817,7 @@ public class SectionColorsScreen extends Screen {
 
                 int textY = top + (rowHeight - 8) / 2;
 
-                int widgetY = top + (rowHeight - 20) / 2;
+                int widgetY = top + (rowHeight - SectionColorsScreen.this.rowButtonH()) / 2;
                 int actionX = left + rowWidth;
                 if (edit != null) {
                     edit.setX(left + rowWidth - edit.getWidth());
@@ -2783,7 +2825,7 @@ public class SectionColorsScreen extends Screen {
                     actionX = edit.getX();
                 }
                 if (tab != null) {
-                    tab.setX(actionX - 2 - tab.getWidth());
+                    tab.setX(actionX - SectionColorsScreen.this.rowButtonGap() - tab.getWidth());
                     tab.setY(widgetY);
                     actionX = tab.getX();
                 }
@@ -2882,9 +2924,10 @@ public class SectionColorsScreen extends Screen {
             private void placeRenameWidgets(GuiGraphics g, int nameX, int actionX, int widgetY, float alpha,
                     int mouseX, int mouseY, float partialTick) {
                 float widgetAlpha = Math.max(alpha, 0.04f);
-                renameCancel.setX(actionX - 22);
+                int step = SectionColorsScreen.this.rowButtonH() + 2;
+                renameCancel.setX(actionX - step);
                 renameCancel.setY(widgetY);
-                renameConfirm.setX(renameCancel.getX() - 22);
+                renameConfirm.setX(renameCancel.getX() - step);
                 renameConfirm.setY(widgetY);
                 renameBox.setX(nameX - 4);
                 renameBox.setY(widgetY);

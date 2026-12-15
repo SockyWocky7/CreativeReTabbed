@@ -26,6 +26,14 @@ final class GlassSidebar {
     static final int MIN_W = 128;
     static final int MAX_W = 196;
 
+    // Tidy layout constants
+    static final int TIDY_PAD = 12;
+    static final int TIDY_HEADER_H = 34;
+    private static final int TIDY_TITLE_Y = 13;
+    private static final int TIDY_ROW_H = 15;
+    private static final int TIDY_SEP_H = 9;
+    private static final int TIDY_VERSION_H = 38;
+
     // Drawing constants
     private static final int ICON = 14;
     private static final int VERSION_H = 41;
@@ -158,6 +166,7 @@ final class GlassSidebar {
     private String themeKey;
     private int themeVersion = -1;
     private boolean shine;
+    private boolean tidy;
     private final long openedAt = System.currentTimeMillis();
     private List<FormattedCharSequence> titleLines = List.of();
     private int titleTextW;
@@ -224,6 +233,38 @@ final class GlassSidebar {
         return this;
     }
 
+    GlassSidebar tidy(boolean value) {
+        if (tidy != value) {
+            titleLines = List.of();
+        }
+        tidy = value;
+        return this;
+    }
+
+    private int pad() {
+        return tidy ? TIDY_PAD : PAD;
+    }
+
+    private int heightOf(Row row) {
+        return tidy ? row.divider ? TIDY_SEP_H : TIDY_ROW_H : row.height();
+    }
+
+    private int sepH() {
+        return tidy ? TIDY_SEP_H : SEP_H;
+    }
+
+    private int emptyHeaderH() {
+        return tidy ? TIDY_HEADER_H : HEADER_H;
+    }
+
+    private int titleTop() {
+        return y + (tidy ? TIDY_TITLE_Y : 9);
+    }
+
+    private int folderTop() {
+        return y + (tidy ? 10 : 6);
+    }
+
     GlassSidebar formerName() {
         this.formerName = new FormerName();
         return this;
@@ -242,7 +283,7 @@ final class GlassSidebar {
         int room = titleRoom();
         if (room <= 0) {
             titleLines = List.of();
-            baseHeaderH = HEADER_H;
+            baseHeaderH = emptyHeaderH();
             return;
         }
         List<FormattedCharSequence> wrapped = font.split(title, room);
@@ -251,7 +292,7 @@ final class GlassSidebar {
         for (FormattedCharSequence line : titleLines) {
             titleTextW = Math.max(titleTextW, font.width(line));
         }
-        baseHeaderH = HEADER_H + Math.max(0, titleLines.size() - 1) * TITLE_LINE_H;
+        baseHeaderH = emptyHeaderH() + Math.max(0, titleLines.size() - 1) * TITLE_LINE_H;
     }
 
     // Callback setters
@@ -288,27 +329,29 @@ final class GlassSidebar {
     }
 
     void layout() {
-        doneY = y + height - 4 - MenuLayout.ROW_H;
-        updateY = doneY - MenuLayout.ROW_H - 3;
-        versionTop = (UpdateCheck.available() ? updateY : doneY) - VERSION_H;
+        doneY = y + height - (tidy ? TIDY_PAD : 4) - MenuLayout.ROW_H;
+        updateY = doneY - MenuLayout.ROW_H - (tidy ? 4 : 3);
+        versionTop = (UpdateCheck.available() ? updateY : doneY) - (tidy ? TIDY_VERSION_H : VERSION_H);
         listBottom = versionTop - 5;
 
         jumpTop = y + headerH() + 5;
         int room = Math.max(ROW_H * 2, listBottom - jumpTop - MIN_ROWS_AREA);
-        int jumpH = jumpRows.isEmpty() ? 0 : Math.min(MAX_JUMP_H, room);
-        jumpBottom = jumpTop + jumpH;
-        listTop = jumpH > 0 ? jumpBottom + SEP_H : jumpTop;
-
-        double jumpContent = 0;
+        int jumpContent = 0;
         for (Row row : jumpRows) {
-            jumpContent += row.height();
+            jumpContent += heightOf(row);
         }
+        int jumpH = jumpRows.isEmpty() ? 0 : Math.min(MAX_JUMP_H, room);
+        if (tidy) {
+            jumpH = Math.min(jumpH, jumpContent);
+        }
+        jumpBottom = jumpTop + jumpH;
+        listTop = jumpH > 0 ? jumpBottom + sepH() : jumpTop;
         jumpBar.bounds(x + width - 4, jumpTop, jumpH);
         jumpBar.content(jumpContent);
 
         contentH = 0;
         for (Row row : rows) {
-            contentH += row.height();
+            contentH += heightOf(row);
         }
         bar.bounds(x + width - 4, listTop, listBottom - listTop);
         bar.content(contentH);
@@ -316,11 +359,11 @@ final class GlassSidebar {
 
     // Inner geometry
     int innerX() {
-        return x + PAD;
+        return x + pad();
     }
 
     int innerWidth() {
-        return width - PAD * 2;
+        return width - pad() * 2;
     }
 
     int listTop() {
@@ -350,30 +393,30 @@ final class GlassSidebar {
         if (formerName != null) {
             int before = formerName.extraHeight();
             formerName.update(!titleLines.isEmpty()
-                    && inside(mouseX, mouseY, x, y, PAD + titleRoom(), headerH()));
+                    && inside(mouseX, mouseY, x, y, pad() + titleRoom(), headerH()));
             if (formerName.extraHeight() != before) {
                 layout();
             }
         }
         if (shine) {
-            TitleShine.draw(g, font, titleLines, textLeft, y + 9, TITLE_LINE_H,
+            TitleShine.draw(g, font, titleLines, textLeft, titleTop(), TITLE_LINE_H,
                     GlassSkin.titleTextColor(), GlassSkin.shadow(), System.currentTimeMillis() - openedAt);
         } else {
-            int titleY = y + 9;
+            int titleY = titleTop();
             for (FormattedCharSequence line : titleLines) {
                 g.drawString(font, line, textLeft, titleY, GlassSkin.titleTextColor(), GlassSkin.shadow());
                 titleY += TITLE_LINE_H;
             }
         }
         if (formerName != null) {
-            formerName.draw(g, font, textLeft, y + 9 + titleLines.size() * TITLE_LINE_H,
+            formerName.draw(g, font, textLeft, titleTop() + titleLines.size() * TITLE_LINE_H,
                     textLeft + titleRoom(), false, GlassSkin.shadow());
         }
 
         // Folder button
         if (onFolder != null) {
-            int folderX = x + width - PAD - ICON;
-            int folderY = y + 6;
+            int folderX = x + width - pad() - ICON;
+            int folderY = folderTop();
             boolean hovered = inside(mouseX, mouseY, folderX, folderY, ICON, ICON);
             GlassSkin.widgetBox(g, folderX, folderY, ICON, ICON, hovered);
             folderIcon(g, folderX + 3, folderY + 4,
@@ -391,7 +434,7 @@ final class GlassSidebar {
             g.enableScissor(x + 1, jumpTop, x + width - 1, jumpBottom);
             int jumpY = jumpTop - jumpBar.offset();
             for (Row row : jumpRows) {
-                int rowH = row.height();
+                int rowH = heightOf(row);
                 boolean hovered = mouseY >= jumpY && mouseY < jumpY + rowH
                         && mouseY >= jumpTop && mouseY < jumpBottom
                         && mouseX >= x && mouseX < x + width;
@@ -400,18 +443,18 @@ final class GlassSidebar {
             }
             g.disableScissor();
             jumpBar.render(g, mouseX, mouseY);
-            int dividerY = jumpBottom + SEP_H / 2;
-            g.fill(textLeft, dividerY, x + width - PAD, dividerY + 1, GlassSkin.borderColor());
+            int dividerY = jumpBottom + sepH() / 2;
+            g.fill(textLeft, dividerY, x + width - pad(), dividerY + 1, GlassSkin.borderColor());
         }
 
         // Main rows
         g.enableScissor(x + 1, listTop, x + width - 1, listBottom);
         int rowY = listTop - bar.offset();
         for (Row row : rows) {
-            int rowH = row.height();
+            int rowH = heightOf(row);
             if (row.divider) {
                 int lineY = rowY + rowH / 2;
-                g.fill(textLeft, lineY, x + width - PAD, lineY + 1, GlassSkin.borderColor());
+                g.fill(textLeft, lineY, x + width - pad(), lineY + 1, GlassSkin.borderColor());
                 rowY += rowH;
                 continue;
             }
@@ -433,7 +476,7 @@ final class GlassSidebar {
     int[] rowBounds(Row target) {
         int rowY = listTop - bar.offset();
         for (Row row : rows) {
-            int rowH = row.height();
+            int rowH = heightOf(row);
             if (row == target) {
                 return rowY >= listTop && rowY + rowH <= listBottom ? new int[] {x, rowY, width, rowH} : null;
             }
@@ -482,13 +525,14 @@ final class GlassSidebar {
             hoverTip = row.tooltip;
         }
 
+        int textY = rowY + (tidy ? 4 : 3);
         int textX = textLeft;
         if (row.glyph != Glyph.NONE) {
             drawGlyph(g, row.glyph, textX, rowY + (rowH - GLYPH) / 2);
             textX += GLYPH_GAP;
         }
 
-        int room = x + width - PAD - textX - (row.external ? 9 : 0);
+        int room = x + width - pad() - textX - (row.external ? 9 : 0);
         Component tail = row.trailing != null ? row.trailing.get() : null;
         int tailWidth = 0;
         if (tail != null) {
@@ -496,21 +540,21 @@ final class GlassSidebar {
             room -= tailWidth + 6;
         }
         String label = font.plainSubstrByWidth(row.label.getString(), Math.max(0, room));
-        g.drawString(font, label, textX, rowY + 3, color, GlassSkin.shadow());
+        g.drawString(font, label, textX, textY, color, GlassSkin.shadow());
         if (row.external) {
-            linkArrow(g, textX + font.width(label) + 3, rowY + 3, color);
+            linkArrow(g, textX + font.width(label) + 3, textY, color);
         }
         if (tail != null && tailWidth > 0) {
             if (row.bannerNotices) {
                 if (tailWidth == font.width(tail)) {
-                    BannerNotices.draw(g, font, x + width - PAD - tailWidth, rowY + 3);
+                    BannerNotices.draw(g, font, x + width - pad() - tailWidth, textY);
                 } else {
-                    BannerNotices.dot(g, x + width - PAD - 4, rowY + 5);
+                    BannerNotices.dot(g, x + width - pad() - 4, textY + 2);
                 }
                 return;
             }
             String tailText = font.plainSubstrByWidth(tail.getString(), tailWidth);
-            g.drawString(font, tailText, x + width - PAD - font.width(tailText), rowY + 3,
+            g.drawString(font, tailText, x + width - pad() - font.width(tailText), textY,
                     lit ? GlassSkin.accent() : GlassSkin.bodyTextColor(), GlassSkin.shadow());
         }
     }
@@ -579,7 +623,7 @@ final class GlassSidebar {
                 && mouseY >= jumpTop && mouseY < jumpBottom) {
             int rowY = jumpTop - jumpBar.displayed();
             for (Row row : jumpRows) {
-                int rowH = row.height();
+                int rowH = heightOf(row);
                 if (mouseY >= rowY && mouseY < rowY + rowH) {
                     if (row.action != null) {
                         Feedback.click();
@@ -606,13 +650,13 @@ final class GlassSidebar {
             return true;
         }
         if (onFolder != null
-                && inside(mouseX, mouseY, x + width - PAD - ICON, y + 6, ICON, ICON)) {
+                && inside(mouseX, mouseY, x + width - pad() - ICON, folderTop(), ICON, ICON)) {
             Feedback.click();
             onFolder.run();
             return true;
         }
         if (themeKey != null && !titleLines.isEmpty() && TitleThemes.hasLook(themeKey)
-                && inside(mouseX, mouseY, textLeft - 2, y + 7, titleTextW + 4, titleLines.size() * TITLE_LINE_H + 2)) {
+                && inside(mouseX, mouseY, textLeft - 2, titleTop() - 2, titleTextW + 4, titleLines.size() * TITLE_LINE_H + 2)) {
             Feedback.click();
             TitleThemes.toggle();
             return true;
@@ -623,7 +667,7 @@ final class GlassSidebar {
         }
         int rowY = listTop - bar.displayed();
         for (Row row : rows) {
-            int rowH = row.height();
+            int rowH = heightOf(row);
             if (!row.divider && mouseY >= rowY && mouseY < rowY + rowH) {
                 if (row.action != null && row.usable()) {
                     Feedback.click();
