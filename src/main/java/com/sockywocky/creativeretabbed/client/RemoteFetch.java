@@ -59,6 +59,16 @@ public final class RemoteFetch {
         }
     }
 
+    static void startSync(String name, Runnable body, AtomicBoolean running) {
+        startDaemon(name, () -> {
+            try {
+                body.run();
+            } finally {
+                running.set(false);
+            }
+        }, running);
+    }
+
     public static synchronized void startDaemon(String threadName, Runnable body, AtomicBoolean guard) {
         if (!guard.compareAndSet(false, true)) {
             return;

@@ -1,6 +1,8 @@
 package com.sockywocky.creativeretabbed.client;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -139,7 +141,8 @@ public class SectionColorsScreen extends Screen {
     // List, undo, easter egg and rename state
     private int listAreaTop;
     private int listAreaBottom;
-    private Runnable lastUndo;
+    private final Deque<Runnable> undoHistory = new ArrayDeque<>();
+    private long presetRevision = Presets.appliedRevision();
     private int konamiProgress;
     private long konamiTriggeredMillis;
     private ResourceLocation renamingId;
@@ -307,6 +310,10 @@ public class SectionColorsScreen extends Screen {
     // Layout and widgets
     @Override
     protected void init() {
+        if (presetRevision != Presets.appliedRevision()) {
+            undoHistory.clear();
+            presetRevision = Presets.appliedRevision();
+        }
         if (ClientRegistries.needsPriming() && !priming) {
             priming = true;
             primeWorkDone = false;
@@ -692,6 +699,7 @@ public class SectionColorsScreen extends Screen {
     }
 
     private void sectionsChanged() {
+        undoHistory.clear();
         allEntries = new ArrayList<>(SectionCatalog.colorables());
         noSections = allEntries.isEmpty();
         buildSidebar();
@@ -1403,12 +1411,9 @@ public class SectionColorsScreen extends Screen {
         // Undo
         if (keyCode == GLFW.GLFW_KEY_Z && Screen.hasControlDown()
                 && (searchBox == null || !searchBox.isFocused())) {
-            if (lastUndo == null) {
-                return true;
+            if (!undoHistory.isEmpty()) {
+                undoHistory.pop().run();
             }
-            Runnable undo = lastUndo;
-            lastUndo = null;
-            undo.run();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -1613,7 +1618,7 @@ public class SectionColorsScreen extends Screen {
     private void startRename(SectionCatalog.Entry entry) {
         renamingId = entry.id();
         renameBox = new EditBox(this.font, 0, 0, 100, 20, Component.empty());
-        renameBox.setMaxLength(64);
+        renameBox.setMaxLength(TabLayout.SECTION_NAME_LIMIT);
         String stored = TabLayout.ownerOfSectionId(entry.id()) == null
                 ? Config.sectionNameOverride(entry.id()) : null;
         renameBox.setValue(stored != null ? stored : entry.name().getString());
@@ -1638,6 +1643,9 @@ public class SectionColorsScreen extends Screen {
             return;
         }
         ResourceLocation id = renamingId;
+        Component previous = allEntries.stream().filter(entry -> entry.id().equals(id))
+                .map(SectionCatalog.Entry::name).findFirst().orElse(null);
+        String override = Config.hasOwnSectionName(id) ? Config.sectionNameOverride(id) : null;
         String typed = renameBox.getValue();
         String name = typed.trim();
         boolean blankOnPurpose = name.isEmpty() && !typed.isEmpty();
@@ -1663,6 +1671,24 @@ public class SectionColorsScreen extends Screen {
             Config.setSectionName(id, name);
             title = Component.literal(name);
         }
+        if (previous != null && (!previous.equals(title) || !Objects.equals(override,
+                Config.hasOwnSectionName(id) ? Config.sectionNameOverride(id) : null))) {
+            rememberUndo(() -> {
+                if (TabLayout.ownerOfSectionId(id) != null) {
+                    renameInOwningLayout(id, previous.getString());
+                } else if (override == null) {
+                    Config.clearSectionName(id);
+                } else {
+                    Config.setSectionName(id, override);
+                }
+                updateTitle(id, previous);
+            });
+        }
+        updateTitle(id, title);
+        cancelRename();
+    }
+
+    private void updateTitle(ResourceLocation id, Component title) {
         LiveColors.applyTitle(id, title);
         list.updateName(id, title);
         UnaryOperator<SectionCatalog.Entry> retitle = e -> e.id().equals(id) ? e.withName(title) : e;
@@ -1670,7 +1696,6 @@ public class SectionColorsScreen extends Screen {
         if (id.equals(selectedId) && selectedEntry != null) {
             selectedEntry = retitle.apply(selectedEntry);
         }
-        cancelRename();
     }
 
     private void renameInOwningLayout(ResourceLocation id, String name) {
@@ -1710,13 +1735,24 @@ public class SectionColorsScreen extends Screen {
         return SectionRouting.currentParentOf(id);
     }
 
+    private void rememberUndo(Runnable undo) {
+        undoHistory.push(undo);
+        if (undoHistory.size() > 64) {
+            undoHistory.removeLast();
+        }
+    }
+
     // Saving order
     private void markOrderDirty() {
+        rememberUndo(saveOrderChange());
+    }
+
+    private Runnable saveOrderChange() {
         List<SectionCatalog.Entry> previous = new ArrayList<>(allEntries);
         pendingOrder = list.currentEntries();
         orderDirty = true;
         saveOrder();
-        lastUndo = () -> {
+        return () -> {
             pendingOrder = previous;
             orderDirty = true;
             saveOrder();
@@ -1754,7 +1790,6 @@ public class SectionColorsScreen extends Screen {
         recomposeOnLeave = true;
         orderDirty = false;
         pendingOrder = null;
-        lastUndo = null;
         Feedback.applied(Component.translatable("creativeretabbed.colors.saved"));
     }
 
@@ -1762,10 +1797,10 @@ public class SectionColorsScreen extends Screen {
         regroup();
         orderDirty = false;
         pendingOrder = null;
-        lastUndo = () -> {
+        rememberUndo(() -> {
             before.restore();
             regroup();
-        };
+        });
     }
 
     // Regrouping
@@ -1878,6 +1913,7 @@ public class SectionColorsScreen extends Screen {
     }
 
     private void resetToPackDefaults() {
+        undoHistory.clear();
         boolean changed = Config.resetToPackDefaults();
         ReTabbed.organize(ClientRegistries.displayParams());
         for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
@@ -1909,6 +1945,7 @@ public class SectionColorsScreen extends Screen {
             return;
         }
         previous.forEach(layout -> com.sockywocky.creativeretabbed.CustomTabRegistry.invalidateIcon(layout.id()));
+        undoHistory.clear();
         Config.resetAllToDefault();
         BannerAnimation.invalidatePlayback();
         AbsorbedTabs.IDS.clear();
@@ -2428,10 +2465,10 @@ public class SectionColorsScreen extends Screen {
                     SectionColorsScreen.this.selectedEntry = null;
                     lastSelectedId = null;
                 }
-                SectionColorsScreen.this.lastUndo = () -> {
+                rememberUndo(() -> {
                     TabManager.restoreSectionConfig(id, wasForceIncluded, priorRoute);
                     SectionColorsScreen.this.rebuildWidgets();
-                };
+                });
             }
 
             // Hub helpers
@@ -2668,9 +2705,8 @@ public class SectionColorsScreen extends Screen {
                 ReTabbed.routeSection(id, newParent);
                 LiveColors.moveToParent(id, newParent);
                 SectionColorsScreen.this.recomposeOnLeave = true;
-                SectionColorsScreen.this.markOrderDirty();
-                Runnable orderUndo = SectionColorsScreen.this.lastUndo;
-                SectionColorsScreen.this.lastUndo = () -> {
+                Runnable orderUndo = saveOrderChange();
+                rememberUndo(() -> {
                     if (priorRoute != null) {
                         Config.setRoute(id, priorRoute);
                     } else {
@@ -2680,10 +2716,8 @@ public class SectionColorsScreen extends Screen {
                         LiveColors.moveToParent(id, priorParent);
                     }
                     SectionColorsScreen.this.recomposeOnLeave = true;
-                    if (orderUndo != null) {
-                        orderUndo.run();
-                    }
-                };
+                    orderUndo.run();
+                });
             }
 
             // Rendering

@@ -79,7 +79,7 @@ public final class RemoteBannerPools {
 
     // Sync
     public static void syncAsync() {
-        RemoteFetch.startDaemon("creativeretabbed-banner-pools-sync", RemoteBannerPools::sync, SYNC_STARTED);
+        RemoteFetch.startSync("creativeretabbed-banner-pools-sync", RemoteBannerPools::sync, SYNC_STARTED);
     }
 
     // Queries

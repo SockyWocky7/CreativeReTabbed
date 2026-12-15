@@ -54,6 +54,7 @@ public class NewPresetScreen extends Screen {
         fieldY = promptY + PROMPT_H;
         fieldW = panelW;
 
+        String draft = nameBox == null ? "" : nameBox.getValue();
         nameBox = new EditBox(this.font, fieldX + 6, fieldY, fieldW - 12, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.colors.presets.saveNew"));
         nameBox.setMaxLength(48);
@@ -68,6 +69,7 @@ public class NewPresetScreen extends Screen {
                 Component.translatable("creativeretabbed.colors.ok"), b -> confirm())
                 .style(GlassButton.Style.ACCENT);
         okButton.active = false;
+        nameBox.setValue(draft);
         addRenderableWidget(okButton);
         addRenderableWidget(new GlassButton(MenuLayout.splitX(panelX, panelW, 2, 1), buttonY, half, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.colors.cancel"), b -> onClose()));

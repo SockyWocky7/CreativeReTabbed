@@ -36,7 +36,11 @@ final class PresetImages {
             }
             String name = ref.substring(FILE.length());
             Path path = imagePath(directory, name);
-            if (!images.containsKey(name) && Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Missing Preset image: " + name);
+            }
+
+            if (!images.containsKey(name)) {
                 images.put(name, Base64.getEncoder().encodeToString(Files.readAllBytes(path)));
             }
         }

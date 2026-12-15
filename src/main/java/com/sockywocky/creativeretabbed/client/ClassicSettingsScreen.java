@@ -301,6 +301,7 @@ public class ClassicSettingsScreen extends Screen {
                 public void setFocused(boolean focused) {
                     super.setFocused(focused);
                     if (!focused && SettingsCatalog.parse(option, getValue()) == null) {
+                        Feedback.error(SettingsCatalog.invalidValue(option));
                         setValue(SettingsCatalog.display(option));
                     }
                 }
@@ -315,7 +316,9 @@ public class ClassicSettingsScreen extends Screen {
                         SettingsCatalog.stage(option, parsed);
                     }
                     box.setTextColor(EditBox.DEFAULT_TEXT_COLOR);
+                    box.setTooltip(tip);
                 } else {
+                    box.setTooltip(Tooltip.create(SettingsCatalog.invalidValue(option)));
                     box.setTextColor(0xFFFF5555);
                 }
             });
@@ -388,6 +391,9 @@ public class ClassicSettingsScreen extends Screen {
         // Closing
         @Override
         public void onClose() {
+            for (EditBox box : boxes) {
+                if (box.isFocused()) box.setFocused(false);
+            }
             Config.save();
             if (menuContentChanged()) {
                 Presets.applyLive();

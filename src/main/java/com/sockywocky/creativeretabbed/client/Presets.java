@@ -121,8 +121,15 @@ public final class Presets {
                 List.copyOf(Config.HUB_MOVES.get()), studio);
     }
 
+    private static long appliedRevision;
+
+    static long appliedRevision() {
+        return appliedRevision;
+    }
+
     public static boolean applyAndRecompose(PresetData data) throws IOException {
         Set<ResourceLocation> changedTabs = apply(data);
+        appliedRevision++;
         try {
             changedTabs.forEach(CustomTabRegistry::invalidateIcon);
             BannerAnimation.invalidatePlayback();

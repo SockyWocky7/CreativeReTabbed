@@ -165,7 +165,7 @@ public final class RemoteBanners {
 
     // Sync
     public static void syncAsync() {
-        RemoteFetch.startDaemon("creativeretabbed-banner-sync", RemoteBanners::sync, SYNC_STARTED);
+        RemoteFetch.startSync("creativeretabbed-banner-sync", RemoteBanners::sync, SYNC_STARTED);
     }
 
     // Queries

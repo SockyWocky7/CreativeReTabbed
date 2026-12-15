@@ -1248,8 +1248,7 @@ public class TabEditorScreen extends Screen {
         ReTabbed.organize(ClientRegistries.displayParams());
         history.clear();
         activeSection = null;
-        renameBox = null;
-        renameEntry = -1;
+        endRename();
         resetting = false;
         rebuildWidgets();
     }
@@ -2195,10 +2194,18 @@ public class TabEditorScreen extends Screen {
         renameEntry = p.index();
         renameBox = new EditBox(this.font, contentsX + 4, contentsY + p.y() - contentsScroll,
                 contentsW - 16, 16, Component.empty());
-        renameBox.setMaxLength(48);
+        renameBox.setMaxLength(TabLayout.SECTION_NAME_LIMIT);
         renameBox.setValue(p.entry().title() == null ? "" : p.entry().title());
         renameBox.setFocused(true);
         setFocused(renameBox);
+    }
+
+    private void endRename() {
+        if (renameBox != null && getFocused() == renameBox) {
+            setFocused(null);
+        }
+        renameBox = null;
+        renameEntry = -1;
     }
 
     private void commitRename() {
@@ -2207,18 +2214,17 @@ public class TabEditorScreen extends Screen {
         }
         TabLayout tab = tab();
         String value = renameBox.getValue().trim();
-        renameBox = null;
-        if (tab == null || renameEntry < 0 || renameEntry >= tab.safeEntries().size() || value.isEmpty()) {
-            renameEntry = -1;
+        int index = renameEntry;
+        endRename();
+        if (tab == null || index < 0 || index >= tab.safeEntries().size() || value.isEmpty()) {
             return;
         }
         List<TabLayout.Entry> entries = new ArrayList<>(tab.safeEntries());
-        TabLayout.Entry old = entries.get(renameEntry);
+        TabLayout.Entry old = entries.get(index);
         if (old.isSection()) {
-            entries.set(renameEntry, TabLayout.Entry.section(old.section(), value, old.source()));
+            entries.set(index, TabLayout.Entry.section(old.section(), value, old.source()));
             mutate(tab.withEntries(entries));
         }
-        renameEntry = -1;
     }
 
     // Keyboard input
@@ -2272,8 +2278,7 @@ public class TabEditorScreen extends Screen {
                 return true;
             }
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                renameBox = null;
-                renameEntry = -1;
+                endRename();
                 return true;
             }
             if (renameBox.keyPressed(keyCode, scanCode, modifiers) || renameBox.canConsumeInput()) {

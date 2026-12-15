@@ -41,17 +41,18 @@ public final class CreditsCatalog {
         List<UnifiedContributor> source = RemoteBanners.hasEverCached()
                 ? toUnifiedBanner(RemoteBanners.contributors())
                 : toUnifiedFromJar(loadJarContributors(MANIFEST));
-        return buildRows(source, CreditsCatalog::resolveBanner);
+        return buildRows(source, CreditsCatalog::resolveBanner, RemoteBanners.HISTORY);
     }
 
     public static List<Entry> textBannerRows() {
         List<UnifiedContributor> source = RemoteBoxTextures.hasEverCached()
                 ? toUnifiedBox(RemoteBoxTextures.contributors())
                 : toUnifiedFromJar(loadJarContributors(TEXT_BANNER_MANIFEST));
-        return buildRows(source, CreditsCatalog::resolveBoxTexture);
+        return buildRows(source, CreditsCatalog::resolveBoxTexture, RemoteBoxTextures.HISTORY);
     }
 
-    private static List<Entry> buildRows(List<UnifiedContributor> contributors, Function<String, ResourceLocation> resolver) {
+    private static List<Entry> buildRows(List<UnifiedContributor> contributors,
+            Function<String, ResourceLocation> resolver, BannerSeen history) {
         List<Entry> out = new ArrayList<>();
         for (UnifiedContributor contributor : contributors) {
             List<ResourceLocation> textures = new ArrayList<>();
@@ -62,6 +63,7 @@ public final class CreditsCatalog {
                     textures.add(texture);
                     filenames.add(filename);
                 } else {
+                    if (filename != null) history.unavailable(filename);
                     ReTabbed.LOGGER.warn("[CRT] credits manifest entry for '{}' references unresolvable texture '{}'",
                             contributor.name(), filename);
                 }

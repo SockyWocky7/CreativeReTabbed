@@ -448,6 +448,21 @@ public final class SettingsCatalog {
         return String.valueOf(current);
     }
 
+    static Component invalidValue(Option option) {
+        String key = "creativeretabbed.settings.invalid.";
+        if (option.kind() == Kind.COLOR) {
+            return Component.translatable(key + "color");
+        }
+        if (option.kind() == Kind.TEXT && option.key().endsWith("Url")) {
+            return Component.translatable(key + "url");
+        }
+        var range = option.spec().getRange();
+        if (range != null) {
+            return Component.translatable(key + "range", range.getMin(), range.getMax());
+        }
+        return Component.translatable(key + "value", option.spec().getDefault());
+    }
+
     public static Object parse(Option option, String text) {
         String trimmed = text.trim();
         Object current = option.current();

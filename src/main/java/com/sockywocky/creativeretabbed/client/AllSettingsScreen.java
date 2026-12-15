@@ -113,6 +113,7 @@ public class AllSettingsScreen extends Screen {
 
     // Page and search state
     private Page page = Page.SETTINGS;
+    private double scrollBeforeMusic;
     private Page beforeMusic = Page.SETTINGS;
     private MusicPane musicPane;
     private String musicQuery = "";
@@ -303,14 +304,14 @@ public class AllSettingsScreen extends Screen {
         if (page == Page.MUSIC) {
             searchBox.setValue("");
             page = beforeMusic;
-            bar.reset();
-            infoPane.resetScroll();
             rebuild();
+            bar.jumpTo(scrollBeforeMusic);
             return;
         }
         beforeMusic = page;
-        clearSearch();
+        scrollBeforeMusic = bar.target();
         page = Page.MUSIC;
+        searchBox.setValue("");
         musicQuery = "";
         musicPane.setFilter("");
         musicPane.open();
@@ -925,6 +926,11 @@ public class AllSettingsScreen extends Screen {
                     sliderEditBox.setX(boxX + 4);
                     sliderEditBox.setY(boxY + (BOX_H - 8) / 2);
                     sliderEditBox.setWidth(boxW - 8);
+                    boolean valid = parseSliderValue(option, sliderEditBox.getValue()) != null;
+                    sliderEditBox.setTextColor(valid ? titleTextColor() : 0xFFD85B5B);
+                    if (!valid && inside(mouseX, mouseY, boxX, boxY, boxW, BOX_H)) {
+                        hoverTip = SettingsCatalog.invalidValue(option);
+                    }
                     sliderEditBox.render(g, mouseX, mouseY, 0f);
                     return;
                 }
@@ -972,6 +978,9 @@ public class AllSettingsScreen extends Screen {
         row.box.setY(y + (BOX_H - 8) / 2);
         row.box.frameX = x;
         row.box.frameY = y;
+        if (!row.box.valid && inside(mouseX, mouseY, x, y, boxFrameWidth(row), BOX_H)) {
+            hoverTip = SettingsCatalog.invalidValue(row.option);
+        }
         row.box.render(g, mouseX, mouseY, 0f);
     }
 
@@ -1042,6 +1051,8 @@ public class AllSettingsScreen extends Screen {
         if (parsed != null) {
             SettingsCatalog.apply(option, parsed);
             layoutRows();
+        } else {
+            Feedback.error(SettingsCatalog.invalidValue(option));
         }
     }
 
@@ -1051,19 +1062,14 @@ public class AllSettingsScreen extends Screen {
             return null;
         }
         try {
+            double input = Double.parseDouble(trimmed);
+            if (!Double.isFinite(input)) return null;
             if (option.current() instanceof Integer) {
-                ModConfigSpec.Range<Integer> range = option.spec().getRange();
-                int value = (int) Math.round(Double.parseDouble(trimmed));
-                if (range != null) {
-                    value = Mth.clamp(value, range.getMin(), range.getMax());
-                }
+                if (input < Integer.MIN_VALUE || input > Integer.MAX_VALUE) return null;
+                int value = (int) Math.round(input);
                 return SettingsCatalog.accepts(option, value) ? value : null;
             }
-            ModConfigSpec.Range<Double> range = option.spec().getRange();
-            double value = Math.round(Double.parseDouble(trimmed) * 100d) / 100d;
-            if (range != null) {
-                value = Mth.clamp(value, range.getMin(), range.getMax());
-            }
+            double value = Math.round(input * 100d) / 100d;
             return SettingsCatalog.accepts(option, value) ? value : null;
         } catch (NumberFormatException e) {
             return null;
@@ -1605,6 +1611,7 @@ public class AllSettingsScreen extends Screen {
             if (parsed != null) {
                 SettingsCatalog.stage(option, parsed);
             } else {
+                Feedback.error(SettingsCatalog.invalidValue(option));
                 refresh();
             }
         }

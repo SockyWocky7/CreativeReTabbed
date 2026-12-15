@@ -22,6 +22,7 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         List<Entry> entries, List<String> removed, boolean seeded) {
 
     // Constants
+    public static final int SECTION_NAME_LIMIT = 64;
     public static final String SLOT_PREFIX = "custom_";
 
     public record Entry(Integer section, String title, String item, String source) {

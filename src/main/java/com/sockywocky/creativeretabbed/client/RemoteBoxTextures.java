@@ -97,7 +97,7 @@ public final class RemoteBoxTextures {
 
     // Sync entry point
     public static void syncAsync() {
-        RemoteFetch.startDaemon("creativeretabbed-box-texture-sync", RemoteBoxTextures::sync, SYNC_STARTED);
+        RemoteFetch.startSync("creativeretabbed-box-texture-sync", RemoteBoxTextures::sync, SYNC_STARTED);
     }
 
     // Accessors

@@ -45,6 +45,26 @@ final class EditorImageImports {
         }
     }
 
+    static void deleteSavedImages(Set<String> bannerRefs, Set<String> boxRefs) {
+        Config.batch(() -> {
+            for (String ref : bannerRefs) {
+                if (BannerTextures.deleteFile(ref)) {
+                    ResourceLocation texture = BannerTextures.uploadId(ref.substring(5));
+                    Config.removeBannerReferences(ref);
+                    Config.clearAnimatedBanner(texture);
+                    if (Config.bannerAlwaysAnimates(texture)) {
+                        Config.setBannerAlwaysAnimates(texture, false);
+                    }
+                }
+            }
+            for (String ref : boxRefs) {
+                if (BoxTextures.deleteFile(ref)) {
+                    Config.removeBoxReferences(ref);
+                }
+            }
+        });
+    }
+
     void keep() {
         banners.clear();
         boxes.clear();

@@ -44,7 +44,7 @@ public final class UpdateCheck {
     // Construction
     private UpdateCheck() {}
 
-    private record RemoteVersion(String version_number, String[] game_versions, String[] loaders) {}
+    private record RemoteVersion(String version_number, String version_type, String[] game_versions, String[] loaders) {}
 
     // Dev override version
     private static final String FAKE_VERSION = "9.9.9";
@@ -130,7 +130,8 @@ public final class UpdateCheck {
             return null;
         }
         for (RemoteVersion version : versions) {
-            if (version == null || version.version_number() == null || version.version_number().isBlank()) {
+            if (version == null || !"release".equals(version.version_type())
+                    || version.version_number() == null || version.version_number().isBlank()) {
                 continue;
             }
             if (contains(version.game_versions(), mcVersion) && contains(version.loaders(), LOADER)) {

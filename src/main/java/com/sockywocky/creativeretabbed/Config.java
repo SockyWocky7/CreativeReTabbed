@@ -2608,19 +2608,31 @@ public class Config {
         save();
     }
 
-    public static void removeExtraPoolEntriesForRef(String ref) {
+    public static void removeBannerReferences(String ref) {
+        removeImageReferences(BANNERS, ref);
+        removeImageReferences(EXTRA_BANNER_POOL, ref);
+    }
+
+    public static void removeBoxReferences(String ref) {
+        removeImageReferences(BOX_TEXTURES, ref);
+    }
+
+    private static void removeImageReferences(ModConfigSpec.ConfigValue<List<? extends String>> store, String ref) {
         List<String> updated = new ArrayList<>();
         boolean changed = false;
-        for (String entry : EXTRA_BANNER_POOL.get()) {
+        for (String entry : store.get()) {
             String[] parts = entry.split("=", 2);
             if (parts.length == 2 && ref.equals(parts[1].trim())) {
                 changed = true;
-                continue;
+                if (store == BANNERS) {
+                    updated.add(parts[0].trim() + " = " + BANNER_NONE);
+                }
+            } else {
+                updated.add(entry);
             }
-            updated.add(entry);
         }
         if (changed) {
-            EXTRA_BANNER_POOL.set(updated);
+            store.set(updated);
             save();
         }
     }

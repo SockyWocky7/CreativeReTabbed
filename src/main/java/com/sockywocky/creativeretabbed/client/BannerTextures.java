@@ -380,17 +380,23 @@ public final class BannerTextures {
         REMOTE_FAILED.clear();
     }
 
-    public static void deleteFile(String ref) {
+    public static boolean deleteFile(String ref) {
         if (ref == null || !ref.startsWith("file:")) {
-            return;
+            return false;
         }
         String fileName = ref.substring(5);
-        invalidateUpload(fileName);
+        if (fileName.isBlank() || fileName.contains("/") || fileName.contains("\\")
+                || !fileName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+            return false;
+        }
         try {
             Files.deleteIfExists(BANNERS_DIR.resolve(fileName));
         } catch (IOException e) {
             ReTabbed.LOGGER.warn("[CRT] failed to delete banner image {}", fileName, e);
+            return false;
         }
+        invalidateUpload(fileName);
+        return true;
     }
 
     static void invalidateUpload(String fileName) {
@@ -432,9 +438,12 @@ public final class BannerTextures {
         }
     }
 
+    static ResourceLocation uploadId(String fileName) {
+        return ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "custom_banner/" + sanitizeStem(fileName));
+    }
+
     private static ResourceLocation loadFileAndCache(Path path, String fileName) {
-        ResourceLocation rl = ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID,
-                "custom_banner/" + sanitizeStem(fileName));
+        ResourceLocation rl = uploadId(fileName);
         try (InputStream in = Files.newInputStream(path)) {
             NativeImage resized = resizeForImport(NativeImage.read(in));
             FILE_HEIGHTS.put(rl, resized.getHeight());

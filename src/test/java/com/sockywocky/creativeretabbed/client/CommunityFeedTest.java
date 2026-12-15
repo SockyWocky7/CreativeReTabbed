@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -87,9 +89,55 @@ class CommunityFeedTest {
     }
 
     @Test
+    void feedCanRestartAfterCompletionButDoesNotOverlap() throws InterruptedException {
+        var running = new AtomicBoolean();
+        var started = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        var calls = new AtomicInteger();
+        RemoteFetch.startSync("feed-test", () -> {
+            calls.incrementAndGet();
+            started.countDown();
+            try {
+                finish.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, running);
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            RemoteFetch.startSync("feed-duplicate", calls::incrementAndGet, running);
+        } finally {
+            finish.countDown();
+        }
+        for (int i = 0; i < 500 && running.get(); i++) Thread.sleep(5);
+        assertFalse(running.get());
+        var restarted = new CountDownLatch(1);
+        RemoteFetch.startSync("feed-restart", () -> {
+            calls.incrementAndGet();
+            restarted.countDown();
+        }, running);
+        assertTrue(restarted.await(5, TimeUnit.SECONDS));
+        assertEquals(2, calls.get());
+    }
+
+    @Test
+    void skipsPrereleasesAndUnclassifiedVersions() {
+        String feed = """
+                [
+                  {"version_number":"4","loaders":["neoforge"],"game_versions":["1.21.1"]},
+                  {"version_number":"3","version_type":"alpha","loaders":["neoforge"],"game_versions":["1.21.1"]},
+                  {"version_number":"2","version_type":"beta","loaders":["neoforge"],"game_versions":["1.21.1"]},
+                  {"version_number":"1","version_type":"release","loaders":["neoforge"],"game_versions":["1.21.1"]}
+                ]
+                """;
+        assertEquals("1", UpdateCheck.findRelease(id -> feed, "1.21.1").version());
+        assertNull(UpdateCheck.findRelease(id -> feed.replace("release", "beta"), "1.21.1"));
+    }
+
+    @Test
     void modrinthPrefersCompatibleCrtAndFallsBackToOriginalProject() {
         String release = """
-                [{"version_number":"2.0","loaders":["neoforge"],"game_versions":["1.21.1"]}]
+                [{"version_number":"2.0","version_type":"release","loaders":["neoforge"],"game_versions":["1.21.1"]}]
                 """;
         List<String> calls = new ArrayList<>();
         var crt = UpdateCheck.findRelease(id -> {

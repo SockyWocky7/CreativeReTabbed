@@ -12,6 +12,21 @@ class BannerSeenTest {
     @TempDir Path dir;
 
     @Test
+    void unavailablePreviewDoesNotLeaveABadgeOrMarkItSeen() {
+        BannerSeen history = new BannerSeen(dir.resolve("seen.json"));
+        history.baseline(Set.of("original.png"));
+        Set<String> files = Set.of("bad.png", "good.png");
+        history.available(files);
+        history.unavailable("bad.png");
+        assertEquals(Set.of("good.png"), history.pending());
+        history.hover("good.png");
+        assertTrue(history.pending().isEmpty());
+        history.available(files);
+        assertEquals(Set.of("bad.png"), history.pending());
+        history.saved().join();
+    }
+
+    @Test
     void firstManifestIncludesDelayedDownloads() {
         BannerSeen history = new BannerSeen(dir.resolve("seen.json"));
         history.baseline(Set.of());

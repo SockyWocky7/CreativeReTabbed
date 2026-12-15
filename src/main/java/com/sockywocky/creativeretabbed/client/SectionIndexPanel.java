@@ -245,11 +245,7 @@ public final class SectionIndexPanel {
             return false;
         }
         float max = SKIN.maxScroll(screen, ids.size());
-        float current = Mth.clamp((float) panelScroll.target(), 0f, max);
         float wanted = Mth.clamp((float) (panelScroll.target() - scrollY * SKIN.wheelStep()), 0f, max);
-        if (wanted == current) {
-            return false;
-        }
         panelScroll.setTarget(wanted);
         return true;
     }
@@ -462,8 +458,9 @@ public final class SectionIndexPanel {
         }
         int index = railCellAt(screen, mouseX, mouseY);
         if (index >= 0 && button == 0) {
+            ResourceLocation target = ids.get(index);
             CreativeTabTools.closeForJump(screen);
-            jumpTo(screen, ids.get(index));
+            jumpTo(screen, target);
             Feedback.click();
         }
         return true;
@@ -636,7 +633,9 @@ public final class SectionIndexPanel {
         List<Component> keptTitles = new ArrayList<>();
         List<ItemStack> keptIcons = new ArrayList<>();
         for (int i = 0; i < allIds.size(); i++) {
-            if (allTitles.get(i).getString().toLowerCase(Locale.ROOT).contains(query)) {
+            if (allTitles.get(i).getString().toLowerCase(Locale.ROOT).contains(query)
+                    || ftsSections.get(i).items().getStacks().stream()
+                            .anyMatch(stack -> CreativeTabTools.matchesItem(stack, query))) {
                 keptSections.add(ftsSections.get(i));
                 keptIds.add(allIds.get(i));
                 keptTitles.add(allTitles.get(i));

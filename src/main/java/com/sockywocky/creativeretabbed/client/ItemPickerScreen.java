@@ -35,6 +35,7 @@ public class ItemPickerScreen extends Screen {
 
         int top = MenuLayout.nextRow(MenuLayout.ROW_1);
         int bottom = MenuLayout.listBottom(this.height, 0);
+        draggingScrollbar = false;
         grid = new ItemGridWidget(x, top, w, bottom - top);
         grid.setEntries(ItemLibrary.search(""));
         grid.setOnClick(entry -> {
@@ -45,6 +46,36 @@ public class ItemPickerScreen extends Screen {
 
         addRenderableWidget(GlassButton.of(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(x, MenuLayout.doneY(this.height), w, MenuLayout.ROW_H).build());
+    }
+
+    private boolean draggingScrollbar;
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (button == 0 && grid.overScrollbar(x, y)) {
+            draggingScrollbar = true;
+            grid.dragScrollbar(y);
+            return true;
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (button == 0 && draggingScrollbar) {
+            grid.dragScrollbar(y);
+            return true;
+        }
+        return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0 && draggingScrollbar) {
+            draggingScrollbar = false;
+            return true;
+        }
+        return super.mouseReleased(x, y, button);
     }
 
     // Closing

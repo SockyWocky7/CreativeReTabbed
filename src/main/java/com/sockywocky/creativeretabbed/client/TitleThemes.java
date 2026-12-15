@@ -110,7 +110,7 @@ public final class TitleThemes {
 
     // Remote sync
     public static void syncAsync() {
-        RemoteFetch.startDaemon("creativeretabbed-title-theme-sync", TitleThemes::sync, SYNC_STARTED);
+        RemoteFetch.startSync("creativeretabbed-title-theme-sync", TitleThemes::sync, SYNC_STARTED);
     }
 
     public static int clearCache() {

@@ -45,6 +45,7 @@ import com.sockywocky.creativeretabbed.perf.PerfLog;
 
 import java.util.List;
 
+import net.minecraft.ChatFormatting;
 import org.lwjgl.glfw.GLFW;
 
 import net.minecraft.client.KeyMapping;
@@ -73,6 +74,8 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
+
+import javax.swing.*;
 
 @Mod(value = ReTabbed.MODID, dist = Dist.CLIENT)
 public class ReTabbedClient {
@@ -122,6 +125,8 @@ public class ReTabbedClient {
 
     private static boolean done = false;
     private static boolean remoteSyncStarted = false;
+    private static boolean bannersEnabled;
+    private static boolean boxesEnabled;
     private static ClientLevel lastSeenLevel;
     private static Object organizedFor;
     private static int stableTicks = 0;
@@ -389,15 +394,23 @@ public class ReTabbedClient {
         if (!remoteSyncStarted) {
             remoteSyncStarted = true;
             RemoteBanners.loadCacheFromDisk();
-            RemoteBanners.syncAsync();
             RemoteBannerPools.loadCacheFromDisk();
-            RemoteBannerPools.syncAsync();
             RemoteBoxTextures.loadCacheFromDisk();
-            RemoteBoxTextures.syncAsync();
             TitleThemes.loadCacheFromDisk();
-            TitleThemes.syncAsync();
             UpdateCheck.syncAsync();
         }
+        boolean banners = Config.fetchOnlineBanners();
+        boolean boxes = Config.fetchOnlineBoxTextures();
+        if (banners && !bannersEnabled) {
+            RemoteBanners.syncAsync();
+            RemoteBannerPools.syncAsync();
+            TitleThemes.syncAsync();
+        }
+        if (boxes && !boxesEnabled) {
+            RemoteBoxTextures.syncAsync();
+        }
+        bannersEnabled = banners;
+        boxesEnabled = boxes;
 
         // Wait for the world to settle
         if (mc.level == null || mc.player == null) {
@@ -436,11 +449,22 @@ public class ReTabbedClient {
         if (succeeded) {
             EmiPlusPlusCompat.refreshTabs();
         }
-        if (succeeded || organizeAttempts >= MAX_ORGANIZE_ATTEMPTS) {
+        boolean reachedLimit = organizeAttempts >= MAX_ORGANIZE_ATTEMPTS;
+        if (shouldWarnPlayer(succeeded, reachedLimit)) {
+            mc.player.displayClientMessage(
+                    Component.translatable("creativeretabbed.organize.failed")
+                        .withStyle(ChatFormatting.RED),
+                    false
+            );
+        }
+        if (succeeded || reachedLimit) {
             done = true;
             organizedFor = mc.level.registryAccess();
         } else {
             stableTicks = 0;
         }
+    }
+    static boolean shouldWarnPlayer(boolean succeeded, boolean reachedLimit) {
+        return !succeeded && reachedLimit;
     }
 }

@@ -1,6 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -211,17 +212,23 @@ public final class BoxTextures {
     }
 
     // Uploads
-    public static void deleteFile(String ref) {
+    public static boolean deleteFile(String ref) {
         if (ref == null || !ref.startsWith("file:")) {
-            return;
+            return false;
         }
         String fileName = ref.substring(5);
-        invalidateUpload(fileName);
+        if (fileName.isBlank() || fileName.contains("/") || fileName.contains("\\")
+                || !fileName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+            return false;
+        }
         try {
             Files.deleteIfExists(BOX_DIR.resolve(fileName));
         } catch (IOException e) {
             ReTabbed.LOGGER.warn("[CRT] failed to delete box texture image {}", fileName, e);
+            return false;
         }
+        invalidateUpload(fileName);
+        return true;
     }
 
     static void invalidateUpload(String fileName) {

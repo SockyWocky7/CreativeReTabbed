@@ -50,6 +50,13 @@ final class BannerSeen {
         return pending;
     }
 
+    synchronized void unavailable(String filename) {
+        if (!pending.contains(filename)) return;
+        Set<String> next = new HashSet<>(pending);
+        next.remove(filename);
+        pending = Set.copyOf(next);
+    }
+
     synchronized void hover(String filename) {
         if (!pending.contains(filename)) return;
         seen.add(filename);

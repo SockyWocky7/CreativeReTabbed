@@ -1062,18 +1062,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
     }
 
     private void deletePending() {
-        for (String ref : pendingBannerDeletes) {
-            ResourceLocation texture = BannerTextures.resolve(ref);
-            BannerTextures.deleteFile(ref);
-            if (texture != null) {
-                Config.clearAnimatedBanner(texture);
-                BannerAnimation.invalidate(texture);
-            }
-            Config.removeExtraPoolEntriesForRef(ref);
-        }
-        for (String ref : pendingBoxDeletes) {
-            BoxTextures.deleteFile(ref);
-        }
+        EditorImageImports.deleteSavedImages(pendingBannerDeletes, pendingBoxDeletes);
         pendingBannerDeletes.clear();
         pendingBoxDeletes.clear();
     }

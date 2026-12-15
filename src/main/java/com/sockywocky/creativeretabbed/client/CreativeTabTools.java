@@ -9,6 +9,9 @@ import org.lwjgl.glfw.GLFW;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 
+import net.mcexpanded.fancytabsections.FancyTabSections;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStackLinkedSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -206,15 +209,28 @@ public final class CreativeTabTools extends AbstractWidget {
         return text.trim().toLowerCase(Locale.ROOT);
     }
 
+    static boolean matchesItem(ItemStack stack, String needle) {
+        return stack != null && !stack.isEmpty() && normalized(stack.getHoverName().getString()).contains(needle);
+    }
+
     public static Collection<ItemStack> filter(Collection<ItemStack> items) {
         if (!filtering() || items == null) {
             return items;
         }
         String needle = normalized(query);
+        var tabId = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(selectedTab());
+        var sections = FancyTabSections.REGISTERED_TABS.get(tabId);
+        var byTitle = ItemStackLinkedSet.createTypeAndComponentsSet();
+        if (sections != null) {
+            for (var section : sections) {
+                if (normalized(CrtSection.titleOf(section).getString()).contains(needle)) {
+                    byTitle.addAll(section.items().getStacks());
+                }
+            }
+        }
         List<ItemStack> out = new ArrayList<>();
         for (ItemStack stack : items) {
-            if (stack != null && !stack.isEmpty()
-                    && stack.getHoverName().getString().toLowerCase(Locale.ROOT).contains(needle)) {
+            if (matchesItem(stack, needle) || (stack != null && !stack.isEmpty() && byTitle.contains(stack))) {
                 out.add(stack);
             }
         }

@@ -54,7 +54,7 @@ class PresetsTest {
     void legacyAndBuiltInPresetsStillLoad() throws IOException {
         for (String name : List.of("default", "default_gradient", "colored", "colored_gradient", "images", "barebones")) {
             try (var stream = getClass().getResourceAsStream("/assets/creativeretabbed/presets/" + name + ".json");
-                    var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                 var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
                 var preset = Presets.parse(reader);
                 assertNull(preset.studio(), name);
                 assertEquals(name.equals("images"), preset.images(), name);
@@ -157,10 +157,9 @@ class PresetsTest {
         assertTrue(TabLayoutStore.all().isEmpty());
     }
 
-    @Test
-    void applyingExportRestoresCapturedStudioSettingsAndLayouts() throws IOException {
+    private static ConfigTracker loadConfig() {
         IModInfo info = (IModInfo) Proxy.newProxyInstance(IModInfo.class.getClassLoader(),
-                new Class<?>[] {IModInfo.class}, (proxy, method, args) -> {
+                new Class<?>[]{IModInfo.class}, (proxy, method, args) -> {
                     if (method.getName().equals("getModId")) {
                         return "creativeretabbed";
                     }
@@ -175,6 +174,47 @@ class PresetsTest {
         ConfigTracker tracker = new ConfigTracker();
         tracker.registerConfig(ModConfig.Type.SERVER, Config.spec(), container);
         tracker.loadDefaultServerConfigs();
+        return tracker;
+    }
+
+    @Test
+    void deletingSharedUploadsClearsOnlyMatchingReferences() throws IOException {
+        ConfigTracker tracker = loadConfig();
+        try {
+            String ref = "file:shared.png";
+            String keep = "test:other = file:shared.png.bak.png";
+            var entries = List.of("test:first = " + ref, "test:second=" + ref, keep);
+            Config.BANNERS.set(entries);
+            Config.EXTRA_BANNER_POOL.set(entries);
+            Config.BOX_TEXTURES.set(entries);
+            var texture = ResourceLocation.parse("creativeretabbed:custom_banner/shared");
+            Config.setAnimatedBanner(texture, 4);
+            Config.setBannerAlwaysAnimates(texture, true);
+            Path banner = Files.createDirectories(BannerTextures.BANNERS_DIR).resolve("shared.png");
+            Path box = Files.createDirectories(BoxTextures.BOX_DIR).resolve("shared.png");
+            Files.createFile(banner);
+            Files.createFile(box);
+
+            EditorImageImports.deleteSavedImages(Set.of(ref), Set.of());
+            assertFalse(Files.exists(banner));
+            assertTrue(Files.exists(box));
+            assertEquals(List.of("test:first = none", "test:second = none", keep), Config.BANNERS.get());
+            assertEquals(List.of(keep), Config.EXTRA_BANNER_POOL.get());
+            assertEquals(entries, Config.BOX_TEXTURES.get());
+            assertNull(Config.animatedFrameTicks(texture));
+            assertFalse(Config.bannerAlwaysAnimates(texture));
+
+            EditorImageImports.deleteSavedImages(Set.of(), Set.of(ref));
+            assertFalse(Files.exists(box));
+            assertEquals(List.of(keep), Config.BOX_TEXTURES.get());
+        } finally {
+            tracker.unloadConfigs(ModConfig.Type.SERVER);
+        }
+    }
+
+    @Test
+    void applyingExportRestoresCapturedStudioSettingsAndLayouts() throws IOException {
+        ConfigTracker tracker = loadConfig();
         TabLayoutStore.load();
         try {
             var tab = TabLayout.empty(TabLayout.idForSlot(9), "Wood", "minecraft:oak_log")
@@ -240,6 +280,17 @@ class PresetsTest {
             TabLayoutStore.replaceAll(List.of());
             tracker.unloadConfigs(ModConfig.Type.SERVER);
         }
+    }
+
+    @Test
+    void missingPresetImageIsRejected(@TempDir Path folder) {
+        List<String> entries = List.of(
+                "minecraft:building_blocks = file:missing.png"
+        );
+
+        assertThrows(IOException.class, () -> {
+            PresetImages.capture(folder, entries);
+        });
     }
 
     @Test
