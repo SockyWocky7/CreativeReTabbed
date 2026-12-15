@@ -67,6 +67,15 @@ public final class ForeignSections {
         return tabId != null && SNAPSHOTS.containsKey(tabId);
     }
 
+    public static List<Section<?>> originalOf(ResourceLocation tabId) {
+        List<Section<?>> snapshot = snapshot(tabId);
+        if (snapshot != null) {
+            return snapshot;
+        }
+        List<Section<?>> registered = FancyTabSections.REGISTERED_TABS.getOrDefault(tabId, List.of());
+        return registered.stream().anyMatch(CrtSection.class::isInstance) ? List.of() : registered;
+    }
+
     public static Set<ResourceLocation> snapshotTabs() {
         return Set.copyOf(SNAPSHOTS.keySet());
     }

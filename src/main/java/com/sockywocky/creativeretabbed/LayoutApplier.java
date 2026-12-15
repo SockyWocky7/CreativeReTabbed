@@ -95,6 +95,7 @@ public final class LayoutApplier {
 
     // Applying a layout
     public static void apply(BuildCreativeModeTabContentsEvent event, ResourceLocation tabId) {
+        OriginalTabContents.beginLayout(event);
         TabLayout layout = TabLayoutStore.byId(tabId);
         if (layout == null || layout.isCustom() || !layout.seeded()) {
             return;
@@ -150,6 +151,9 @@ public final class LayoutApplier {
             CreativeModeTab.TabVisibility visibility = visibility(added, added && event.getSearchEntries().contains(stack));
             try {
                 event.accept(stack, visibility);
+                if (visibility == CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS) {
+                    OriginalTabContents.addedByLayout(event, stack);
+                }
             } catch (IllegalArgumentException e) {
                 ReTabbed.LOGGER.debug("[CRT] could not re-add {} to {}", stack, tabId);
             }

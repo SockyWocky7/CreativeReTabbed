@@ -6,6 +6,7 @@ import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
 import com.sockywocky.creativeretabbed.client.SectionIndexPanel;
 import com.sockywocky.creativeretabbed.client.ScreenNav;
+import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.nativesections.DeclaredLooks;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -139,7 +140,7 @@ public class ReTabbedClient {
         RebuildLogFilter.install();
         DeclaredLooks.install(NativeRegistry::lookFor);
         NativeHostHooks.install(NativeRegistry::isConvertedHost, NativeRegistry::isBareForeignHost,
-                NativeRegistry::searchOnly);
+                NativeRegistry::searchOnly, ForeignSections::originalOf);
 
         container.registerExtensionPoint(IConfigScreenFactory.class,
                 (modContainer, parent) -> {

@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
+import com.sockywocky.creativeretabbed.OriginalTabContents;
 
 import net.minecraft.world.item.CreativeModeTab;
 
@@ -15,10 +16,10 @@ import net.minecraft.world.item.CreativeModeTab;
         remap = false)
 public class InItemGroupAttributeTypeMixin {
 
-    // Include folded tabs in filter attributes
+    // List the original tabs
     @WrapOperation(method = "getAllAttributes", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/item/CreativeModeTabs;tabs()Ljava/util/List;"))
     private List<CreativeModeTab> creativeretabbed$includeFoldedTabs(Operation<List<CreativeModeTab>> original) {
-        return AbsorbedTabs.unfiltered(original::call);
+        return OriginalTabContents.tabs(AbsorbedTabs.unfiltered(original::call));
     }
 }

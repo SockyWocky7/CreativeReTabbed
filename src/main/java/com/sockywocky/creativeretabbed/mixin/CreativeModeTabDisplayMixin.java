@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 
+import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
@@ -20,6 +21,9 @@ public abstract class CreativeModeTabDisplayMixin {
     // Override the tab name
     @Inject(method = "getDisplayName", at = @At("HEAD"), cancellable = true)
     private void creativeretabbed$nameOverride(CallbackInfoReturnable<Component> cir) {
+        if (AbsorbedTabs.unfiltered()) {
+            return;
+        }
         ResourceLocation id = creativeretabbed$id();
         Component override = TabLayoutStore.hasOverrides() ? TabLayoutStore.nameOverride(id) : null;
         if (override == null) {

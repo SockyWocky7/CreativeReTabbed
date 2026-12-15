@@ -14,6 +14,8 @@ import dev.simulated_team.simulated.service.SimTabService;
 import foundry.veil.api.client.color.Color;
 import foundry.veil.api.client.color.Colorc;
 
+import com.sockywocky.creativeretabbed.OriginalTabContents;
+
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -79,6 +81,7 @@ public final class SimulatedSource {
         capturing = true;
         try {
             SimulatedCreativeTab.processItems(display::add, search::add);
+            OriginalTabContents.recordStacks(SimTabService.INSTANCE.getCreativeTab(), search);
         } finally {
             capturing = false;
         }

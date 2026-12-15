@@ -45,6 +45,7 @@
 - Fixed items going missing from sections when a mod's tab filled in late. Sections now pick up items added later.
 - Fixed items from another section going over into other sections.
 - Fixed search and Create's "in item group" filter not working on folded tabs.
+- Fixed Create's "in item group" filter changing or breaking when tabs are opened, combined, renamed or edited. It now always uses each tab's original items and name.
 - Fixed a second world or server keeping the first world's items. Tabs are now re-sorted on join.
 - Fixed tab layouts being wiped by a crash. A broken save file is now backed up instead of overwritten.
 - Fixed low FPS in the creative menu with lots of sections.
