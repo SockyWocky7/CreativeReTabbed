@@ -459,7 +459,7 @@ public final class IconAtlas {
         }
         try {
             g.flush();
-            try (GlScope scope = GlScope.capture()) {
+            try (GlScope scope = GlScope.captureOnScreen()) {
                 paintQuads(g);
             }
         } catch (Throwable t) {

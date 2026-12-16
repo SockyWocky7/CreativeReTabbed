@@ -1,6 +1,9 @@
 {
   "create:base": {
-    "textColor": "#FFFFE3A1",
-    "textSecondaryColor": "#FFD9986A"
+    "textColor": "#FFF6F5F5|#FFABEEFF|VERTICAL|v2:s:L;a:0.5,0;b:0.5,1;p:SMOOTH;n:4;f:1;m:RGB;c:FFF6F5F5@0.0034,FFABEEFF@1",
+    "textSecondaryColor": "#FFB5B5B5|#FF76E3FF|VERTICAL|v2:s:L;a:0.5,0;b:0.5,1;p:SMOOTH;n:4;f:1;m:RGB;c:FFB5B5B5@0,FF76E3FF@1",
+    "textOutlineColor": "#FF1A2C6B",
+    "textShadow": false,
+    "boxColor": "#640B1222"
   }
 }

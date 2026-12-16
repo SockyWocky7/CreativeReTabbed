@@ -29,10 +29,14 @@ public final class GlScope implements AutoCloseable {
 
     // Construction
     public static GlScope capture() {
-        return new GlScope();
+        return new GlScope(true);
     }
 
-    private GlScope() {
+    public static GlScope captureOnScreen() {
+        return new GlScope(false);
+    }
+
+    private GlScope(boolean offScreen) {
         framebuffer = GlStateManager.getBoundFramebuffer();
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
         shaderColor = RenderSystem.getShaderColor().clone();
@@ -46,7 +50,9 @@ public final class GlScope implements AutoCloseable {
         depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);
-        GlStateManager._disableScissorTest();
+        if (offScreen) {
+            GlStateManager._disableScissorTest();
+        }
     }
 
     // Restoring state

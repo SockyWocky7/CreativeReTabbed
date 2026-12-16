@@ -263,7 +263,7 @@ final class LayerDraft {
                 yield new Layer(kind, spec == null ? Fill.OFF : spec.isGradient() ? Fill.GRADIENT : Fill.SOLID, shown);
             }
             case OUTLINE -> {
-                ColorSpec spec = baseline ? null : Config.textOutlineColorFor(id);
+                ColorSpec spec = baseline ? Config.textOutlineColorBaseline(id) : Config.textOutlineColorFor(id);
                 ColorSpec shown = spec != null ? spec : Config.defaultTextOutlineSpec();
                 yield new Layer(kind, spec == null ? Fill.OFF : spec.isGradient() ? Fill.GRADIENT : Fill.SOLID, shown);
             }
@@ -462,10 +462,12 @@ final class LayerDraft {
 
         // Outline
         Layer outline = layer(Kind.OUTLINE);
-        if (outline.on()) {
-            Config.setTextOutlineColor(id, outline.spec());
-        } else {
+        if (!outline.on()) {
+            Config.hideTextOutlineColor(id);
+        } else if (OverrideDiff.sameSpec(outline.spec(), Config.textOutlineColorBaseline(id))) {
             Config.clearTextOutlineColor(id);
+        } else {
+            Config.setTextOutlineColor(id, outline.spec());
         }
         Config.setTextOutlineSquare(id, outline.on() && outlineSquare);
 

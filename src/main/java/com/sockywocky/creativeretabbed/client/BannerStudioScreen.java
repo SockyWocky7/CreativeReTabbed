@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -59,6 +60,9 @@ public final class BannerStudioScreen extends Screen
     private record PreviewKey(StudioDoc doc, WallLayout layout, int w, int h) {}
 
     private record Label(AbstractWidget widget, Supplier<Component> text) {}
+
+    private static final int CELL_PAD = 6;
+    private final Map<AbstractWidget, Integer> cellWidths = new IdentityHashMap<>();
 
     // Document state
     private StudioDoc doc;
@@ -133,7 +137,6 @@ public final class BannerStudioScreen extends Screen
         areaX = M + TOOL + M;
         areaY = TOP;
         areaW = this.width - M - areaX;
-        areaH = this.height - M - ROW * 2 - GAP - M - areaY;
         initRail();
         initStrip();
     }
@@ -184,50 +187,67 @@ public final class BannerStudioScreen extends Screen
     private void initStrip() {
         int x0 = areaX;
         int w = areaW;
-        int y1 = this.height - M - ROW * 2 - GAP;
-        int y2 = this.height - M - ROW;
+        cellWidths.clear();
         List<AbstractWidget> row1 = new ArrayList<>();
-        row1.add(GlassButton.of(Component.translatable(K + "look"), this::openLook).size(10, ROW).build());
-        row1.add(labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), this::cyclePool, this::cyclePool),
-                () -> Component.translatable(K + "pool", Component.translatable(
-                        doc.pool() == StudioDoc.Pool.ALL ? K + "pool.all" : K + "pool.installed"))));
-        row1.add(labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), this::cycleSampling,
+        row1.add(sized(GlassButton.of(Component.translatable(K + "look"), this::openLook).size(10, ROW).build(),
+                Component.translatable(K + "look")));
+        row1.add(sized(labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), this::cyclePool,
+                this::cyclePool), () -> Component.translatable(K + "pool", Component.translatable(
+                        doc.pool() == StudioDoc.Pool.ALL ? K + "pool.all" : K + "pool.installed"))),
+                Component.translatable(K + "pool", Component.translatable(K + "pool.all")),
+                Component.translatable(K + "pool", Component.translatable(K + "pool.installed"))));
+        row1.add(sized(labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), this::cycleSampling,
                 this::cycleSampling), () -> Component.translatable(K + "sampling",
                 Component.translatable(doc.sampling() == StudioDoc.Sampling.PER_BANNER
-                        ? K + "sampling.perBanner" : K + "sampling.continuous"))));
-        row1.add(slider(1, 16, () -> doc.scale(), v -> edit(doc.withScale((float) v)),
+                        ? K + "sampling.perBanner" : K + "sampling.continuous"))),
+                Component.translatable(K + "sampling", Component.translatable(K + "sampling.perBanner")),
+                Component.translatable(K + "sampling", Component.translatable(K + "sampling.continuous"))));
+        row1.add(sized(slider(1, 16, () -> doc.scale(), v -> edit(doc.withScale((float) v)),
                 v -> Math.round(v * 10) / 10.0, v -> {
                     String n = v == Math.rint(v) ? String.format(Locale.ROOT, "%.0fx", v)
                             : String.format(Locale.ROOT, "%.1fx", v);
                     return v == Math.rint(v) ? Component.translatable(K + "scale", n)
                             : Component.translatable(K + "scale", Component.translatable(K + "scale.uneven", n));
-                }));
-        row1.add(slider(-90, 90, () -> doc.rotation(), v -> edit(doc.withRotation((float) v)), Math::rint,
-                v -> Component.translatable(K + "rotation", Math.round(v))));
-        row1.add(slider(0, 8, () -> doc.colGap(), v -> edit(doc.withGaps((float) v, (float) v)), Math::rint,
-                v -> Component.translatable(K + "gap", Math.round(v))));
-        row1.add(slider(0, 1, () -> doc.stagger(), v -> edit(doc.withStagger((float) v)),
-                v -> Math.round(v * 100) / 100.0, v -> Component.translatable(K + "stagger", Math.round(v * 100))));
-        layoutRow(row1, x0, y1, w);
+                }), Component.translatable(K + "scale", "16x"),
+                Component.translatable(K + "scale", Component.translatable(K + "scale.uneven", "2.5x"))));
+        row1.add(sized(slider(-90, 90, () -> doc.rotation(), v -> edit(doc.withRotation((float) v)), Math::rint,
+                v -> Component.translatable(K + "rotation", Math.round(v))),
+                Component.translatable(K + "rotation", -90)));
+        row1.add(sized(slider(0, 8, () -> doc.colGap(), v -> edit(doc.withGaps((float) v, (float) v)), Math::rint,
+                v -> Component.translatable(K + "gap", Math.round(v))),
+                Component.translatable(K + "gap", 8)));
+        row1.add(sized(slider(0, 1, () -> doc.stagger(), v -> edit(doc.withStagger((float) v)),
+                v -> Math.round(v * 100) / 100.0, v -> Component.translatable(K + "stagger", Math.round(v * 100))),
+                Component.translatable(K + "stagger", 100)));
 
         List<AbstractWidget> row2 = new ArrayList<>();
-        row2.add(GlassButton.of(Component.translatable(K + "reroll"), b -> reroll()).size(10, ROW).build());
+        row2.add(sized(GlassButton.of(Component.translatable(K + "reroll"), b -> reroll()).size(10, ROW).build(),
+                Component.translatable(K + "reroll")));
         Button seed = GlassButton.of(Component.empty(), b -> openSeed(b)).size(10, ROW).build();
-        row2.add(labelled(seed, () -> Component.translatable(K + "seed", Long.toString(doc.seed()))));
-        row2.add(GlassButton.of(Component.translatable(K + "adjust"), this::openAdjust).size(10, ROW).build());
+        row2.add(sized(labelled(seed, () -> Component.translatable(K + "seed", Long.toString(doc.seed()))),
+                Component.translatable(K + "seed", "00000000")));
+        row2.add(sized(GlassButton.of(Component.translatable(K + "adjust"), this::openAdjust).size(10, ROW).build(),
+                Component.translatable(K + "adjust")));
         canvasButton = labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), () -> cycleCanvas(1),
                 () -> cycleCanvas(-1)), () -> Component.translatable(K + "canvas", canvasLabel()));
-        row2.add(canvasButton);
+        row2.add(sized(canvasButton, Component.translatable(K + "canvas", "0000x0000")));
         if (doc.mask() == StudioDoc.Mask.ROUNDED) {
-            row2.add(slider(0, 0.5, () -> doc.cornerRadius(), v -> edit(doc.withCornerRadius((float) v)),
-                    v -> Math.round(v * 100) / 100.0, v -> Component.translatable(K + "corner", Math.round(v * 100))));
+            row2.add(sized(slider(0, 0.5, () -> doc.cornerRadius(), v -> edit(doc.withCornerRadius((float) v)),
+                    v -> Math.round(v * 100) / 100.0, v -> Component.translatable(K + "corner", Math.round(v * 100))),
+                    Component.translatable(K + "corner", 50)));
         }
-        row2.add(labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), () -> cycleBackground(1),
+        Component[] backgrounds = new Component[StudioDoc.Background.values().length];
+        for (StudioDoc.Background value : StudioDoc.Background.values()) {
+            backgrounds[value.ordinal()] = Component.translatable(K + "background",
+                    Component.translatable(K + "background." + value.name().toLowerCase(Locale.ROOT)));
+        }
+        row2.add(sized(labelled(new CycleActionButton(0, 0, 10, ROW, Component.empty(), () -> cycleBackground(1),
                 () -> cycleBackground(-1)), () -> Component.translatable(K + "background",
-                Component.translatable(K + "background." + doc.background().name().toLowerCase(Locale.ROOT)))));
+                Component.translatable(K + "background." + doc.background().name().toLowerCase(Locale.ROOT)))),
+                backgrounds));
         exportButton = GlassButton.of(Component.translatable(K + "export"), b -> export()).size(10, ROW).build();
-        row2.add(exportButton);
-        layoutRow(row2, x0, y2, w);
+        row2.add(sized(exportButton, Component.translatable(K + "export")));
+        layoutStrip(row1, row2, x0, w);
         refreshLabels();
     }
 
@@ -243,13 +263,58 @@ public final class BannerStudioScreen extends Screen
         return new LayerWidgets.ValueSlider(0, 0, 10, ROW, min, max, get, set, snap, message);
     }
 
+    private AbstractWidget sized(AbstractWidget widget, Component... labels) {
+        int widest = 0;
+        for (Component label : labels) {
+            widest = Math.max(widest, this.font.width(label));
+        }
+        cellWidths.put(widget, widest + CELL_PAD * 2);
+        return widget;
+    }
+
+    private int neededWidth(List<AbstractWidget> row) {
+        int total = GAP * (row.size() - 1);
+        for (AbstractWidget widget : row) {
+            total += cellWidths.get(widget);
+        }
+        return total;
+    }
+
+    private void layoutStrip(List<AbstractWidget> first, List<AbstractWidget> second, int x0, int w) {
+        List<List<AbstractWidget>> rows = new ArrayList<>();
+        if (neededWidth(first) <= w && neededWidth(second) <= w) {
+            rows.add(first);
+            rows.add(second);
+        } else {
+            List<AbstractWidget> all = new ArrayList<>(first);
+            all.addAll(second);
+            List<AbstractWidget> row = new ArrayList<>();
+            for (AbstractWidget widget : all) {
+                row.add(widget);
+                if (row.size() > 1 && neededWidth(row) > w) {
+                    row.remove(row.size() - 1);
+                    rows.add(row);
+                    row = new ArrayList<>(List.of(widget));
+                }
+            }
+            rows.add(row);
+        }
+        int height = rows.size() * ROW + (rows.size() - 1) * GAP;
+        areaH = this.height - M - height - M - areaY;
+        int y = this.height - M - height;
+        for (List<AbstractWidget> row : rows) {
+            layoutRow(row, x0, y, w);
+            y += ROW + GAP;
+        }
+    }
+
     private void layoutRow(List<AbstractWidget> row, int x0, int y, int w) {
         int n = row.size();
-        int each = (w - GAP * (n - 1)) / n;
+        int spare = (w - neededWidth(row)) / n;
         int x = x0;
         for (int i = 0; i < n; i++) {
             AbstractWidget widget = row.get(i);
-            int ww = i == n - 1 ? x0 + w - x : each;
+            int ww = i == n - 1 ? x0 + w - x : cellWidths.get(widget) + spare;
             widget.setX(x);
             widget.setY(y);
             widget.setWidth(ww);

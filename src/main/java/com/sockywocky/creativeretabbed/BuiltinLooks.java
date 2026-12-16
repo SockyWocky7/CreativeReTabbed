@@ -20,7 +20,8 @@ public final class BuiltinLooks {
     private static final String RESOURCE = "/assets/" + ReTabbed.MODID + "/default_looks.json";
     private static final Type MAP_TYPE = new TypeToken<Map<String, Entry>>() {}.getType();
 
-    private record Entry(String textColor, String textSecondaryColor) {}
+    private record Entry(String textColor, String textSecondaryColor, String textOutlineColor,
+            Boolean textShadow, String boxColor) {}
 
     // State
     private static Map<ResourceLocation, Entry> looks;
@@ -37,6 +38,24 @@ public final class BuiltinLooks {
         Entry entry = entry(id);
         return entry == null || entry.textSecondaryColor() == null ? null
                 : Config.parseColorSpecEntry(entry.textSecondaryColor(), false);
+    }
+
+    public static ColorSpec textOutlineColor(ResourceLocation id) {
+        Entry entry = entry(id);
+        return entry == null || entry.textOutlineColor() == null ? null
+                : Config.parseColorSpecEntry(entry.textOutlineColor(), false);
+    }
+
+    public static Boolean textShadow(ResourceLocation id) {
+        Entry entry = entry(id);
+        return entry == null ? null : entry.textShadow();
+    }
+
+    public static Integer boxColor(ResourceLocation id) {
+        Entry entry = entry(id);
+        ColorSpec spec = entry == null || entry.boxColor() == null ? null
+                : Config.parseColorSpecEntry(entry.boxColor(), false);
+        return spec == null ? null : spec.color1();
     }
 
     // Loading from resources

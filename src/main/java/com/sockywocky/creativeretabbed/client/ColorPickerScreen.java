@@ -1170,7 +1170,7 @@ public class ColorPickerScreen extends ColorEditorScreen {
                     outlineHsva2, ColorSpec.Direction.HORIZONTAL, ColorSpec.Style.SMOOTH));
             Config.setTextOutlineColor(id, outlineSpec);
         } else {
-            Config.clearTextOutlineColor(id);
+            Config.hideTextOutlineColor(id);
         }
         // Shadow and highlight
         if (shadowEnabled == Config.titleTextShadowBaseline(id)) {

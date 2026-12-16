@@ -691,7 +691,7 @@ public class Config {
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_OUTLINE_COLORS = BUILDER
             .comment("Per-section text outline colors, keyed by tab ID. An entry's presence enables the",
                     "outline for that section. Managed from the banner editor's Outline panel.")
-            .defineListAllowEmpty("textOutlineColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidTextColorSpecEntry);
+            .defineListAllowEmpty("textOutlineColors", List.of(), () -> "somemod:main = #FF000000", Config::isValidOptionalTextColorEntry);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> TEXT_SHADOW_COLORS = BUILDER
             .comment("Per-section custom drop-shadow colors, keyed by tab ID. An entry unlinks that shadow",
@@ -1936,7 +1936,8 @@ public class Config {
         if (declared != null && declared.boxColor() != null) {
             return declared.boxColor();
         }
-        return DEFAULT_BOX_COLOR.get();
+        Integer builtin = BuiltinLooks.boxColor(id);
+        return builtin != null ? builtin : DEFAULT_BOX_COLOR.get();
     }
 
     public static void setBoxColor(ResourceLocation id, int argb) {
@@ -2287,7 +2288,8 @@ public class Config {
         if (declared != null && declared.textShadow() != null) {
             return declared.textShadow();
         }
-        return TITLE_TEXT_SHADOW.get();
+        Boolean builtin = BuiltinLooks.textShadow(id);
+        return builtin != null ? builtin : TITLE_TEXT_SHADOW.get();
     }
 
     public static void setTitleTextShadow(ResourceLocation id, boolean shadow) {
@@ -2299,7 +2301,17 @@ public class Config {
 
     // Text outline color
     public static ColorSpec textOutlineColorFor(ResourceLocation id) {
-        return lookupColorSpec(TEXT_OUTLINE_COLORS.get(), id, false);
+        String own = lookupValue(TEXT_OUTLINE_COLORS.get(), id);
+        if (own != null) {
+            if (NO_CUSTOM_COLOR.equals(own.trim())) return null;
+            ColorSpec override = parseColorSpecEntry(own, false);
+            if (override != null) return override;
+        }
+        return textOutlineColorBaseline(id);
+    }
+
+    public static ColorSpec textOutlineColorBaseline(ResourceLocation id) {
+        return BuiltinLooks.textOutlineColor(id);
     }
 
     public static ColorSpec defaultTextOutlineSpec() {
@@ -2313,12 +2325,19 @@ public class Config {
         save();
     }
 
-    public static void clearTextOutlineColor(ResourceLocation id) {
-        if (textOutlineColorFor(id) == null) {
+    public static void hideTextOutlineColor(ResourceLocation id) {
+        if (textOutlineColorBaseline(id) == null) {
+            clearTextOutlineColor(id);
             return;
         }
-        TEXT_OUTLINE_COLORS.set(withoutEntry(TEXT_OUTLINE_COLORS.get(), id));
+        List<String> updated = withoutEntry(TEXT_OUTLINE_COLORS.get(), id);
+        updated.add(id + " = " + NO_CUSTOM_COLOR);
+        TEXT_OUTLINE_COLORS.set(updated);
         save();
+    }
+
+    public static void clearTextOutlineColor(ResourceLocation id) {
+        clearKeyed(TEXT_OUTLINE_COLORS, id);
     }
 
     // Text shadow color

@@ -512,7 +512,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
         titleY = e.y() + (embedded ? 9 : 14);
         int pv = e.h() >= 360 && cw >= BANNER_W * 2 ? 2 : 1;
-        int pvY = titleY + 16;
+        int pvY = titleY + 11 + MenuLayout.SPACE_WIDE;
         int pw = BANNER_W * pv;
         int px = e.x() + (e.w() - pw) / 2;
         if (embedded && pw > e.w()) {

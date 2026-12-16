@@ -6,7 +6,9 @@ public final class MenuLayout {
     public static final int PANEL_W = 400;
     public static final int SIDE_MARGIN = 30;
     public static final int ROW_H = 18;
-    public static final int GAP = 4;
+    public static final int SPACE = 4;
+    public static final int SPACE_WIDE = 8;
+    public static final int GAP = SPACE;
 
     // Title rows
     public static final int TITLE_Y = 16;

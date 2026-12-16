@@ -39,19 +39,19 @@ public class AllSettingsScreen extends Screen {
     }
 
     // Layout constants
-    private static final int OUTER = 6;
+    private static final int OUTER = MenuLayout.SPACE_WIDE;
     private static final int SIDE_GUTTER = 26;
-    private static final int PANEL_GAP = 6;
+    private static final int PANEL_GAP = MenuLayout.SPACE_WIDE;
+    private static final int CONTENT_MAX_W = 420;
 
     private static final int SEARCH_H = 18;
-    private static final int SEARCH_MAX_W = 320;
     private static final int RESET_W = 46;
 
-    private static final int CARD_GAP = 5;
-    private static final int CARD_PAD_X = 10;
-    private static final int CARD_PAD_Y = 8;
+    private static final int CARD_GAP = MenuLayout.SPACE;
+    private static final int CARD_PAD_X = MenuLayout.SPACE_WIDE;
+    private static final int CARD_PAD_Y = MenuLayout.SPACE_WIDE;
     private static final int CARD_MIN_H = 34;
-    private static final int GROUP_H = 22;
+    private static final int GROUP_H = 24;
     private static final int LINE_H = 10;
     private static final int MAX_DESC_LINES = 3;
     private static final int SCROLLBAR_W = 4;
@@ -184,12 +184,12 @@ public class AllSettingsScreen extends Screen {
 
         panelY = OUTER;
         panelH = this.height - OUTER * 2;
-        sidebarX = SIDE_GUTTER;
         sidebarW = GlassSidebar.widthFor(this.width);
+        contentW = Math.min(CONTENT_MAX_W, this.width - SIDE_GUTTER * 2 - sidebarW - PANEL_GAP);
+        sidebarX = SIDE_GUTTER;
         contentX = sidebarX + sidebarW + PANEL_GAP;
-        contentW = this.width - contentX - SIDE_GUTTER;
 
-        listTop = panelY + SEARCH_H + 12;
+        listTop = panelY + SEARCH_H + MenuLayout.SPACE_WIDE * 2;
         listBottom = panelY + panelH - 4;
         bar.bounds(contentX + contentW - 4 - Scrollbar.WIDTH, listTop, listBottom - listTop);
 
@@ -201,8 +201,8 @@ public class AllSettingsScreen extends Screen {
             page = beforeMusic;
         }
 
-        int searchW = Math.max(60, Math.min(SEARCH_MAX_W, contentW - 16 - RESET_W - 6 - discSpace()));
-        searchBox = new EditBox(this.font, contentX + 26, panelY + 11, Math.max(40, searchW - 24), SEARCH_H,
+        int searchW = Math.max(60, contentW - 16 - RESET_W - MenuLayout.SPACE_WIDE - discSpace());
+        searchBox = new EditBox(this.font, contentX + 26, panelY + 13, Math.max(40, searchW - 24), SEARCH_H,
                 Component.translatable("creativeretabbed.settings.search"));
         searchBox.setHint(Component.translatable("creativeretabbed.settings.search"));
         searchBox.setBordered(false);
@@ -227,6 +227,7 @@ public class AllSettingsScreen extends Screen {
         searchWidth = searchW;
         addWidget(searchBox);
 
+        sidebar.tidy(!Config.classicSectionListStyle());
         sidebar.rows().clear();
         for (int i = 0; i < categories.size(); i++) {
             int index = i;
@@ -273,15 +274,21 @@ public class AllSettingsScreen extends Screen {
             rebuild();
         }).active(() -> page == Page.BUGS));
         sidebar.rows().add(GlassSidebar.Row.gap());
-        sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.settings.discord"),
-                () -> Util.getPlatform().openUri(Links.DISCORD)).external());
-        sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.settings.github"),
-                () -> Util.getPlatform().openUri(Links.GITHUB)).external());
+        GlassSidebar.Row discord = GlassSidebar.Row.of(Component.translatable("creativeretabbed.settings.discord"),
+                () -> Util.getPlatform().openUri(Links.DISCORD)).external();
+        GlassSidebar.Row github = GlassSidebar.Row.of(Component.translatable("creativeretabbed.settings.github"),
+                () -> Util.getPlatform().openUri(Links.GITHUB)).external();
+        if (Config.classicSectionListStyle()) {
+            sidebar.rows().add(discord);
+            sidebar.rows().add(github);
+        } else {
+            sidebar.rows().add(discord.beside(github));
+        }
         sidebar.setBounds(sidebarX, panelY, sidebarW, panelH);
 
         musicButton = null;
         if (music) {
-            musicButton = addRenderableWidget(MusicPane.discButton(contentX + contentW - 8 - SEARCH_H, panelY + 6,
+            musicButton = addRenderableWidget(MusicPane.discButton(contentX + contentW - 8 - SEARCH_H, panelY + MenuLayout.SPACE_WIDE,
                     SEARCH_H, () -> page == Page.MUSIC, b -> toggleMusic()));
         }
 
@@ -687,7 +694,7 @@ public class AllSettingsScreen extends Screen {
     // Search bar and reset button
     private void renderSearch(GuiGraphics g, int mouseX, int mouseY) {
         int x = contentX + 8;
-        int y = panelY + 6;
+        int y = panelY + MenuLayout.SPACE_WIDE;
         int width = searchWidth;
         g.blitSprite(searchBox.isFocused() ? VANILLA_FIELD_FOCUS : VANILLA_FIELD, x, y, width, SEARCH_H);
         magnifier(g, x + 6, y + 6, bodyTextColor());
@@ -747,12 +754,10 @@ public class AllSettingsScreen extends Screen {
 
     private void renderHeader(GuiGraphics g, Row row, int x, int y, int width) {
         int textWidth = this.font.width(row.header);
-        int textX = x + width / 2 - textWidth / 2;
+        int textX = x + 2;
         int lineY = y + GROUP_H / 2;
-        int color = borderColor();
-        if (textX - 6 > x + 2) {
-            g.fill(x + 2, lineY, textX - 6, lineY + 1, color);
-            g.fill(textX + textWidth + 6, lineY, x + width - 2, lineY + 1, color);
+        if (textX + textWidth + MenuLayout.SPACE_WIDE < x + width - 2) {
+            g.fill(textX + textWidth + MenuLayout.SPACE_WIDE, lineY, x + width - 2, lineY + 1, borderColor());
         }
         g.drawString(this.font, row.header, textX, lineY - 4, row.color == 0 ? headingColor() : row.color,
                 shadow());
@@ -1205,7 +1210,7 @@ public class AllSettingsScreen extends Screen {
         }
 
         int resetX = resetX();
-        if (page == Page.SETTINGS && inside(mouseX, mouseY, resetX, panelY + 6, RESET_W, SEARCH_H)) {
+        if (page == Page.SETTINGS && inside(mouseX, mouseY, resetX, panelY + MenuLayout.SPACE_WIDE, RESET_W, SEARCH_H)) {
             Feedback.click();
             confirmReset();
             return true;

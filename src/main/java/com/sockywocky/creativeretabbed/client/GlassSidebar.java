@@ -32,6 +32,7 @@ final class GlassSidebar {
     private static final int TIDY_TITLE_Y = 13;
     private static final int TIDY_ROW_H = 15;
     private static final int TIDY_SEP_H = 9;
+    private static final int COMPACT_SEP_H = 4;
     private static final int TIDY_VERSION_H = 38;
 
     // Drawing constants
@@ -71,6 +72,7 @@ final class GlassSidebar {
         private BooleanSupplier enabled;
         private Component tooltip;
         private Component disabledTooltip;
+        private Row second;
 
         // Row factories
         private Row(Component label, Runnable action, boolean divider) {
@@ -94,6 +96,11 @@ final class GlassSidebar {
         }
 
         // Row setters
+        Row beside(Row other) {
+            second = other;
+            return this;
+        }
+
         Row active(BooleanSupplier supplier) {
             this.active = supplier;
             return this;
@@ -167,6 +174,7 @@ final class GlassSidebar {
     private int themeVersion = -1;
     private boolean shine;
     private boolean tidy;
+    private boolean compact;
     private final long openedAt = System.currentTimeMillis();
     private List<FormattedCharSequence> titleLines = List.of();
     private int titleTextW;
@@ -247,6 +255,13 @@ final class GlassSidebar {
 
     private int heightOf(Row row) {
         return tidy ? row.divider ? TIDY_SEP_H : TIDY_ROW_H : row.height();
+    }
+
+    private int mainHeight(Row row) {
+        if (!compact) {
+            return heightOf(row);
+        }
+        return row.divider ? COMPACT_SEP_H : ROW_H;
     }
 
     private int sepH() {
@@ -349,12 +364,22 @@ final class GlassSidebar {
         jumpBar.bounds(x + width - 4, jumpTop, jumpH);
         jumpBar.content(jumpContent);
 
-        contentH = 0;
-        for (Row row : rows) {
-            contentH += heightOf(row);
+        compact = false;
+        contentH = mainContentH();
+        if (tidy && contentH > listBottom - listTop) {
+            compact = true;
+            contentH = mainContentH();
         }
         bar.bounds(x + width - 4, listTop, listBottom - listTop);
         bar.content(contentH);
+    }
+
+    private int mainContentH() {
+        int total = 0;
+        for (Row row : rows) {
+            total += mainHeight(row);
+        }
+        return total;
     }
 
     // Inner geometry
@@ -438,7 +463,7 @@ final class GlassSidebar {
                 boolean hovered = mouseY >= jumpY && mouseY < jumpY + rowH
                         && mouseY >= jumpTop && mouseY < jumpBottom
                         && mouseX >= x && mouseX < x + width;
-                renderRow(g, font, row, textLeft, jumpY, rowH, hovered);
+                renderRow(g, font, row, textLeft, x + width - pad(), jumpY, rowH, hovered);
                 jumpY += rowH;
             }
             g.disableScissor();
@@ -451,7 +476,7 @@ final class GlassSidebar {
         g.enableScissor(x + 1, listTop, x + width - 1, listBottom);
         int rowY = listTop - bar.offset();
         for (Row row : rows) {
-            int rowH = heightOf(row);
+            int rowH = mainHeight(row);
             if (row.divider) {
                 int lineY = rowY + rowH / 2;
                 g.fill(textLeft, lineY, x + width - pad(), lineY + 1, GlassSkin.borderColor());
@@ -461,7 +486,14 @@ final class GlassSidebar {
             boolean hovered = mouseY >= rowY && mouseY < rowY + rowH
                     && mouseY >= listTop && mouseY < listBottom
                     && mouseX >= x && mouseX < x + width;
-            renderRow(g, font, row, textLeft, rowY, rowH, hovered);
+            int right = x + width - pad();
+            if (row.second == null) {
+                renderRow(g, font, row, textLeft, right, rowY, rowH, hovered);
+            } else {
+                int mid = textLeft + innerWidth() / 2;
+                renderRow(g, font, row, textLeft, mid - 4, rowY, rowH, hovered && mouseX < mid);
+                renderRow(g, font, row.second, mid + 4, right, rowY, rowH, hovered && mouseX >= mid);
+            }
             rowY += rowH;
         }
         g.disableScissor();
@@ -476,7 +508,7 @@ final class GlassSidebar {
     int[] rowBounds(Row target) {
         int rowY = listTop - bar.offset();
         for (Row row : rows) {
-            int rowH = heightOf(row);
+            int rowH = mainHeight(row);
             if (row == target) {
                 return rowY >= listTop && rowY + rowH <= listBottom ? new int[] {x, rowY, width, rowH} : null;
             }
@@ -486,7 +518,8 @@ final class GlassSidebar {
     }
 
     // Row drawing
-    private void renderRow(GuiGraphics g, Font font, Row row, int textLeft, int rowY, int rowH, boolean hovered) {
+    private void renderRow(GuiGraphics g, Font font, Row row, int textLeft, int right, int rowY, int rowH,
+            boolean hovered) {
         boolean lit = row.lit();
         boolean usable = row.usable();
         boolean danger = row.tone == Tone.DANGER && usable;
@@ -532,7 +565,7 @@ final class GlassSidebar {
             textX += GLYPH_GAP;
         }
 
-        int room = x + width - pad() - textX - (row.external ? 9 : 0);
+        int room = right - textX - (row.external ? 9 : 0);
         Component tail = row.trailing != null ? row.trailing.get() : null;
         int tailWidth = 0;
         if (tail != null) {
@@ -547,14 +580,14 @@ final class GlassSidebar {
         if (tail != null && tailWidth > 0) {
             if (row.bannerNotices) {
                 if (tailWidth == font.width(tail)) {
-                    BannerNotices.draw(g, font, x + width - pad() - tailWidth, textY);
+                    BannerNotices.draw(g, font, right - tailWidth, textY);
                 } else {
-                    BannerNotices.dot(g, x + width - pad() - 4, textY + 2);
+                    BannerNotices.dot(g, right - 4, textY + 2);
                 }
                 return;
             }
             String tailText = font.plainSubstrByWidth(tail.getString(), tailWidth);
-            g.drawString(font, tailText, x + width - pad() - font.width(tailText), textY,
+            g.drawString(font, tailText, right - font.width(tailText), textY,
                     lit ? GlassSkin.accent() : GlassSkin.bodyTextColor(), GlassSkin.shadow());
         }
     }
@@ -667,11 +700,12 @@ final class GlassSidebar {
         }
         int rowY = listTop - bar.displayed();
         for (Row row : rows) {
-            int rowH = heightOf(row);
+            int rowH = mainHeight(row);
             if (!row.divider && mouseY >= rowY && mouseY < rowY + rowH) {
-                if (row.action != null && row.usable()) {
+                Row hit = row.second != null && mouseX >= innerX() + innerWidth() / 2 ? row.second : row;
+                if (hit.action != null && hit.usable()) {
                     Feedback.click();
-                    row.action.run();
+                    hit.action.run();
                 }
                 return true;
             }

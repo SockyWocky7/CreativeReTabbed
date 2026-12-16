@@ -673,7 +673,9 @@ final class TourPics {
             screen(g);
             GlassSkin.panel(g, 4, 2, 232, 170);
             sectionSearch(g, font, 12, 8, 150, 18);
-            SectionColorsScreen.drawTourTip(g, font, 170, 230, 13);
+            if (Config.classicSectionListStyle()) {
+                SectionColorsScreen.drawTourTip(g, font, 170, 230, 13);
+            }
             g.fill(5, 30, 235, 31, 0xBF000000);
             g.fill(5, 31, 235, 32, 0x33FFFFFF);
             g.fill(5, 32, 235, realH, TILE);

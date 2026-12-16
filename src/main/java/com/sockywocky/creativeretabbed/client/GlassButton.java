@@ -72,7 +72,10 @@ public class GlassButton extends Button {
         if (font.width(message) <= room) {
             g.drawString(font, message, x + (w - font.width(message)) / 2, textY, color, GlassSkin.shadow());
         } else {
-            String label = font.plainSubstrByWidth(message.getString(), room);
+            int dots = font.width("...");
+            String label = room > dots * 2
+                    ? font.plainSubstrByWidth(message.getString(), room - dots) + "..."
+                    : font.plainSubstrByWidth(message.getString(), room);
             g.drawString(font, label, x + (w - font.width(label)) / 2, textY, color, GlassSkin.shadow());
         }
     }

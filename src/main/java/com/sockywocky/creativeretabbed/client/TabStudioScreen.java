@@ -53,7 +53,6 @@ public class TabStudioScreen extends Screen {
     private static final int PANEL_GAP = 6;
     private static final int SIDE_GUTTER = 26;
     private static final int SEARCH_H = 18;
-    private static final int SEARCH_MAX_W = 260;
     private static final int LIST_PAD = 8;
     private static final int ROW_H = 24;
     private static final int FULL_COLOR = 0xFFFFAA55;
@@ -98,6 +97,8 @@ public class TabStudioScreen extends Screen {
     // Layout mode and sidebar
     private boolean classic;
     private GlassSidebar sidebar;
+    private boolean tidy;
+    private int listPad = LIST_PAD;
     private GlassSidebar.Row newTabRow;
     private GlassSidebar.Row arrangerRow;
     private final Map<Group, Integer> groupStarts = new EnumMap<>(Group.class);
@@ -247,19 +248,23 @@ public class TabStudioScreen extends Screen {
     private void initPanels() {
         sidebarW = GlassSidebar.widthFor(this.width);
         boolean sidebarRight = Config.colorsSidebarSide() == Config.SidebarSide.RIGHT;
-        panelTop = OUTER;
-        panelBottom = this.height - OUTER;
-        contentW = this.width - sidebarW - PANEL_GAP - SIDE_GUTTER * 2;
+        tidy = !Config.classicSectionListStyle();
+        int outer = tidy ? MenuLayout.SPACE_WIDE : OUTER;
+        int gap = tidy ? MenuLayout.SPACE_WIDE : PANEL_GAP;
+        listPad = tidy ? GlassSidebar.TIDY_PAD : LIST_PAD;
+        panelTop = outer;
+        panelBottom = this.height - outer;
+        contentW = this.width - sidebarW - gap - SIDE_GUTTER * 2;
         sidebarX = sidebarRight ? this.width - SIDE_GUTTER - sidebarW : SIDE_GUTTER;
-        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + PANEL_GAP;
+        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + gap;
 
         listX = contentX + 1;
         listW = contentW - 2;
-        listTop = panelTop + SEARCH_H + 12;
+        listTop = panelTop + (tidy ? GlassSidebar.TIDY_HEADER_H + 2 : SEARCH_H + 12);
         listBottom = panelBottom - 4;
-        searchX = contentX + LIST_PAD;
-        searchY = panelTop + 6;
-        searchW = SEARCH_MAX_W;
+        searchX = contentX + listPad;
+        searchY = panelTop + (tidy ? MenuLayout.SPACE_WIDE : 6);
+        searchW = contentW - listPad * 2;
 
         filterBox = new EditBox(this.font, searchX + 18, searchY + (SEARCH_H - 8) / 2, searchW - 24, SEARCH_H,
                 Component.translatable("creativeretabbed.tabs.filter"));
@@ -267,7 +272,7 @@ public class TabStudioScreen extends Screen {
         filterBox.setBordered(false);
         addWidget(filterBox);
 
-        buildList(listW - LIST_PAD * 2);
+        buildList(listW - listPad * 2);
         buildSidebar();
     }
 
@@ -300,6 +305,7 @@ public class TabStudioScreen extends Screen {
                     .shine(true)
                     .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.pageUrl()));
         }
+        sidebar.tidy(tidy);
         List<GlassSidebar.Row> rows = sidebar.rows();
         rows.clear();
         for (Group group : Group.values()) {
@@ -646,7 +652,7 @@ public class TabStudioScreen extends Screen {
         } else {
             sidebar.layout();
             sidebar.render(g, this.font, mouseX, mouseY);
-            renderContentChrome(g, mouseX, mouseY, sub, free);
+            renderContentChrome(g, mouseX, mouseY);
         }
 
         if (rowCount == 0) {
@@ -711,23 +717,14 @@ public class TabStudioScreen extends Screen {
         }
     }
 
-    private void renderContentChrome(GuiGraphics g, int mouseX, int mouseY, Component sub, int free) {
-        int subW = this.font.width(sub);
-        searchW = Math.max(60, Math.min(SEARCH_MAX_W, contentW - LIST_PAD * 2 - subW - 8));
+    private void renderContentChrome(GuiGraphics g, int mouseX, int mouseY) {
+        searchW = Math.max(60, contentW - listPad * 2);
         GlassSkin.textField(g, searchX, searchY, searchW, SEARCH_H, filterBox.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
         filterBox.setX(searchX + 18);
         filterBox.setY(searchY + (SEARCH_H - 8) / 2);
         filterBox.setWidth(searchW - 24);
         filterBox.render(g, mouseX, mouseY, 0f);
-
-        int right = contentX + contentW - LIST_PAD;
-        int room = right - (searchX + searchW + 8);
-        if (room > 0) {
-            String text = this.font.plainSubstrByWidth(sub.getString(), room);
-            g.drawString(this.font, text, right - this.font.width(text), searchY + (SEARCH_H - 8) / 2,
-                    free > 0 ? GlassSkin.bodyTextColor() : FULL_COLOR, GlassSkin.shadow());
-        }
     }
 
     // List rows

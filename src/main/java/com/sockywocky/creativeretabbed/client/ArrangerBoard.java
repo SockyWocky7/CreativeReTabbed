@@ -298,8 +298,9 @@ final class ArrangerBoard {
         l.gy = 4;
         int avail = width - 16;
         l.cw = (avail - (l.cols - 1) * l.gx) / l.cols;
-        l.x0 = 8;
-        l.ch = (bottom - gridTop() - (l.rows - 1) * l.gy) / l.rows;
+        l.ch = (bottom - top - (l.rows - 1) * l.gy) / l.rows;
+        int usedCols = Mth.clamp(pages(), 1, l.cols);
+        l.x0 = (width - usedCols * l.cw - (usedCols - 1) * l.gx) / 2;
         l.head = 16;
         l.split = 5;
         int room = l.ch - l.head - l.split - 4;

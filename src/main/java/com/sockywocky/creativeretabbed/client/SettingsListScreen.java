@@ -14,11 +14,11 @@ import net.minecraft.util.FormattedCharSequence;
 public class SettingsListScreen extends Screen {
 
     // Layout constants
-    private static final int OUTER = 6;
+    private static final int OUTER = MenuLayout.SPACE_WIDE;
     private static final int HEADER_H = 34;
     private static final int FOOTER_H = 26;
     private static final int ROW_H = 20;
-    private static final int ROW_GAP = 3;
+    private static final int ROW_GAP = MenuLayout.SPACE;
     private static final int BOX_H = 16;
     private static final int REMOVE_W = 16;
     private static final int BUTTON_H = 18;

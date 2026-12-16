@@ -48,6 +48,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
@@ -70,12 +71,15 @@ public class SectionColorsScreen extends Screen {
     private static final int SIDE_GUTTER = 26;
 
     // Tidy row metrics
-    private static final int TIDY_OUTER = 8;
-    private static final int TIDY_ROW_END = 14;
+    private static final int TIDY_OUTER = MenuLayout.SPACE_WIDE;
+    private static final int TIDY_ROW_END = MenuLayout.SPACE_WIDE * 2;
     private static final int TIDY_ROW_PITCH = 26;
-    private static final int TIDY_SELECT_INSET = 4;
+    private static final int TIDY_SELECT_INSET = MenuLayout.SPACE;
     private static final int TIDY_BUTTON_H = 18;
-    private static final int TIDY_BUTTON_GAP = 4;
+    private static final int TIDY_BUTTON_GAP = MenuLayout.SPACE;
+    private static final int TIDY_GROUP_DROP = MenuLayout.SPACE;
+    private static final int TIDY_NAME_ROOM = 150;
+    private static final long ROW_HINT_DELAY_MS = 800;
 
     // Header color
     private static final float HEADER_TONE = 0.28f;
@@ -182,6 +186,10 @@ public class SectionColorsScreen extends Screen {
     private ResourceLocation selectedId;
     private SectionCatalog.Entry selectedEntry;
     private List<SectionCatalog.Entry> allEntries = List.of();
+    // Row hint state
+    private ResourceLocation hintRowId;
+    private long hintSince;
+
     // Hint tip state
     private int tipIndex;
     private long tipStart = System.currentTimeMillis();
@@ -441,8 +449,15 @@ public class SectionColorsScreen extends Screen {
                 searchY = panelTop + (tidy ? 8 : 6);
                 headerRight = contentX + contentW - (tidy ? TIDY_ROW_END : LIST_PAD);
                 int discX = headerRight - SEARCH_H;
-                searchW = Math.max(60, Math.min(SEARCH_MAX_W,
-                        contentW - LIST_PAD * 3 - 60 - (music ? SEARCH_H : 0)));
+                if (tidy) {
+                    int searchRight = headerRight
+                            - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0)
+                            - (DevMode.showsTools() ? TRAY_SIZE + MenuLayout.SPACE_WIDE : 0);
+                    searchW = Math.max(60, searchRight - searchX);
+                } else {
+                    searchW = Math.max(60, Math.min(SEARCH_MAX_W,
+                            contentW - LIST_PAD * 3 - 60 - (music ? SEARCH_H : 0)));
+                }
                 buildSearchBox(searchX, searchY, searchW, SEARCH_H);
                 if (music) {
                     musicButton = addRenderableWidget(MusicPane.discButton(discX, searchY, SEARCH_H,
@@ -675,6 +690,13 @@ public class SectionColorsScreen extends Screen {
         return out;
     }
 
+    private ResourceLocation sidebarHub() {
+        if (classic || editor != null || musicShowing() || list == null || !searchQuery.trim().isEmpty()) {
+            return selectedId;
+        }
+        return list.hubInView();
+    }
+
     private void jumpToSection(ResourceLocation id) {
         boolean wasMusic = musicOpen;
         musicOpen = false;
@@ -821,7 +843,7 @@ public class SectionColorsScreen extends Screen {
                         Component.translatable("creativeretabbed.colors.sidebar.otherMods")));
             }
             jump.add(GlassSidebar.Row.of(entry.name(), () -> jumpToSection(target))
-                    .active(() -> infoPage == null && pane == null && target.equals(selectedId)));
+                    .active(() -> infoPage == null && pane == null && target.equals(sidebarHub())));
         }
 
         List<GlassSidebar.Row> rows = sidebar.rows();
@@ -1161,7 +1183,7 @@ public class SectionColorsScreen extends Screen {
         }
 
         int textY = searchY + (SEARCH_H - 8) / 2;
-        if (!noSections && !musicShowing()) {
+        if (!noSections && !musicShowing() && !tidy) {
             renderTip(g, mouseX, mouseY, textY);
         } else {
             tipLeft = 0;
@@ -2033,6 +2055,12 @@ public class SectionColorsScreen extends Screen {
         // Scroll glide
         private final ListGlide glide = new ListGlide();
 
+        private boolean hintSeen;
+
+        // Last sidebar jump
+        private ResourceLocation jumpedHub;
+        private double jumpedScroll;
+
         // Layout constants
         private static final long SLIDE_MS = 130;
         private static final int GHOST_BG = 0xB0101016;
@@ -2116,7 +2144,24 @@ public class SectionColorsScreen extends Screen {
                 glide.beginScroll(this);
                 setScrollAmount(found * (double) rowHeight);
                 glide.endScroll(this);
+                jumpedHub = id;
+                jumpedScroll = glide.target();
             }
+        }
+
+        ResourceLocation hubInView() {
+            if (children().isEmpty()) {
+                return null;
+            }
+            if (jumpedHub != null && Math.abs(glide.target() - jumpedScroll) < 0.5d) {
+                return jumpedHub;
+            }
+            int max = getMaxScroll();
+            if (max > 0 && getScrollAmount() >= max - 0.5d) {
+                return parentIdAt(children().size() - 1);
+            }
+            int index = (int) ((getScrollAmount() + rowHeight / 2d) / rowHeight);
+            return parentIdAt(Mth.clamp(index, 0, children().size() - 1));
         }
 
         // Rendering
@@ -2128,7 +2173,11 @@ public class SectionColorsScreen extends Screen {
                 retarget(mouseY);
             }
             SectionColorsScreen.this.slide.begin(g);
+            hintSeen = false;
             super.renderWidget(g, mouseX, mouseY, partialTick);
+            if (!hintSeen) {
+                hintRowId = null;
+            }
             SectionColorsScreen.this.slide.end(g);
 
             if (dragRow != null && dragActive) {
@@ -2151,6 +2200,7 @@ public class SectionColorsScreen extends Screen {
         void setEntries(List<SectionCatalog.Entry> entries) {
             dragRow = null;
             dragActive = false;
+            jumpedHub = null;
             List<Row> rows = new ArrayList<>(entries.size());
             for (SectionCatalog.Entry entry : entries) {
                 rows.add(new Row(entry, entry.parent()));
@@ -2434,9 +2484,10 @@ public class SectionColorsScreen extends Screen {
             }
 
             // Sliver rendering
-            private void renderSliver(GuiGraphics g, int left, int top, int rowWidth, int rowHeight,
+            private void renderSliver(GuiGraphics g, int left, int rowTop, int rowWidth, int rowHeight,
                     int mouseX, int mouseY, float alpha, boolean hovered) {
                 boolean tidy = SectionColorsScreen.this.tidy;
+                int top = tidy && !ColorList.this.renderingGhost ? rowTop + TIDY_GROUP_DROP : rowTop;
                 Integer highlight = Config.highlightColorFor(data.id());
                 int accent = highlight != null ? (0xFF000000 | (highlight & 0x00FFFFFF)) : GlassSkin.accent();
 
@@ -2475,9 +2526,9 @@ public class SectionColorsScreen extends Screen {
                     int lineColor = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF)
                             : GlassSkin.accent(0x90);
                     int lineX = left + ColorList.this.subLineX();
-                    int lineTop = top + rowHeight - SLIVER_LINE_OVERLAP;
+                    int lineTop = rowTop + rowHeight - SLIVER_LINE_OVERLAP;
                     int gapToNext = ColorList.this.rowHeight - rowHeight;
-                    g.fill(lineX, lineTop, lineX + 2, top + rowHeight + gapToNext, mulAlpha(lineColor, alpha));
+                    g.fill(lineX, lineTop, lineX + 2, rowTop + rowHeight + gapToNext, mulAlpha(lineColor, alpha));
                 }
 
                 if (tab != null && !ColorList.this.renderingGhost) {
@@ -2491,6 +2542,32 @@ public class SectionColorsScreen extends Screen {
                 if (Screen.hasShiftDown() && hovered && !ColorList.this.renderingGhost) {
                     g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(0x80AA2E24, alpha));
                 }
+                if (tidy && hovered && mouseX < actionX - SectionColorsScreen.this.rowButtonGap()) {
+                    hoverRowHint();
+                }
+            }
+
+            private void hoverRowHint() {
+                if (ColorList.this.renderingGhost || ColorList.this.dragActive || data.id().equals(renamingId)) {
+                    return;
+                }
+                if (!data.id().equals(hintRowId)) {
+                    hintRowId = data.id();
+                    hintSince = System.currentTimeMillis();
+                }
+                ColorList.this.hintSeen = true;
+                if (System.currentTimeMillis() - hintSince < ROW_HINT_DELAY_MS) {
+                    return;
+                }
+                MutableComponent hint = Component.translatable("creativeretabbed.colors.tip.restyle");
+                if (!sliver && isOrderable(data) && searchQuery.trim().isEmpty()) {
+                    hint.append("\n").append(Component.translatable("creativeretabbed.colors.tip.reorder"));
+                }
+                hint.append("\n").append(Component.translatable("creativeretabbed.colors.tip.rename"));
+                if (sliver || !data.tabOwned()) {
+                    hint.append("\n").append(Component.translatable("creativeretabbed.colors.tip.delete"));
+                }
+                hoverPreviewTooltip = hint;
             }
 
             // Delete and disband
@@ -2847,7 +2924,10 @@ public class SectionColorsScreen extends Screen {
                         }
                     }
                 } else {
-                    int previewW = PREVIEW_W;
+                    int previewW = SectionColorsScreen.this.tidy
+                            ? Mth.clamp(rowWidth - SUB_INDENT - 44 - 10 - 8 - TIDY_NAME_ROOM,
+                                    PREVIEW_W, BannerTextures.WIDTH)
+                            : PREVIEW_W;
                     int th = BannerTextures.HEIGHT;
                     int ty = top + (rowHeight - th) / 2;
                     String previewTooltip;
@@ -2881,7 +2961,7 @@ public class SectionColorsScreen extends Screen {
                             && mouseY >= previewY1 && mouseY < previewY2) {
                         if (SectionColorsScreen.this.classic) {
                             SectionColorsScreen.this.hoverPreviewTooltip = Component.literal(previewTooltip);
-                        } else {
+                        } else if (previewW < BannerTextures.WIDTH) {
                             SectionColorsScreen.this.popupEntry = data;
                         }
                     }
@@ -2917,6 +2997,10 @@ public class SectionColorsScreen extends Screen {
 
                 if (Screen.hasShiftDown() && hovered && !data.tabOwned()) {
                     g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(0x80AA2E24, alpha));
+                }
+                if (SectionColorsScreen.this.tidy && hovered && popupEntry != data
+                        && mouseX >= contentLeft && mouseX < actionX - SectionColorsScreen.this.rowButtonGap()) {
+                    hoverRowHint();
                 }
             }
 
