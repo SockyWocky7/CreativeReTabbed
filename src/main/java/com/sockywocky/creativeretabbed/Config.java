@@ -1461,7 +1461,7 @@ public class Config {
         ResourceLocation simulatedHub = NativeRegistry.simulatedHubId();
         if (simulatedHub != null && !simulatedHub.equals(id)
                 && AddonDetection.dependsOn(id, SimulatedSupport.MOD_ID)
-                && !AddonDetection.dependsOn(id, AddonDetection.CREATE)) {
+                && (LoconauticsSupport.TAB.equals(id) || !AddonDetection.dependsOn(id, AddonDetection.CREATE))) {
             ResourceLocation simulatedTarget = HubHosts.resolve(simulatedHubTarget(simulatedHub));
             if (simulatedTarget != null) {
                 return simulatedTarget;

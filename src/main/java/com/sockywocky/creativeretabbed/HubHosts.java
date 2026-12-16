@@ -239,7 +239,7 @@ public final class HubHosts {
                 || (AutoCombines.passPlan() == null && !AutoCombines.isPublished())) {
             return false;
         }
-        boolean changed = false;
+        boolean changed = releaseLoconautics();
         try {
             for (Map.Entry<ResourceLocation, List<ResourceLocation>> e : predictedMembers().entrySet()) {
                 ResourceLocation host = e.getKey();
@@ -260,6 +260,16 @@ public final class HubHosts {
             GuardLog.report("could not check which tab each group lives in; leaving them where they are", e);
         }
         return changed;
+    }
+
+    private static boolean releaseLoconautics() {
+        ResourceLocation tab = LoconauticsSupport.TAB;
+        if (Config.isAskedForByNameRaw(tab) || hubIdsOf(tab).size() < 2) {
+            return false;
+        }
+        ReTabbed.LOGGER.info("[CRT] moving {} back off Loconautics' tab", origin(tab));
+        unwind(tab);
+        return true;
     }
 
     // One-time migration

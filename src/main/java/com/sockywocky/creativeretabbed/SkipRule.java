@@ -103,6 +103,18 @@ public enum SkipRule {
         }
     },
 
+    LOCONAUTICS_SPLIT(Bypass.ASKED_FOR_BY_NAME) {
+        @Override
+        boolean applies(ResourceLocation id, boolean requested) {
+            return LoconauticsSupport.isSplitTab(id);
+        }
+
+        @Override
+        String message(ResourceLocation id) {
+            return "has Boilerworks or Dieselworks sections, so it keeps its own tab";
+        }
+    },
+
     // Rules for target hub and own contents
     NO_TARGET_HUB(Bypass.NONE) {
         @Override
