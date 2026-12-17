@@ -639,7 +639,7 @@ public class AllSettingsScreen extends Screen {
     private void renderBackArrow(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int x = GlassArrow.rightX(this.width);
         int y = GlassArrow.top(this.height);
-        boolean hovered = GlassArrow.contains(mouseX, mouseY, x, y);
+        boolean hovered = GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height);
         backArrow.render(g, x, y, true, hovered, delta);
         if (hovered) {
             hoverTip = Component.translatable("creativeretabbed.colors.title");
@@ -1199,7 +1199,7 @@ public class AllSettingsScreen extends Screen {
         setFocused(null);
         sidebar.layout();
 
-        if (GlassArrow.contains(mouseX, mouseY, GlassArrow.rightX(this.width), GlassArrow.top(this.height))) {
+        if (GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height)) {
             Feedback.click();
             onClose();
             return true;

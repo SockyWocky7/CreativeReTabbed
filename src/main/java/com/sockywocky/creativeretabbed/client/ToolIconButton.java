@@ -27,6 +27,7 @@ public class ToolIconButton extends Button {
     private BooleanSupplier lit;
     private IntSupplier badge;
     private int tint = 0xFFFFFFFF;
+    private int hoverTint;
     private BooleanSupplier spinning;
     private IntSupplier second;
     private ResourceLocation sprite;
@@ -58,6 +59,11 @@ public class ToolIconButton extends Button {
 
     ToolIconButton tint(int argb) {
         this.tint = argb;
+        return this;
+    }
+
+    ToolIconButton hoverTint(int argb) {
+        this.hoverTint = argb;
         return this;
     }
 
@@ -129,7 +135,8 @@ public class ToolIconButton extends Button {
             return;
         }
 
-        int color = MenuSkin.fade(this.active ? tint : GlassSkin.disabledTextColor(), a);
+        int shade = hovered && hoverTint != 0 ? hoverTint : tint;
+        int color = MenuSkin.fade(this.active ? shade : GlassSkin.disabledTextColor(), a);
         int ring = this.active && second != null ? MenuSkin.fade(second.getAsInt(), a) : color;
         boolean shadow = GlassSkin.shadow();
         int gx = x + (w - glyph.width()) / 2;

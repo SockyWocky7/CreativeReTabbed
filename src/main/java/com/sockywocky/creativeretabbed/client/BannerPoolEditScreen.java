@@ -24,8 +24,7 @@ import net.minecraft.resources.ResourceLocation;
 public class BannerPoolEditScreen extends Screen {
 
     // Constants
-    private static final int PAD = 10;
-    private static final float TITLE_SCALE = 1.6f;
+    private static final int PAD = MenuLayout.SPACE_WIDE;
 
     // State
     private final ResourceLocation tabId;
@@ -65,7 +64,7 @@ public class BannerPoolEditScreen extends Screen {
         chromeX = panelX - PAD;
         chromeW = panelW + PAD * 2;
         chromeY = MenuLayout.ROW_1 - PAD;
-        chromeH = this.height - 6 - chromeY;
+        chromeH = this.height - PAD - chromeY;
 
         searchX = panelX;
         searchY = MenuLayout.ROW_1;
@@ -91,13 +90,13 @@ public class BannerPoolEditScreen extends Screen {
         list.setScrollAmount(savedScroll);
 
         int half = MenuLayout.split(panelW, 2);
-        addRenderableWidget(new GlassButton(panelX, buttonsY, half, MenuLayout.ROW_H,
+        addRenderableWidget(new GlassButton(panelX, buttonsY, panelW, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.banner.upload"), b -> upload()));
-        addRenderableWidget(new GlassButton(panelX + panelW - half, buttonsY, half, MenuLayout.ROW_H,
+        addRenderableWidget(new GlassButton(panelX, cancelY, half, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.bannerPool.save"), b -> save())
                 .style(GlassButton.Style.ACCENT)
                 .changed(() -> !pool.equals(originalPool)));
-        addRenderableWidget(new GlassButton(panelX, cancelY, panelW, MenuLayout.ROW_H,
+        addRenderableWidget(new GlassButton(panelX + panelW - half, cancelY, half, MenuLayout.ROW_H,
                 Component.translatable("gui.cancel"), b -> onClose()));
     }
 
@@ -187,13 +186,8 @@ public class BannerPoolEditScreen extends Screen {
         hoverBannerTooltip = null;
         super.render(g, mouseX, mouseY, partialTick);
 
-        String titleText = this.title.getString();
-        g.pose().pushPose();
-        g.pose().scale(TITLE_SCALE, TITLE_SCALE, TITLE_SCALE);
-        g.drawString(this.font, titleText,
-                Math.round(this.width / 2f / TITLE_SCALE) - this.font.width(titleText) / 2,
-                Math.round(MenuLayout.TITLE_Y / TITLE_SCALE), GlassSkin.titleTextColor(), GlassSkin.shadow());
-        g.pose().popPose();
+        g.drawString(this.font, this.title, this.width / 2 - this.font.width(this.title) / 2,
+                MenuLayout.TITLE_Y, GlassSkin.titleTextColor(), GlassSkin.shadow());
 
         Component description = Component.translatable("creativeretabbed.bannerPool.description");
         g.drawString(this.font, description, this.width / 2 - this.font.width(description) / 2,

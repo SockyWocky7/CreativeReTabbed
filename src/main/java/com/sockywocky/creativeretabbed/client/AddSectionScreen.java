@@ -46,20 +46,17 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     enum Part { MODE, HUB, LIST, FILTER }
 
     // Constants
-    private static final int PANEL_W = 400;
-    private static final int PAD = 10;
+    private static final int PAD = MenuLayout.SPACE_WIDE;
     private static final int BUTTON_H = 18;
-    private static final int TITLE_Y = 16;
-    private static final int CHROME_Y = 36;
+    private static final int CHROME_Y = MenuLayout.ROW_1 - PAD;
     private static final int FILTER_W = 92;
-    private static final float TITLE_SCALE = 1.6f;
 
     private static final int BAND_H = 26;
     private static final long TOUR_DELAY_MS = 350;
     private static final int MIRROR_ROWS = 8;
 
     // State
-    private int panelW = PANEL_W;
+    private int panelW = MenuLayout.PANEL_W;
     private boolean showPlaced = true;
     private boolean embedded;
     private int embedX;
@@ -316,14 +313,14 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     // Widgets
     @Override
     protected void init() {
-        panelW = Math.min(PANEL_W, areaW() - (embedded ? PAD * 4 : 60));
+        panelW = embedded ? MenuLayout.paneWidth(areaW()) : MenuLayout.panelWidth(this.width);
         int panelX = areaX() + (areaW() - panelW) / 2;
         int half = MenuLayout.split(panelW, 2);
 
         chromeX = embedded ? areaX() : panelX - PAD;
         chromeW = embedded ? areaW() : panelW + PAD * 2;
         chromeY = embedded ? embedY : CHROME_Y;
-        chromeH = embedded ? embedH : this.height - 6 - chromeY;
+        chromeH = embedded ? embedH : this.height - PAD - chromeY;
         int rowTop = chromeY + PAD + (embedded ? BAND_H : 0);
 
         hubButton = null;
@@ -603,14 +600,8 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
         hoverTip = null;
         super.render(g, mouseX, mouseY, partialTick);
 
-        String titleText = this.title.getString();
-        g.pose().pushPose();
-        g.pose().scale(TITLE_SCALE, TITLE_SCALE, TITLE_SCALE);
-        g.drawString(this.font, titleText,
-                Math.round(areaCenterX() / TITLE_SCALE) - this.font.width(titleText) / 2,
-                Math.round((embedded ? chromeY + 6 : TITLE_Y) / TITLE_SCALE),
-                GlassSkin.titleTextColor(), GlassSkin.shadow());
-        g.pose().popPose();
+        g.drawString(this.font, this.title, areaCenterX() - this.font.width(this.title) / 2,
+                embedded ? chromeY + MenuLayout.HEADER_TEXT : MenuLayout.TITLE_Y, GlassSkin.titleTextColor(), GlassSkin.shadow());
 
         GlassSkin.textField(g, searchX, searchY, searchW, BUTTON_H, searchBox.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());

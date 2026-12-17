@@ -4,6 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
 import com.sockywocky.creativeretabbed.Config;
@@ -11,9 +12,16 @@ import com.sockywocky.creativeretabbed.Config;
 public class AccentHueSlider extends AbstractWidget {
 
     // Constants
-    private static final float STRIP_SATURATION = 0.355f;
-    private static final float STRIP_VALUE = 0.839f;
-    private static final int INSET = 2;
+    static final float STRIP_SATURATION = 0.355f;
+    static final float STRIP_VALUE = 0.839f;
+    static final int INSET = 4;
+    private static final int HANDLE_W = 8;
+    private static final ResourceLocation TRACK = ResourceLocation.withDefaultNamespace("widget/slider");
+    private static final ResourceLocation TRACK_FOCUS =
+            ResourceLocation.withDefaultNamespace("widget/slider_highlighted");
+    private static final ResourceLocation HANDLE = ResourceLocation.withDefaultNamespace("widget/slider_handle");
+    private static final ResourceLocation HANDLE_LIT =
+            ResourceLocation.withDefaultNamespace("widget/slider_handle_highlighted");
     private static final int NEUTRAL_W = 16;
 
     // State
@@ -21,7 +29,7 @@ public class AccentHueSlider extends AbstractWidget {
 
     // Construction
     public AccentHueSlider(int x, int y, int width, int height) {
-        super(x, y, width, height, Component.translatable("creativeretabbed.style.accent"));
+        super(x, y, width, height, Component.translatable("creativeretabbed.style.accent.hue"));
     }
 
     // Layout
@@ -55,30 +63,37 @@ public class AccentHueSlider extends AbstractWidget {
     // Rendering
     @Override
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        int top = getY() + INSET;
-        int bottom = getY() + getHeight() - INSET;
+        drawTrack(g, this);
+        int top = getY() + 1;
+        int bottom = getY() + getHeight() - 1;
 
         int neutral = MenuSkin.hsvToRgb(0f, 0f, STRIP_VALUE);
-        g.fill(trackLeft(), top, trackLeft() + NEUTRAL_W, bottom, neutral);
-        g.fill(trackLeft() + NEUTRAL_W - 1, top, trackLeft() + NEUTRAL_W, bottom, 0xFF000000);
+        g.fill(getX() + 1, top, hueLeft(), bottom, neutral);
+        g.fill(hueLeft() - 1, top, hueLeft(), bottom, 0xFF000000);
 
         float strip = Mth.clamp(STRIP_SATURATION * MenuSkin.accentSaturationFactor(), 0f, 1f);
         int span = hueSpan();
-        for (int i = 0; i < span; i++) {
-            g.fill(hueLeft() + i, top, hueLeft() + i + 1, bottom,
-                    MenuSkin.hsvToRgb(i * 360f / span, strip, STRIP_VALUE));
+        for (int x = hueLeft(); x < getX() + getWidth() - 1; x++) {
+            int i = Math.min(x - hueLeft(), span - 1);
+            g.fill(x, top, x + 1, bottom, MenuSkin.hsvToRgb(i * 360f / span, strip, STRIP_VALUE));
         }
-
-        MenuSkin.gradientOutline(g, getX(), getY(), getWidth(), getHeight(),
-                0xFFFFFFFF, 0x90FFFFFF);
 
         int hue = Config.menuAccentHue();
         int committed = hue == Config.MENU_ACCENT_NEUTRAL
                 ? trackLeft() + NEUTRAL_W / 2
                 : Mth.clamp(hueLeft() + Math.round(hue / 360f * span), hueLeft(), hueLeft() + span - 1);
         int handle = trackLeft() + (int) Math.round(glide.frame(fractionAt(committed)) * trackSpan());
-        g.fill(handle - 1, getY() - 1, handle + 2, getY() + getHeight() + 1, 0xFF000000);
-        g.fill(handle, getY() - 1, handle + 1, getY() + getHeight() + 1, 0xFFFFFFFF);
+        drawHandle(g, this, handle);
+    }
+
+    // Vanilla slider parts
+    static void drawTrack(GuiGraphics g, AbstractWidget w) {
+        g.blitSprite(w.isFocused() ? TRACK_FOCUS : TRACK, w.getX(), w.getY(), w.getWidth(), w.getHeight());
+    }
+
+    static void drawHandle(GuiGraphics g, AbstractWidget w, int center) {
+        g.blitSprite(w.isHoveredOrFocused() ? HANDLE_LIT : HANDLE,
+                center - HANDLE_W / 2, w.getY(), HANDLE_W, w.getHeight());
     }
 
     // Input

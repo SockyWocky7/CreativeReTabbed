@@ -13,9 +13,9 @@ import org.lwjgl.glfw.GLFW;
 
 public class NewPresetScreen extends Screen {
     // Constants
-    private static final int PAD = 10;
-    private static final int HEADER_H = 18;
-    private static final int PROMPT_H = 14;
+    private static final int PAD = MenuLayout.SPACE_WIDE;
+    private static final int HEADER_H = 8 + MenuLayout.SPACE_WIDE;
+    private static final int PROMPT_H = 8 + MenuLayout.GAP;
 
     // Widgets
     private EditBox nameBox;
@@ -55,12 +55,11 @@ public class NewPresetScreen extends Screen {
         fieldW = panelW;
 
         String draft = nameBox == null ? "" : nameBox.getValue();
-        nameBox = new EditBox(this.font, fieldX + 6, fieldY, fieldW - 12, MenuLayout.ROW_H,
+        nameBox = new EditBox(this.font, fieldX, fieldY, fieldW, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.colors.presets.saveNew"));
         nameBox.setMaxLength(48);
-        nameBox.setBordered(false);
         nameBox.setResponder(s -> okButton.active = !s.trim().isEmpty());
-        addWidget(nameBox);
+        addRenderableWidget(nameBox);
         setInitialFocus(nameBox);
 
         int buttonY = MenuLayout.nextRow(fieldY);
@@ -111,17 +110,6 @@ public class NewPresetScreen extends Screen {
                 chromeX + PAD, promptY, GlassSkin.bodyTextColor(), GlassSkin.shadow());
     }
 
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        GlassSkin.textField(g, fieldX, fieldY, fieldW, MenuLayout.ROW_H, nameBox.isFocused());
-        g.pose().pushPose();
-        g.pose().translate(0f, (MenuLayout.ROW_H - 8) / 2f, 0f);
-        nameBox.render(g, mouseX, mouseY, partialTick);
-        g.pose().popPose();
-    }
-
-    // Closing
     @Override
     public void onClose() {
         ScreenNav.back();

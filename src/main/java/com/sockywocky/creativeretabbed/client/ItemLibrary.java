@@ -15,6 +15,7 @@ import com.sockywocky.creativeretabbed.ReTabbed;
 import com.sockywocky.creativeretabbed.TabSearchIndex;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.Font;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -281,8 +282,17 @@ public final class ItemLibrary {
     }
 
     // Search hint text
-    public static Component searchHint() {
-        return Component.translatable("creativeretabbed.tabs.searchItems")
+    public static Component searchHint(Font font, int boxWidth) {
+        Component full = searchHint("creativeretabbed.tabs.searchItems");
+        if (font.width(full) <= boxWidth - 8) {
+            return full;
+        }
+        Component brief = searchHint("creativeretabbed.tabs.searchShort");
+        return font.width(brief) <= boxWidth - 8 ? brief : Component.translatable("creativeretabbed.tabs.searchShort");
+    }
+
+    private static Component searchHint(String key) {
+        return Component.translatable(key)
                 .append(Component.literal("  "))
                 .append(Component.translatable("creativeretabbed.tabs.searchItems.syntax")
                         .withStyle(ChatFormatting.DARK_GRAY));

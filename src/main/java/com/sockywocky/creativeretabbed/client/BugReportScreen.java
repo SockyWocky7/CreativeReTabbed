@@ -103,12 +103,7 @@ public class BugReportScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
 
-        float scale = 1.6f;
-        g.pose().pushPose();
-        g.pose().scale(scale, scale, scale);
-        g.drawCenteredString(this.font, this.title, Math.round(this.width / 2 / scale),
-                Math.round(MenuLayout.TITLE_Y / scale), 0xFFFFFFFF);
-        g.pose().popPose();
+        g.drawCenteredString(this.font, this.title, this.width / 2, MenuLayout.TITLE_Y, 0xFFFFFFFF);
 
         int y = textTop;
         for (Line line : lines) {

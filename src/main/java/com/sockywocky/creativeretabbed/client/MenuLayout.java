@@ -15,6 +15,10 @@ public final class MenuLayout {
     public static final int DESC_Y = 34;
     public static final int ROW_1 = 54;
 
+    public static final int PANE_INSET = SPACE_WIDE;
+    public static final int HEADER_TEXT = PANE_INSET + (ROW_H - 8) / 2;
+    public static final int HEADER_BOTTOM = PANE_INSET * 2 + ROW_H;
+
     // Construction
     private MenuLayout() {}
 
@@ -25,6 +29,14 @@ public final class MenuLayout {
 
     public static int panelX(int screenWidth) {
         return (screenWidth - panelWidth(screenWidth)) / 2;
+    }
+
+    public static int paneWidth(int areaWidth) {
+        return Math.max(120, Math.min(PANEL_W, areaWidth - PANE_INSET * 2));
+    }
+
+    public static int paneFooterY(int areaBottom) {
+        return areaBottom - PANE_INSET - ROW_H;
     }
 
     // Row positions

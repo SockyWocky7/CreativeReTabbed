@@ -15,8 +15,8 @@ public class SettingsListScreen extends Screen {
 
     // Layout constants
     private static final int OUTER = MenuLayout.SPACE_WIDE;
-    private static final int HEADER_H = 34;
-    private static final int FOOTER_H = 26;
+    private static final int HEADER_H = 32;
+    private static final int FOOTER_H = MenuLayout.ROW_H + MenuLayout.SPACE_WIDE + MenuLayout.GAP;
     private static final int ROW_H = 20;
     private static final int ROW_GAP = MenuLayout.SPACE;
     private static final int BOX_H = 16;
@@ -56,7 +56,7 @@ public class SettingsListScreen extends Screen {
         panelX = (this.width - panelW) / 2;
         panelY = OUTER;
         panelH = this.height - OUTER * 2;
-        description = this.font.split(option.description(), panelW - 20);
+        description = this.font.split(option.description(), panelW - OUTER * 2);
         listTop = panelY + HEADER_H + Math.min(2, description.size()) * 10;
         listBottom = panelY + panelH - FOOTER_H;
         bar.bounds(panelX + panelW - 6 - SCROLLBAR_W, listTop, listBottom - listTop);
@@ -83,7 +83,7 @@ public class SettingsListScreen extends Screen {
     }
 
     private int rowWidth() {
-        return panelW - 20 - SCROLLBAR_W;
+        return panelW - OUTER * 2 - SCROLLBAR_W;
     }
 
     private double contentHeight() {
@@ -110,10 +110,10 @@ public class SettingsListScreen extends Screen {
         MenuSkin.contrastArea(g, panelX + 1, panelY + 1, panelW - 2, panelH - 2);
         frame(g, panelX, panelY, panelW, panelH, 0xFF000000);
 
-        g.drawString(this.font, this.title, panelX + 10, panelY + 10, titleColor(), shadow());
-        int descY = panelY + 22;
+        g.drawString(this.font, this.title, panelX + OUTER, panelY + OUTER, titleColor(), shadow());
+        int descY = panelY + 20;
         for (int i = 0; i < Math.min(2, description.size()); i++) {
-            g.drawString(this.font, description.get(i), panelX + 10, descY, bodyColor(), shadow());
+            g.drawString(this.font, description.get(i), panelX + OUTER, descY, bodyColor(), shadow());
             descY += 10;
         }
         g.fill(panelX + 1, listTop - 4, panelX + panelW - 1, listTop - 3, border());
@@ -122,7 +122,7 @@ public class SettingsListScreen extends Screen {
         int offset = bar.offset();
         g.enableScissor(panelX + 1, listTop, panelX + panelW - 1, listBottom);
         int width = rowWidth();
-        int x = panelX + 10;
+        int x = panelX + OUTER;
         for (int i = 0; i < entries.size(); i++) {
             int y = listTop + i * (ROW_H + ROW_GAP) - offset;
             EntryBox box = entries.get(i);
@@ -159,20 +159,20 @@ public class SettingsListScreen extends Screen {
 
         bar.render(g, mouseX, mouseY);
 
-        int buttonW = (panelW - 30) / 2;
-        int buttonY = panelY + panelH - FOOTER_H + 4;
-        boolean saveHovered = hover(mouseX, mouseY, panelX + 10, buttonY, buttonW, BUTTON_H);
+        int buttonW = (panelW - OUTER * 3) / 2;
+        int buttonY = panelY + panelH - BUTTON_H - OUTER;
+        boolean saveHovered = hover(mouseX, mouseY, panelX + OUTER, buttonY, buttonW, BUTTON_H);
         if (valid()) {
-            GlassSkin.accentBox(g, panelX + 10, buttonY, buttonW, BUTTON_H, saveHovered, 1f);
+            GlassSkin.accentBox(g, panelX + OUTER, buttonY, buttonW, BUTTON_H, saveHovered, 1f);
         } else {
-            GlassSkin.disabledBox(g, panelX + 10, buttonY, buttonW, BUTTON_H, 1f);
+            GlassSkin.disabledBox(g, panelX + OUTER, buttonY, buttonW, BUTTON_H, 1f);
         }
         Component save = CommonComponents.GUI_DONE;
         int saveColor = !valid() ? GlassSkin.disabledTextColor() : saveHovered ? 0xFFFFFFA0 : 0xFFFFFFFF;
-        g.drawString(this.font, save, panelX + 10 + (buttonW - this.font.width(save)) / 2, buttonY + 5,
+        g.drawString(this.font, save, panelX + OUTER + (buttonW - this.font.width(save)) / 2, buttonY + 5,
                 saveColor, shadow());
 
-        int cancelX = panelX + panelW - 10 - buttonW;
+        int cancelX = panelX + panelW - OUTER - buttonW;
         boolean cancelHovered = hover(mouseX, mouseY, cancelX, buttonY, buttonW, BUTTON_H);
         widgetBox(g, cancelX, buttonY, buttonW, BUTTON_H, cancelHovered);
         Component cancel = CommonComponents.GUI_CANCEL;
@@ -192,9 +192,9 @@ public class SettingsListScreen extends Screen {
             return true;
         }
         // Footer buttons
-        int buttonW = (panelW - 30) / 2;
-        int buttonY = panelY + panelH - FOOTER_H + 4;
-        if (hover(mouseX, mouseY, panelX + 10, buttonY, buttonW, BUTTON_H)) {
+        int buttonW = (panelW - OUTER * 3) / 2;
+        int buttonY = panelY + panelH - BUTTON_H - OUTER;
+        if (hover(mouseX, mouseY, panelX + OUTER, buttonY, buttonW, BUTTON_H)) {
             if (valid()) {
                 Feedback.click();
                 SettingsCatalog.apply(option, values());
@@ -204,7 +204,7 @@ public class SettingsListScreen extends Screen {
             }
             return true;
         }
-        if (hover(mouseX, mouseY, panelX + panelW - 10 - buttonW, buttonY, buttonW, BUTTON_H)) {
+        if (hover(mouseX, mouseY, panelX + panelW - OUTER - buttonW, buttonY, buttonW, BUTTON_H)) {
             Feedback.click();
             back();
             return true;
@@ -213,7 +213,7 @@ public class SettingsListScreen extends Screen {
         if (mouseY >= listTop && mouseY < listBottom) {
             int offset = bar.displayed();
             int width = rowWidth();
-            int x = panelX + 10;
+            int x = panelX + OUTER;
             for (int i = 0; i < entries.size(); i++) {
                 int y = listTop + i * (ROW_H + ROW_GAP) - offset + (ROW_H - BOX_H) / 2;
                 if (hover(mouseX, mouseY, x + width - REMOVE_W, y, REMOVE_W, BOX_H)) {

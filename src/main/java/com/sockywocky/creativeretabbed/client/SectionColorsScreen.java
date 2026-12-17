@@ -484,8 +484,8 @@ public class SectionColorsScreen extends Screen {
                 }
             } else {
                 // Info page contents
-                infoPane.setBounds(contentX, panelTop + INFO_PAD, contentW,
-                        panelBottom - panelTop - INFO_PAD * 2);
+                int infoTop = panelTop + MenuLayout.HEADER_TEXT - 7;
+                infoPane.setBounds(contentX, infoTop, contentW, panelBottom - INFO_PAD - infoTop);
                 infoPane.titleInset(backArrowX() - contentX + GlassArrow.W + 8);
                 infoPane.build(infoPage, this.font);
             }
@@ -763,7 +763,7 @@ public class SectionColorsScreen extends Screen {
     private void renderBackArrow(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int x = backArrowX();
         int y = backArrowY();
-        boolean hovered = GlassArrow.contains(mouseX, mouseY, x, y);
+        boolean hovered = GlassArrow.containsBack(mouseX, mouseY, x, y);
         backArrow.render(g, x, y, false, hovered, delta);
         if (hovered) {
             hoverPreviewTooltip = Component.translatable("gui.back");
@@ -1262,8 +1262,8 @@ public class SectionColorsScreen extends Screen {
         int leftX = GlassArrow.leftX();
         int rightX = GlassArrow.rightX(this.width);
 
-        boolean leftHovered = GlassArrow.contains(mouseX, mouseY, leftX, y);
-        boolean rightHovered = GlassArrow.contains(mouseX, mouseY, rightX, y);
+        boolean leftHovered = GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height);
+        boolean rightHovered = GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height);
 
         leftArrow.render(g, leftX, y, false, leftHovered, delta, MenuTour.hintPulse(MenuTour.Spot.SETTINGS_ARROW));
         rightArrow.render(g, rightX, y, true, rightHovered, delta, MenuTour.hintPulse(MenuTour.Spot.STUDIO_ARROW));
@@ -1348,7 +1348,7 @@ public class SectionColorsScreen extends Screen {
 
         int x = px + POPUP_PAD;
         int y = py + POPUP_PAD;
-        drawPreviewBanner(g, entry, x - 1, y - 1);
+        SectionBanner.playing(() -> drawPreviewBanner(g, entry, x - 1, y - 1));
         g.pose().popPose();
     }
 
@@ -1562,7 +1562,7 @@ public class SectionColorsScreen extends Screen {
 
         // Back and side arrows
         if (button == 0 && paneOpen()
-                && GlassArrow.contains(mouseX, mouseY, backArrowX(), backArrowY())) {
+                && GlassArrow.containsBack(mouseX, mouseY, backArrowX(), backArrowY())) {
             Feedback.click();
             closeOpenPane();
             return true;
@@ -1631,8 +1631,7 @@ public class SectionColorsScreen extends Screen {
     }
 
     private boolean sideArrowClicked(double mouseX, double mouseY) {
-        int arrowY = GlassArrow.top(this.height);
-        if (GlassArrow.contains(mouseX, mouseY, GlassArrow.leftX(), arrowY)) {
+        if (GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height)) {
             Feedback.click();
             MenuTour.used(MenuTour.Spot.SETTINGS_ARROW);
             ScreenSwoosh.pull(() -> {
@@ -1643,7 +1642,7 @@ public class SectionColorsScreen extends Screen {
             });
             return true;
         }
-        if (GlassArrow.contains(mouseX, mouseY, GlassArrow.rightX(this.width), arrowY)) {
+        if (GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height)) {
             Feedback.click();
             MenuTour.used(MenuTour.Spot.STUDIO_ARROW);
             ScreenSwoosh.push(() -> {
@@ -2938,8 +2937,12 @@ public class SectionColorsScreen extends Screen {
                         g.fill(contentLeft - 1, ty - 1, contentLeft + previewW + 1, ty + th + 1, mulAlpha(0xFF000000, alpha));
                         ResourceLocation tex = BannerTextures.resolve(bannerRef);
                         if (tex != null) {
+                            boolean playing = !ColorList.this.renderingGhost && BannerAnimation.isHovering(
+                                    contentLeft - 1, ty - 1, previewW + 2, th + 2, mouseX, mouseY);
+                            int frame = BannerAnimation.get(tex)
+                                    .map(info -> BannerAnimation.currentFrame(tex, info, playing)).orElse(0);
                             g.setColor(1f, 1f, 1f, alpha);
-                            BannerTextures.blitCropped(g, tex, contentLeft, ty, previewW, th,
+                            BannerTextures.blitCropped(g, tex, contentLeft, ty, previewW, th, frame,
                                     BannerAnimation.sheetHeight(tex));
                             g.setColor(1f, 1f, 1f, 1f);
                         }

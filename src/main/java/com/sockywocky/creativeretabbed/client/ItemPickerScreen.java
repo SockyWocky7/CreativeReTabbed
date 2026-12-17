@@ -27,9 +27,9 @@ public class ItemPickerScreen extends Screen {
         int w = MenuLayout.panelWidth(this.width);
         int x = MenuLayout.panelX(this.width);
 
-        search = new EditBox(this.font, x, MenuLayout.ROW_1, w, MenuLayout.ROW_H,
+        search = new SearchBox(this.font, x, MenuLayout.ROW_1, w, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.tabs.searchItems"));
-        search.setHint(ItemLibrary.searchHint());
+        search.setHint(ItemLibrary.searchHint(this.font, w - SearchBox.ICON_W));
         search.setResponder(s -> grid.setEntries(ItemLibrary.search(s)));
         addRenderableWidget(search);
 
@@ -88,7 +88,7 @@ public class ItemPickerScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        g.drawCenteredString(this.font, this.title, this.width / 2, 14, 0xFFFFFFFF);
+        g.drawCenteredString(this.font, this.title, this.width / 2, MenuLayout.TITLE_Y, 0xFFFFFFFF);
         Component tip = grid.tooltipAt(mouseX, mouseY);
         if (tip != null) {
             g.renderTooltip(this.font, tip, mouseX, mouseY);

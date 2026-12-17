@@ -11,10 +11,8 @@ import com.sockywocky.creativeretabbed.Config;
 public class AccentSaturationSlider extends AbstractWidget {
 
     // Constants
-    private static final int INSET = 2;
-    private static final int TRACK_EMPTY = 0xFF2A2A2A;
-    private static final int TRACK_FILL = 0xFF9A9A9A;
-    private static final int TRACK_MARK = 0xFF6A6A6A;
+    private static final int INSET = AccentHueSlider.INSET;
+    private static final int TRACK_MARK = 0x80000000;
 
     // State
     private final SliderGlide glide = new SliderGlide();
@@ -36,25 +34,28 @@ public class AccentSaturationSlider extends AbstractWidget {
     // Rendering
     @Override
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        int top = getY() + INSET;
-        int bottom = getY() + getHeight() - INSET;
+        AccentHueSlider.drawTrack(g, this);
+        int top = getY() + 1;
+        int bottom = getY() + getHeight() - 1;
         int span = trackSpan();
         int left = trackLeft();
 
-        double committed = Config.menuAccentSaturation() / (double) Config.MENU_SATURATION_MAX;
-        int filled = (int) Math.round(glide.frame(committed) * span);
-        g.fill(left, top, left + span, bottom, TRACK_EMPTY);
-        g.fill(left, top, left + Mth.clamp(filled, 0, span), bottom, TRACK_FILL);
+        int hue = Config.menuAccentHue();
+        boolean neutral = hue == Config.MENU_ACCENT_NEUTRAL;
+        for (int x = getX() + 1; x < getX() + getWidth() - 1; x++) {
+            float fraction = Mth.clamp((x - left) / (float) span, 0f, 1f);
+            float saturation = neutral ? 0f : Mth.clamp(AccentHueSlider.STRIP_SATURATION * fraction
+                    * Config.MENU_SATURATION_MAX / 100f, 0f, 1f);
+            g.fill(x, top, x + 1, bottom,
+                    MenuSkin.hsvToRgb(neutral ? 0f : hue, saturation, AccentHueSlider.STRIP_VALUE));
+        }
 
         int mark = left + Math.round(Config.MENU_SATURATION_DEFAULT / (float) Config.MENU_SATURATION_MAX * span);
         g.fill(mark, top, mark + 1, bottom, TRACK_MARK);
 
-        MenuSkin.gradientOutline(g, getX(), getY(), getWidth(), getHeight(),
-                0xFFFFFFFF, 0x90FFFFFF);
-
-        int handle = Mth.clamp(left + filled, left, left + span - 1);
-        g.fill(handle - 1, getY() - 1, handle + 2, getY() + getHeight() + 1, 0xFF000000);
-        g.fill(handle, getY() - 1, handle + 1, getY() + getHeight() + 1, 0xFFFFFFFF);
+        double committed = Config.menuAccentSaturation() / (double) Config.MENU_SATURATION_MAX;
+        int handle = left + (int) Math.round(glide.frame(committed) * span);
+        AccentHueSlider.drawHandle(g, this, handle);
     }
 
     // Input

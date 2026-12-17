@@ -41,8 +41,13 @@ public final class BannerTextures {
     // Drawing
     public static void blitCropped(net.minecraft.client.gui.GuiGraphics g, ResourceLocation tex,
             int x, int y, int w, int h, int textureTotalHeight) {
+        blitCropped(g, tex, x, y, w, h, 0, textureTotalHeight);
+    }
+
+    public static void blitCropped(net.minecraft.client.gui.GuiGraphics g, ResourceLocation tex,
+            int x, int y, int w, int h, int frame, int textureTotalHeight) {
         int u = Math.max(0, (WIDTH - w) / 2);
-        g.blit(tex, x, y, w, h, u, 0.0F, w, h, WIDTH, textureTotalHeight);
+        g.blit(tex, x, y, w, h, u, frame * HEIGHT, w, h, WIDTH, textureTotalHeight);
     }
 
     // Paths

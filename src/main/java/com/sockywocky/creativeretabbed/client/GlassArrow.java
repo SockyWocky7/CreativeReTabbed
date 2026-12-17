@@ -11,10 +11,12 @@ final class GlassArrow {
     static final int H = 26;
     static final int MARGIN = 2;
     private static final int PAD = 2;
+    private static final int EDGE_HIT_W = 26;
+    private static final float EDGE_HIT_HEIGHT = 0.7f;
 
     private static final float SECONDS = 0.16f;
     private static final float DRIFT = 4f;
-    private static final float REST_ALPHA = 0.35f;
+    private static final float REST_ALPHA = 0.55f;
 
     // State
     private float expand;
@@ -32,7 +34,18 @@ final class GlassArrow {
         return screenWidth - MARGIN - W;
     }
 
-    static boolean contains(double mouseX, double mouseY, int x, int y) {
+    private static int hitHeight(int screenHeight) {
+        return Math.round(screenHeight * EDGE_HIT_HEIGHT);
+    }
+
+    static boolean containsEdge(double mouseX, double mouseY, boolean right, int screenWidth, int screenHeight) {
+        int left = right ? screenWidth - EDGE_HIT_W : 0;
+        int height = hitHeight(screenHeight);
+        int top = (screenHeight - height) / 2;
+        return mouseX >= left && mouseX < left + EDGE_HIT_W && mouseY >= top && mouseY < top + height;
+    }
+
+    static boolean containsBack(double mouseX, double mouseY, int x, int y) {
         return mouseX >= x - PAD && mouseX < x + W + PAD && mouseY >= y - PAD && mouseY < y + H + PAD;
     }
 

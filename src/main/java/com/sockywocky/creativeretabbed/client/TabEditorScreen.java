@@ -689,9 +689,9 @@ public class TabEditorScreen extends Screen {
     }
 
     private void createLibrary(TabLayout tab) {
-        librarySearch = new EditBox(this.font, libX, libSearchY, libW - 2, 16,
+        librarySearch = new SearchBox(this.font, libX, libSearchY, libW - 2, 16,
                 Component.translatable("creativeretabbed.tabs.searchItems"));
-        librarySearch.setHint(ItemLibrary.searchHint());
+        librarySearch.setHint(ItemLibrary.searchHint(this.font, libW - 2 - SearchBox.ICON_W));
         librarySearch.setResponder(s -> library.setEntries(ItemLibrary.search(s)));
         addRenderableWidget(librarySearch);
 
@@ -995,6 +995,7 @@ public class TabEditorScreen extends Screen {
         if (librarySearch != null) {
             librarySearch.setX(libX);
             librarySearch.setWidth(libW - 2);
+            librarySearch.setHint(ItemLibrary.searchHint(this.font, libW - 2 - SearchBox.ICON_W));
         }
         placeMusicPane();
         layoutContents();

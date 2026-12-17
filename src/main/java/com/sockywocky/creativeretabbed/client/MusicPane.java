@@ -100,7 +100,7 @@ final class MusicPane {
         this.font = font;
         this.compact = compact;
         if (ownSearch) {
-            search = new EditBox(font, 0, 0, 10, SEARCH_H, Component.translatable("creativeretabbed.music.search"));
+            search = new SearchBox(font, 0, 0, 10, SEARCH_H, Component.translatable("creativeretabbed.music.search"));
             search.setHint(Component.translatable("creativeretabbed.music.search"));
             search.setMaxLength(64);
             search.setResponder(this::setFilter);

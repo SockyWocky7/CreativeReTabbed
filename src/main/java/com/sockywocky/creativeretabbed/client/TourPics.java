@@ -327,8 +327,8 @@ final class TourPics {
     }
 
     private static void librarySearch(GuiGraphics g, Font font, int x, int y, int w, int h) {
-        EditBox box = new EditBox(font, x, y, w, h, Component.empty());
-        box.setHint(ItemLibrary.searchHint());
+        EditBox box = new SearchBox(font, x, y, w, h, Component.empty());
+        box.setHint(ItemLibrary.searchHint(font, w - SearchBox.ICON_W));
         box.render(g, -1000, -1000, 0f);
     }
 
@@ -2468,12 +2468,10 @@ final class TourPics {
 
         @Override
         void plan() {
-            MenuTour.Rect menu = ed.mirrorPart(LayerEditorScreen.Part.MENU);
-            MenuTour.Rect text = ed.mirrorLayerRow(LayerDraft.Kind.TEXT);
+            MenuTour.Rect text = ed.mirrorLayerRect(LayerDraft.Kind.TEXT);
             MenuTour.Rect box = ed.mirrorLayerRect(LayerDraft.Kind.BOX);
             MenuTour.Rect banner = ed.mirrorPart(LayerEditorScreen.Part.PREVIEW);
-            start(250, 100).walk(300, 800, menu, 0.5f, 0.5f).click(950)
-                    .walk(1300, 1900, text, 0.4f, 0.5f).click(2050);
+            start(250, 100).walk(600, 1900, text, 0.4f, 0.5f).click(2050);
             if (box != null) {
                 walk(2700, 3300, box.x() + 2, box.y() + 2).click(3450);
             }

@@ -14,9 +14,9 @@ import net.minecraft.network.chat.Component;
 public class PresetEditScreen extends Screen {
 
     // Constants
-    private static final int PAD = 10;
-    private static final int HEADER_H = 18;
-    private static final int FOOTER_GAP = 6;
+    private static final int PAD = MenuLayout.SPACE_WIDE;
+    private static final int HEADER_H = 8 + MenuLayout.SPACE_WIDE;
+    private static final int FOOTER_GAP = MenuLayout.GAP + 1;
 
     // State
     private final PresetRef ref;
@@ -64,7 +64,7 @@ public class PresetEditScreen extends Screen {
                     GlassButton.Style.DANGER);
         }
 
-        dividerY = y + 2;
+        dividerY = y;
         addRenderableWidget(new GlassButton(panelX, y + FOOTER_GAP, panelW, MenuLayout.ROW_H,
                 Component.translatable("gui.done"), b -> onClose()).style(GlassButton.Style.ACCENT));
     }

@@ -413,7 +413,7 @@ public class TabStudioScreen extends Screen {
     private void renderBackArrow(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int x = GlassArrow.leftX();
         int y = GlassArrow.top(this.height);
-        boolean hovered = GlassArrow.contains(mouseX, mouseY, x, y);
+        boolean hovered = GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height);
         backArrow.render(g, x, y, false, hovered, delta);
         if (hovered) {
             hoverTip = Component.translatable("creativeretabbed.colors.title");
@@ -582,7 +582,7 @@ public class TabStudioScreen extends Screen {
             return true;
         }
         if (button == 0
-                && GlassArrow.contains(mouseX, mouseY, GlassArrow.leftX(), GlassArrow.top(this.height))) {
+                && GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height)) {
             Feedback.click();
             onClose();
             return true;

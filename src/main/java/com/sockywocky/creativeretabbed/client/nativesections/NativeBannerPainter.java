@@ -32,7 +32,7 @@ public final class NativeBannerPainter {
 
     // Drawing
     public static void draw(GuiGraphics g, int x, int y, ResourceLocation sprite, boolean hoverOnly, boolean bevels) {
-        boolean hovered = isHoveredNow(x, y);
+        boolean hovered = SectionBanner.forcedPlaying() || isHoveredNow(x, y);
         if (!TwoToneText.renderTargetActive()) {
             SimulatedSource.setPlaying(sprite, !hoverOnly || hovered);
         }

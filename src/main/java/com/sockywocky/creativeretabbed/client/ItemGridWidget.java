@@ -113,6 +113,10 @@ public class ItemGridWidget extends AbstractWidget {
         return Math.max(1, (this.width - 8) / CELL);
     }
 
+    private int inset() {
+        return INSET + Math.max(0, this.width - 8 - columns() * CELL) / 2;
+    }
+
     public int visibleRows() {
         return Math.max(1, this.height / CELL);
     }
@@ -162,7 +166,7 @@ public class ItemGridWidget extends AbstractWidget {
         if (!isMouseOver(mouseX, mouseY)) {
             return null;
         }
-        int col = (int) Math.floor((mouseX - this.getX() - INSET) / CELL);
+        int col = (int) Math.floor((mouseX - this.getX() - inset()) / CELL);
         float top = animate ? scrollRow * (float) CELL : glideTopPx;
         int row = (int) Math.floor((mouseY - this.getY() + top) / CELL);
         List<Row> layout = rows();
@@ -184,7 +188,7 @@ public class ItemGridWidget extends AbstractWidget {
                 if (y < this.getY() || y + CELL > this.getY() + this.height) {
                     return null;
                 }
-                return new int[] {this.getX() + INSET, y};
+                return new int[] {this.getX() + inset(), y};
             }
         }
         return null;
@@ -234,7 +238,7 @@ public class ItemGridWidget extends AbstractWidget {
             }
             int y = this.getY() + Math.round(row * CELL - glideTopPx);
             for (int index = r.from(); index < r.to(); index++) {
-                int x = this.getX() + INSET + (index - r.from()) * CELL;
+                int x = this.getX() + inset() + (index - r.from()) * CELL;
                 TabEditorScreen.drawCell(g, x, y);
                 ItemStack stack = entries.get(index).stack();
                 if (!IconAtlas.queue(stack, x + 1, y + 1, Config.IconSurface.TAB_STUDIO)) {
@@ -253,8 +257,8 @@ public class ItemGridWidget extends AbstractWidget {
             if (r.header() != null || mouseY < y || mouseY >= y + CELL) {
                 continue;
             }
-            int index = r.from() + Math.floorDiv(mouseX - this.getX() - INSET, CELL);
-            if (mouseX >= this.getX() + INSET && index < r.to()) {
+            int index = r.from() + Math.floorDiv(mouseX - this.getX() - inset(), CELL);
+            if (mouseX >= this.getX() + inset() && index < r.to()) {
                 hovered = entries.get(index);
             }
         }
@@ -268,7 +272,7 @@ public class ItemGridWidget extends AbstractWidget {
                 continue;
             }
             for (int index = r.from(); index < r.to(); index++) {
-                int x = this.getX() + INSET + (index - r.from()) * CELL;
+                int x = this.getX() + inset() + (index - r.from()) * CELL;
                 ItemLibrary.Entry entry = entries.get(index);
                 int wash = hoverFade.tint(hover, entry);
                 if (wash != 0) {
@@ -315,7 +319,7 @@ public class ItemGridWidget extends AbstractWidget {
                 ItemLibrary.Entry entry = entries.get(index);
                 String id = entry.id();
                 live.add(id);
-                int tx = INSET + (index - r.from()) * CELL;
+                int tx = inset() + (index - r.from()) * CELL;
 
                 Cell cell = slide(id, tx, ty, now);
 

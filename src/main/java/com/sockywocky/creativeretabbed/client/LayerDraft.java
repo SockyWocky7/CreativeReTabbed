@@ -113,7 +113,7 @@ final class LayerDraft {
 
         Gradient copy() {
             Gradient g = new Gradient(spec());
-            int index = stops.indexOf(selected);
+            int index = sorted().indexOf(selected);
             if (index >= 0 && index < g.stops.size()) {
                 g.selected = g.stops.get(index);
             }
@@ -132,6 +132,13 @@ final class LayerDraft {
             this.fill = fill;
             this.original = spec;
             this.gradient = new Gradient(GradientSpec.fromLegacy(spec));
+        }
+
+        Layer(Layer from) {
+            this.kind = from.kind;
+            this.fill = from.fill;
+            this.original = from.original;
+            this.gradient = from.gradient.copy();
         }
 
         boolean on() {
@@ -504,6 +511,38 @@ final class LayerDraft {
         }
     }
 
+    // Snapshots
+    LayerDraft snapshot() {
+        LayerDraft d = new LayerDraft(id, mainTab);
+        d.restore(this);
+        return d;
+    }
+
+    void restore(LayerDraft from) {
+        take(from, true);
+    }
+
+    private void take(LayerDraft from, boolean highlight) {
+        for (Kind kind : Kind.values()) {
+            if (kind != Kind.HIGHLIGHT || highlight) {
+                layers.put(kind, new Layer(from.layer(kind)));
+            }
+        }
+        bannerRef = from.bannerRef;
+        bannerTexture = from.bannerTexture;
+        bannerAnimated = from.bannerAnimated;
+        bannerFrameTicks = from.bannerFrameTicks;
+        boxRef = from.boxRef;
+        boxTexture = from.boxTexture;
+        boxDarken = from.boxDarken;
+        boxOpacity = from.boxOpacity;
+        split = from.split;
+        cutoff = from.cutoff;
+        outlineSquare = from.outlineSquare;
+        shadowDx = from.shadowDx;
+        shadowDy = from.shadowDy;
+    }
+
     // Copy and paste clipboard
     private static LayerDraft clip;
 
@@ -511,8 +550,18 @@ final class LayerDraft {
         return clip != null;
     }
 
+    static void copy(LayerDraft source) {
+        clip = source.snapshot();
+    }
+
     static void copyFrom(ResourceLocation source) {
         clip = load(source, false);
+    }
+
+    void paste() {
+        if (clip != null) {
+            take(clip, false);
+        }
     }
 
     static void pasteOnto(ResourceLocation target) {
@@ -520,29 +569,7 @@ final class LayerDraft {
             return;
         }
         LayerDraft d = load(target, false);
-        for (Kind kind : Kind.values()) {
-            if (kind == Kind.HIGHLIGHT) {
-                continue;
-            }
-            Layer from = clip.layer(kind);
-            Layer to = d.layer(kind);
-            to.fill = from.fill;
-            to.gradient = from.gradient.copy();
-            to.original = from.original;
-        }
-        d.bannerRef = clip.bannerRef;
-        d.bannerTexture = clip.bannerTexture;
-        d.bannerAnimated = clip.bannerAnimated;
-        d.bannerFrameTicks = clip.bannerFrameTicks;
-        d.boxRef = clip.boxRef;
-        d.boxTexture = clip.boxTexture;
-        d.boxDarken = clip.boxDarken;
-        d.boxOpacity = clip.boxOpacity;
-        d.split = clip.split;
-        d.cutoff = clip.cutoff;
-        d.outlineSquare = clip.outlineSquare;
-        d.shadowDx = clip.shadowDx;
-        d.shadowDy = clip.shadowDy;
+        d.paste();
         d.write();
     }
 }

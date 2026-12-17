@@ -26,8 +26,7 @@ import net.minecraft.network.chat.Component;
 public class PresetsScreen extends Screen implements EmbeddedPane {
 
     // Constants
-    private static final int PAD = 10;
-    private static final float TITLE_SCALE = 1.6f;
+    private static final int PAD = MenuLayout.SPACE_WIDE;
 
     // State
     private final Screen parent;
@@ -39,7 +38,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
     private ToolIconButton renameCancel;
 
     // Layout constant
-    private static final int BAND_H = 34;
+    private static final int BAND_H = MenuLayout.HEADER_BOTTOM + MenuLayout.SPACE_WIDE;
 
     // Embedding state
     private boolean embedded;
@@ -92,14 +91,14 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
     @Override
     protected void init() {
         double restoreScroll = list != null ? list.getScrollAmount() : 0;
-        panelW = embedded ? Math.min(MenuLayout.PANEL_W, areaW() - PAD * 4) : MenuLayout.panelWidth(this.width);
+        panelW = embedded ? MenuLayout.paneWidth(areaW()) : MenuLayout.panelWidth(this.width);
         int panelX = embedded ? areaX() + (areaW() - panelW) / 2 : MenuLayout.panelX(this.width);
         int half = MenuLayout.split(panelW, 2);
 
         chromeX = embedded ? areaX() : panelX - PAD;
         chromeW = embedded ? areaW() : panelW + PAD * 2;
         chromeY = embedded ? embedY : MenuLayout.ROW_1 - PAD;
-        chromeH = embedded ? embedH : this.height - 6 - chromeY;
+        chromeH = embedded ? embedH : this.height - PAD - chromeY;
         int rowTop = embedded ? chromeY + BAND_H : MenuLayout.ROW_1;
 
         addRenderableWidget(new GlassButton(panelX, rowTop, half, MenuLayout.ROW_H,
@@ -138,20 +137,14 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
 
-        String titleText = this.title.getString();
-        g.pose().pushPose();
-        g.pose().scale(TITLE_SCALE, TITLE_SCALE, TITLE_SCALE);
-        g.drawString(this.font, titleText,
-                Math.round(areaCenterX() / TITLE_SCALE) - this.font.width(titleText) / 2,
-                Math.round((embedded ? chromeY + 5 : MenuLayout.TITLE_Y) / TITLE_SCALE),
-                GlassSkin.titleTextColor(), GlassSkin.shadow());
-        g.pose().popPose();
+        g.drawString(this.font, this.title, areaCenterX() - this.font.width(this.title) / 2,
+                embedded ? chromeY + MenuLayout.HEADER_TEXT : MenuLayout.TITLE_Y, GlassSkin.titleTextColor(), GlassSkin.shadow());
 
         String description = this.font.plainSubstrByWidth(
                 Component.translatable("creativeretabbed.colors.presets.description").getString(),
                 Math.max(0, chromeW - PAD * 2));
         g.drawString(this.font, description, areaCenterX() - this.font.width(description) / 2,
-                embedded ? chromeY + 21 : MenuLayout.DESC_Y, GlassSkin.bodyTextColor(), GlassSkin.shadow());
+                embedded ? chromeY + MenuLayout.HEADER_BOTTOM - 8 : MenuLayout.DESC_Y, GlassSkin.bodyTextColor(), GlassSkin.shadow());
     }
 
     // Input

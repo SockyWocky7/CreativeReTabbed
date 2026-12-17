@@ -309,10 +309,10 @@ public class ColorPickerScreen extends ColorEditorScreen {
                     Component.translatable("creativeretabbed.colors.simulatedUneditable")));
             addRenderableWidget(help);
             addRenderableWidget(new GlassButton(contentX + helpW + MenuLayout.GAP, doneY, pair, MenuLayout.ROW_H,
-                    Component.translatable("creativeretabbed.colors.cancel"), b -> onClose()));
-            addRenderableWidget(new GlassButton(contentX + contentW - pair, doneY, pair, MenuLayout.ROW_H,
                     Component.translatable("creativeretabbed.colors.ok"), b -> confirm())
                     .style(GlassButton.Style.ACCENT));
+            addRenderableWidget(new GlassButton(contentX + contentW - pair, doneY, pair, MenuLayout.ROW_H,
+                    Component.translatable("creativeretabbed.colors.cancel"), b -> onClose()));
             return;
         }
 
@@ -367,11 +367,11 @@ public class ColorPickerScreen extends ColorEditorScreen {
         }
         addRenderableWidget(new GlassButton(MenuLayout.splitX(contentX, contentW, parts, slot++), doneY,
                 each, MenuLayout.ROW_H,
-                Component.translatable("creativeretabbed.colors.cancel"), b -> onClose()));
-        addRenderableWidget(new GlassButton(MenuLayout.splitX(contentX, contentW, parts, slot), doneY,
-                each, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.colors.ok"), b -> confirm())
                 .style(GlassButton.Style.ACCENT));
+        addRenderableWidget(new GlassButton(MenuLayout.splitX(contentX, contentW, parts, slot), doneY,
+                each, MenuLayout.ROW_H,
+                Component.translatable("creativeretabbed.colors.cancel"), b -> onClose()));
     }
 
     // Panel builders

@@ -49,9 +49,9 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private static final int BANNER_H = CrtSection.CONTENT_H;
 
     // Layout
-    private static final int ROW = 20;
+    private static final int ROW = MenuLayout.ROW_H;
     private static final int GAP = MenuLayout.GAP;
-    private static final int PAD = 6;
+    private static final int PAD = MenuLayout.SPACE_WIDE;
     private static final int HUE_H = 12;
     private static final long TOUR_DELAY_MS = 350;
 
@@ -77,6 +77,24 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private LayerDraft.Kind selected = LayerDraft.Kind.BANNER;
     private Tab tab = Tab.COLORS;
 
+    // Undo history
+    private record Step(LayerDraft draft, LayerDraft.Kind layer, Set<String> bannerDeletes,
+            Set<String> boxDeletes) {}
+
+    private static final int TITLE_TOOL = MenuLayout.ROW_H;
+    private static final int TITLE_TOOL_GAP = 2;
+    private static final int TITLE_GROUP_GAP = 9;
+    private static final int BACK_CLEAR = 22;
+    private final List<Integer> dividers = new ArrayList<>();
+    private final UndoStack<Step> history = new UndoStack<>();
+    private Step held;
+    private String heldPrint;
+    private ToolIconButton undoButton;
+    private ToolIconButton redoButton;
+    private ToolIconButton pasteButton;
+    private ToolIconButton moreButton;
+    private EditorMenu menu;
+
     // Color widgets
     private final LayerWidgets.Hsv hsv = new LayerWidgets.Hsv();
     private int lastWritten;
@@ -98,6 +116,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // Layer menu and galleries
     private LayerWidgets.LayerMenu layerMenu;
+    private int titleX;
     private final Map<LayerDraft.Kind, LayerDraft.Fill> lastColor = new EnumMap<>(LayerDraft.Kind.class);
 
     private int galleryColumns = 1;
@@ -160,6 +179,8 @@ public class LayerEditorScreen extends ColorEditorScreen {
         this.isMainTab = isMainTab;
         this.draft = LayerDraft.load(id, isMainTab);
         this.pristine = draft.fingerprint();
+        this.held = step();
+        this.heldPrint = pristine;
     }
 
     // Embedding
@@ -379,7 +400,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // Tour targets
     private boolean tourReady() {
-        return layerMenu != null && preview != null && !menuOpen()
+        return preview != null && !menuOpen()
                 && System.currentTimeMillis() - openedAt > TOUR_DELAY_MS;
     }
 
@@ -503,18 +524,23 @@ public class LayerEditorScreen extends ColorEditorScreen {
         svPad = null;
         hueStrip = null;
         ramp = null;
+        undoButton = null;
+        redoButton = null;
+        pasteButton = null;
+        moreButton = null;
+        menu = null;
+        dividers.clear();
         area = embedded ? new Rect(embedX, embedY, embedW, embedH) : new Rect(0, 0, this.width, this.height);
         Rect e = area;
         if (!gradient()) {
             tab = Tab.COLORS;
         }
-        int cw = Math.max(160, Math.min(embedded ? 440 : MenuLayout.PANEL_W,
-                e.w() - (embedded ? 20 : MenuLayout.SIDE_MARGIN * 2)));
+        int cw = Math.max(160, embedded ? MenuLayout.paneWidth(e.w()) : MenuLayout.panelWidth(e.w()));
         int x0 = e.x() + (e.w() - cw) / 2;
 
-        titleY = e.y() + (embedded ? 9 : 14);
+        titleY = e.y() + (embedded ? MenuLayout.HEADER_TEXT : MenuLayout.TITLE_Y);
         int pv = e.h() >= 360 && cw >= BANNER_W * 2 ? 2 : 1;
-        int pvY = titleY + 11 + MenuLayout.SPACE_WIDE;
+        int pvY = toolY() + TITLE_TOOL + MenuLayout.SPACE_WIDE;
         int pw = BANNER_W * pv;
         int px = e.x() + (e.w() - pw) / 2;
         if (embedded && pw > e.w()) {
@@ -523,12 +549,12 @@ public class LayerEditorScreen extends ColorEditorScreen {
             px = roomRight <= roomLeft ? Math.min(e.x(), this.width - pw) : Math.max(0, e.x() + e.w() - pw);
         }
         addPreview(px, pvY, pv);
-        addLayerMenu(e.x() + e.w() / 2);
+        addTitleTools(x0, cw);
 
-        int footY = e.y() + e.h() - ROW - 4;
+        int footY = embedded ? MenuLayout.paneFooterY(e.y() + e.h()) : MenuLayout.doneY(e.h());
         addFooter(x0, footY, cw);
 
-        int y = addTopRow(x0, pvY + BANNER_H * pv + 8, cw);
+        int y = addTopRow(x0, pvY + BANNER_H * pv + MenuLayout.SPACE_WIDE, cw);
         int bottom = footY - GAP;
         LayerDraft.Layer l = layer();
 
@@ -723,6 +749,172 @@ public class LayerEditorScreen extends ColorEditorScreen {
         addRenderableWidget(layerMenu);
     }
 
+    private int toolY() {
+        return titleY - (TITLE_TOOL - 8) / 2;
+    }
+
+    private void addTitleTools(int x, int w) {
+        int pair = TITLE_TOOL * 2 + TITLE_TOOL_GAP;
+        int titleW = font.width(Component.translatable(K + "title"));
+        titleX = area.x() + (area.w() - titleW) / 2;
+        int menuX = titleX;
+        int room = x + w - (menuX + titleW) - GAP;
+        int spare = Math.max(0, menuX - area.x() - BACK_CLEAR);
+        int used = 0;
+        int groups = 0;
+        for (int width : new int[] {TITLE_TOOL, pair, pair}) {
+            int next = used + (groups > 0 ? TITLE_GROUP_GAP : 0) + width;
+            if (next > room + spare) {
+                break;
+            }
+            used = next;
+            groups++;
+        }
+        if (groups == 0) {
+            return;
+        }
+        titleX = menuX - Math.max(0, used - room);
+
+        int y = toolY();
+        int step = TITLE_TOOL + TITLE_TOOL_GAP;
+        int left = x + w - TITLE_TOOL;
+        moreButton = titleTool(left, y, ToolGlyph.MORE, "creativeretabbed.tabs.more", this::toggleMenu)
+                .lit(() -> menu != null);
+        if (groups > 1) {
+            dividers.add(left - TITLE_GROUP_GAP / 2 - 1);
+            left -= TITLE_GROUP_GAP + pair;
+            undoButton = titleTool(left, y, ToolGlyph.UNDO, "creativeretabbed.undo.tooltip",
+                    () -> stepHistory(false));
+            redoButton = titleTool(left + step, y, ToolGlyph.REDO, "creativeretabbed.redo.tooltip",
+                    () -> stepHistory(true));
+        }
+        if (groups > 2) {
+            dividers.add(left - TITLE_GROUP_GAP / 2 - 1);
+            left -= TITLE_GROUP_GAP + pair;
+            titleTool(left, y, ToolGlyph.COPY, "creativeretabbed.banner.style.copy", this::copyStyle);
+            pasteButton = titleTool(left + step, y, ToolGlyph.PASTE, "creativeretabbed.banner.style.paste",
+                    this::pasteStyle);
+        }
+        refreshTitleTools();
+    }
+
+    // More menu
+    private void toggleMenu() {
+        if (mirror) {
+            return;
+        }
+        List<EditorMenu.Item> items = List.of(
+                EditorMenu.Item.of(Component.translatable("creativeretabbed.tour.replayHere"), this::replayDemo),
+                new EditorMenu.Item(Component.translatable("creativeretabbed.colors.resetAll"), true, () -> true,
+                        this::resetBanner));
+        menu = new EditorMenu(this.font, moreButton.getX() + TITLE_TOOL, moreButton.getY() + TITLE_TOOL + 2, true,
+                false, items, this.width, this.height);
+    }
+
+    private void replayDemo() {
+        imageTour.dismiss();
+        colorTour.dismiss();
+        tour.replay();
+    }
+
+    private void resetBanner() {
+        draft.kinds().forEach(draft::resetLayer);
+        hsv.owner = null;
+        rebuildWidgets();
+    }
+
+    private ToolIconButton titleTool(int x, int y, ToolGlyph glyph, String key, Runnable action) {
+        Component label = Component.translatable(key);
+        ToolIconButton button = new ToolIconButton(x, y, TITLE_TOOL, glyph, label, b -> action.run())
+                .look(ToolIconButton.Look.GHOST)
+                .tooltip(label);
+        return addRenderableWidget(button);
+    }
+
+    private void refreshTitleTools() {
+        if (undoButton != null) {
+            undoButton.active = history.canUndo();
+            redoButton.active = history.canRedo();
+        }
+        if (pasteButton != null) {
+            pasteButton.active = LayerDraft.hasClip();
+        }
+    }
+
+    // Style copy and paste
+    private void copyStyle() {
+        if (mirror) {
+            return;
+        }
+        LayerDraft.copy(draft);
+        Feedback.info(Component.translatable("creativeretabbed.banner.style.copied"));
+        refreshTitleTools();
+    }
+
+    private void pasteStyle() {
+        if (mirror || !LayerDraft.hasClip()) {
+            return;
+        }
+        draft.paste();
+        pendingBannerDeletes.remove(draft.bannerRef);
+        pendingBoxDeletes.remove(draft.boxRef);
+        Feedback.info(Component.translatable("creativeretabbed.banner.style.pasted"));
+        hsv.owner = null;
+        rebuildWidgets();
+    }
+
+    // Undo and redo
+    private Step step() {
+        return new Step(draft.snapshot(), selected, new LinkedHashSet<>(pendingBannerDeletes),
+                new LinkedHashSet<>(pendingBoxDeletes));
+    }
+
+    private boolean pointerDown() {
+        long window = Minecraft.getInstance().getWindow().getWindow();
+        return GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+    }
+
+    private void recordHistory() {
+        if (mirror || pointerDown()) {
+            return;
+        }
+        String print = draft.fingerprint();
+        if (print.equals(heldPrint)) {
+            return;
+        }
+        history.push(new Step(held.draft(), selected, held.bannerDeletes(), held.boxDeletes()));
+        held = step();
+        heldPrint = print;
+        refreshTitleTools();
+    }
+
+    private void stepHistory(boolean redo) {
+        if (mirror) {
+            return;
+        }
+        String print = draft.fingerprint();
+        if (!print.equals(heldPrint)) {
+            history.push(new Step(held.draft(), selected, held.bannerDeletes(), held.boxDeletes()));
+            held = step();
+            heldPrint = print;
+        }
+        if (redo ? !history.canRedo() : !history.canUndo()) {
+            return;
+        }
+        Step to = redo ? history.redo(step()) : history.undo(step());
+        draft.restore(to.draft());
+        pendingBannerDeletes.clear();
+        pendingBannerDeletes.addAll(to.bannerDeletes());
+        pendingBoxDeletes.clear();
+        pendingBoxDeletes.addAll(to.boxDeletes());
+        selected = to.layer();
+        held = step();
+        heldPrint = draft.fingerprint();
+        hsv.owner = null;
+        rebuildWidgets();
+    }
+
     // Fill modes
     private List<LayerDraft.Fill> modes() {
         List<LayerDraft.Fill> out = new ArrayList<>();
@@ -848,10 +1040,10 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private void addFooter(int x, int y, int w) {
         int each = MenuLayout.split(w, 2);
         addRenderableWidget(new GlassButton(MenuLayout.splitX(x, w, 2, 0), y, each, ROW,
-                Component.translatable(K + "discard"), b -> cancel()));
-        addRenderableWidget(new GlassButton(MenuLayout.splitX(x, w, 2, 1), y, each, ROW,
                 Component.translatable(K + "done"), b -> confirm())
                 .style(GlassButton.Style.ACCENT));
+        addRenderableWidget(new GlassButton(MenuLayout.splitX(x, w, 2, 1), y, each, ROW,
+                Component.translatable(K + "discard"), b -> cancel()));
     }
 
     private boolean hasOption() {
@@ -874,11 +1066,11 @@ public class LayerEditorScreen extends ColorEditorScreen {
             ramp = new LayerWidgets.Ramp(r.x(), y, r.w(), 10, 6, () -> layer().gradient,
                     this::syncHsv, Component.translatable(K + "ramp.tip"));
             addRenderableWidget(ramp);
-            y += 16 + GAP + 2;
+            y += 16 + GAP;
         }
         int hexY = bottom - ROW;
-        int hueY = hexY - GAP - 2 - HUE_H;
-        int svH = Math.max(20, hueY - GAP - 2 - y);
+        int hueY = hexY - GAP - HUE_H;
+        int svH = Math.max(20, hueY - GAP - y);
         svPad = new LayerWidgets.SvPad(r.x(), y, r.w(), svH, hsv, this::colorChanged);
         addRenderableWidget(svPad);
         hueStrip = new LayerWidgets.HueStrip(r.x(), hueY, r.w(), HUE_H, hsv, this::colorChanged);
@@ -1111,7 +1303,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
                     rebuildWidgets();
                 });
         addRenderableWidget(tiles);
-        int y = r.y() + tiles.getHeight() + GAP + 2;
+        int y = r.y() + tiles.getHeight() + GAP;
 
         GradientSpec spec = layer().gradient.spec();
         boolean smooth = spec.pattern() == GradientSpec.Pattern.SMOOTH;
@@ -1132,7 +1324,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
                 flipFine, flipFine));
         addRenderableWidget(new CycleActionButton(MenuLayout.splitX(r.x(), r.w(), 3, 2), y, each, ROW,
                 nameValue("mix", blendName(spec.blend())), () -> stepBlend(1), () -> stepBlend(-1)));
-        y += ROW + GAP + 2;
+        y += ROW + GAP;
 
         int[] region = viewRegion();
         if (r.y() + r.h() - y >= 20) {
@@ -1285,7 +1477,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
                 cx = x;
                 y += ROW + GAP;
             }
-            widget.setPosition(cx, y);
+            widget.setPosition(cx, y + (ROW - widget.getHeight()) / 2);
             addRenderableWidget(widget);
             cx += widget.getWidth() + GAP * 2;
         }
@@ -1466,12 +1658,23 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        recordHistory();
         syncHsv();
         hoverBannerTooltip = null;
         boolean masked = menuOpen() || (!embedded && tourCovers(mouseX, mouseY));
         super.render(g, masked ? -1000 : mouseX, masked ? -1000 : mouseY, partialTick);
+        for (int x : dividers) {
+            g.fill(x, titleY - 1, x + 1, titleY + 9, (GlassSkin.mutedTextColor() & 0x00FFFFFF) | 0x80000000);
+        }
         if (layerMenu != null) {
             layerMenu.renderPopup(g, mouseX, mouseY);
+        }
+        g.drawString(this.font, Component.translatable(K + "title"), titleX, titleY,
+                GlassSkin.titleTextColor(), GlassSkin.shadow());
+        if (menu != null) {
+            GlassDropdown.begin(g);
+            menu.render(g, this.font, mouseX, mouseY);
+            GlassDropdown.end(g);
         }
         if (preview != null && !masked) {
             LayerDraft.Kind hovered = preview.hoveredKind(mouseX, mouseY);
@@ -1489,13 +1692,20 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // Menu state
     private boolean menuOpen() {
-        return layerMenu != null && layerMenu.isOpen();
+        return menu != null || layerMenu != null && layerMenu.isOpen();
     }
 
     // Input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (!embedded && tourClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        if (menu != null) {
+            EditorMenu open = menu;
+            if (button == 0 && open.click(mouseX, mouseY) || !open.contains(mouseX, mouseY)) {
+                menu = null;
+            }
             return true;
         }
         if (menuOpen()) {
@@ -1529,8 +1739,19 @@ public class LayerEditorScreen extends ColorEditorScreen {
         }
         if (menuOpen()) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                layerMenu.close();
+                menu = null;
+                if (layerMenu != null) {
+                    layerMenu.close();
+                }
             }
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            cancel();
+            return true;
+        }
+        if (hasControlDown() && (keyCode == GLFW.GLFW_KEY_Z || keyCode == GLFW.GLFW_KEY_Y)) {
+            stepHistory(keyCode == GLFW.GLFW_KEY_Y || hasShiftDown());
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

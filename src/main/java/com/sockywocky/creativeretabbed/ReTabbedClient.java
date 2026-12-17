@@ -49,6 +49,7 @@ import net.minecraft.ChatFormatting;
 import org.lwjgl.glfw.GLFW;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -242,12 +243,31 @@ public class ReTabbedClient {
             refreshClearCacheButton();
             event.addListener(clearCacheButton);
         }
-        event.addListener(Button.builder(Component.literal(">"), b -> screen.onClose())
-                .bounds(screen.width - ARROW_W - ARROW_MARGIN, screen.height / 2 - ARROW_H / 2, ARROW_W, ARROW_H)
-                .tooltip(Tooltip.create(root
-                        ? Component.translatable("creativeretabbed.colors.title")
-                        : Component.translatable("gui.back")))
-                .build());
+        event.addListener(edgeButton(screen, root
+                ? Component.translatable("creativeretabbed.colors.title")
+                : Component.translatable("gui.back")));
+    }
+
+    private static Button edgeButton(Screen screen, Component tooltip) {
+        int hitW = ARROW_W + ARROW_MARGIN * 2;
+        int hitH = Math.max(ARROW_H, Math.round(screen.height * 0.7f));
+        Button button = new Button(screen.width - hitW, (screen.height - hitH) / 2, hitW, hitH,
+                Component.literal(">"), b -> screen.onClose(), supplier -> supplier.get()) {
+            @Override
+            protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+                int x = getX();
+                int y = getY();
+                setPosition(x + ARROW_MARGIN, y + (hitH - ARROW_H) / 2);
+                width = ARROW_W;
+                height = ARROW_H;
+                super.renderWidget(g, mouseX, mouseY, delta);
+                setPosition(x, y);
+                width = hitW;
+                height = hitH;
+            }
+        };
+        button.setTooltip(Tooltip.create(tooltip));
+        return button;
     }
 
     // Key input

@@ -31,8 +31,23 @@ public final class SectionBanner {
     public static final int HEIGHT = 16;
     public static final int ROW_H = 18;
 
+    private static boolean forcePlaying;
+
     // Caches
     private static final Map<String, Component> CLAMPED_TITLES = new HashMap<>();
+
+    public static void playing(Runnable draw) {
+        forcePlaying = true;
+        try {
+            draw.run();
+        } finally {
+            forcePlaying = false;
+        }
+    }
+
+    public static boolean forcedPlaying() {
+        return forcePlaying;
+    }
 
     // Drawing
     public static void draw(GuiGraphics g, Font font, int topLeftX, int topLeftY, ResourceLocation id,
@@ -53,7 +68,7 @@ public final class SectionBanner {
             float v = 0f;
             int texHeight = BannerTextures.HEIGHT;
             if (anim.isPresent()) {
-                boolean hovered = isHoveredNow(x1, contentTop);
+                boolean hovered = forcePlaying || isHoveredNow(x1, contentTop);
                 int frame = screenshot ? 0
                         : BannerAnimation.currentFrame(texture, anim.get(), hovered);
                 v = frame * BannerTextures.HEIGHT;
