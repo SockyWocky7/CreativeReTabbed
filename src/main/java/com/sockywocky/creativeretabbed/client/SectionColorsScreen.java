@@ -478,9 +478,7 @@ public class SectionColorsScreen extends Screen {
                                     () -> ColorPickerScreen.pasteStyleOnto(selectedEntry.id()),
                                     () -> selectedEntry != null
                                             && ColorPickerScreen.hasCopiedStyle()
-                                            && ColorPickerScreen.styleEditable(selectedEntry.id()))
-                            .add(Component.translatable("creativeretabbed.bannerStudio.open"),
-                                    () -> ScreenNav.push(this, BannerStudioScreen::new));
+                                            && ColorPickerScreen.styleEditable(selectedEntry.id()));
                     devTray.layout(this.font, musicButton != null ? musicButton.getX() - 4 : headerRight,
                             searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
                 }

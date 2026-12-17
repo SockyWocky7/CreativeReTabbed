@@ -28,7 +28,6 @@ import com.sockywocky.creativeretabbed.client.MusicNotificationSupport;
 import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
 import com.sockywocky.creativeretabbed.client.TextEditScreen;
 import com.sockywocky.creativeretabbed.client.TextEditorOverlay;
-import com.sockywocky.creativeretabbed.client.BannerStudioTiles;
 import com.sockywocky.creativeretabbed.client.ModBannerCatalog;
 import com.sockywocky.creativeretabbed.client.Notice;
 import com.sockywocky.creativeretabbed.client.RemoteBannerPools;
@@ -164,7 +163,6 @@ public class ReTabbedClient {
                     MenuPixels.invalidate();
                     ModBannerCatalog.invalidate();
                     ShippedBanners.invalidate();
-                    BannerStudioTiles.invalidateAll();
                     NativeRegistry.invalidateLooks();
                     BannerTextures.reloadResources();
                     com.sockywocky.creativeretabbed.client.ModIcons.invalidate();
