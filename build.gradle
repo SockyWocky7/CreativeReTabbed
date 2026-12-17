@@ -154,7 +154,6 @@ neoForge.ideSyncTask generateModMetadata
 
 var langVariants = [
         es_es: ['es_ar', 'es_cl', 'es_ec', 'es_mx', 'es_uy', 'es_ve'],
-        fr_fr: ['fr_ca'],
 ]
 
 var langVariantDir = "build/generated/sources/langVariants"
