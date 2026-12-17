@@ -1172,26 +1172,27 @@ final class LayerWidgets {
             LayerDraft.Kind at(int bx, int by);
         }
 
-        // Rectangle lookup callback
-        interface Rects {
-            int[] rect(LayerDraft.Kind kind);
-        }
-
         // State
         private final int scale;
         private final Painter painter;
         private final Hit hit;
-        private final Rects rects;
         private final Supplier<LayerDraft.Kind> selected;
         private final Consumer<LayerDraft.Kind> onPick;
+        private final HoverGlow glow = new HoverGlow();
+        private final Function<LayerDraft.Kind, HoverGlow.Shape> shapes;
+        private final int bannerW;
+        private final int bannerH;
 
-        Preview(int x, int y, int w, int h, int scale, Painter painter, Hit hit, Rects rects,
-                Supplier<LayerDraft.Kind> selected, Consumer<LayerDraft.Kind> onPick) {
+        Preview(int x, int y, int w, int h, int scale, Painter painter, Hit hit,
+                Supplier<LayerDraft.Kind> selected, Consumer<LayerDraft.Kind> onPick,
+                Function<LayerDraft.Kind, HoverGlow.Shape> shapes) {
             super(x, y, w * scale, h * scale, null);
+            this.shapes = shapes;
+            this.bannerW = w;
+            this.bannerH = h;
             this.scale = scale;
             this.painter = painter;
             this.hit = hit;
-            this.rects = rects;
             this.selected = selected;
             this.onPick = onPick;
         }
@@ -1233,17 +1234,10 @@ final class LayerWidgets {
             g.pose().popPose();
             g.pose().pushPose();
             g.pose().translate(0, 0, 200);
-            int[] sel = rects.rect(selected.get());
-            if (sel != null) {
-                DirectionPad.dashed(g, x + sel[0] * scale, y + sel[1] * scale, sel[2] * scale, sel[3] * scale);
-            }
             LayerDraft.Kind hover = isHovered() ? at(mouseX, mouseY) : null;
-            if (hover != null && hover != selected.get()) {
-                int[] r = rects.rect(hover);
-                if (r != null) {
-                    outline(g, x + r[0] * scale, y + r[1] * scale, x + (r[0] + r[2]) * scale,
-                            y + (r[1] + r[3]) * scale, 0xFFFFFFFF);
-                }
+            HoverGlow.Shape shape = hover == null ? null : shapes.apply(hover);
+            if (shape != null) {
+                glow.draw(g, hover, shape, x, y, bannerW, bannerH, scale);
             }
             g.pose().popPose();
         }

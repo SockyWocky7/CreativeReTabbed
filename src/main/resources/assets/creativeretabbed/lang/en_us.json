@@ -625,6 +625,8 @@
   "creativeretabbed.configuration.smoothScroll.tooltip": "Eases scrolling with a smooth animation within CRT menus.",
   "creativeretabbed.configuration.itemSlide": "Item Sliding",
   "creativeretabbed.configuration.itemSlide.tooltip": "Items sliding into place while you drag.",
+  "creativeretabbed.configuration.layerHoverPulse": "Layer Hover Pulse",
+  "creativeretabbed.configuration.layerHoverPulse.tooltip": "The pulsing highlight on the banner layer under the mouse.",
   "creativeretabbed.configuration.itemPop": "Item Pop",
   "creativeretabbed.configuration.itemPop.tooltip": "The little pop when an item lands.",
   "creativeretabbed.configuration.paneResize": "Pane Resize",

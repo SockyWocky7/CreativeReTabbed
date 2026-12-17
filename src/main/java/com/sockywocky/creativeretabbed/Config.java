@@ -573,6 +573,11 @@ public class Config {
                     "screen; clicking it still moves to the next.")
             .define("controlTips", true);
 
+    public static final ModConfigSpec.BooleanValue ANIM_LAYER_HOVER = BUILDER
+            .comment("The pulsing highlight on the banner layer under the mouse in the banner editor. Off leaves",
+                    "a still tint.")
+            .define("layerHoverPulse", true);
+
     public static final ModConfigSpec.BooleanValue ANIM_TAB_MOTION = BUILDER
             .comment("Creative menu and recipe book tabs rising when selected and sinking back when another is",
                     "picked.")

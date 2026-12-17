@@ -32,6 +32,7 @@ import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.ReTabbed;
+import org.lwjgl.glfw.GLFW;
 
 public class TabStudioScreen extends Screen {
 
@@ -104,6 +105,12 @@ public class TabStudioScreen extends Screen {
     private final Map<Group, Integer> groupStarts = new EnumMap<>(Group.class);
     private final Map<Group, Integer> groupCounts = new EnumMap<>(Group.class);
     private Group jumpedGroup;
+
+    // Music list
+    private MusicPane musicPane;
+    private ToolIconButton musicButton;
+    private boolean musicOpen;
+    private String musicQuery = "";
 
     // Bounds
     private int listX;
@@ -204,7 +211,11 @@ public class TabStudioScreen extends Screen {
         fadingWidgets.clear();
         newTabButton = null;
         arrangerButton = null;
+        musicButton = null;
         classic = Config.classicOrganizerLayout();
+        if (classic || !MusicNotificationSupport.showButton()) {
+            musicOpen = false;
+        }
         if (classic) {
             initClassic();
         } else {
@@ -264,7 +275,9 @@ public class TabStudioScreen extends Screen {
         listBottom = panelBottom - 4;
         searchX = contentX + listPad;
         searchY = panelTop + (tidy ? MenuLayout.SPACE_WIDE : 6);
-        searchW = contentW - listPad * 2;
+        boolean music = MusicNotificationSupport.showButton();
+        int headerRight = contentX + contentW - (tidy ? MenuLayout.SPACE_WIDE * 2 : LIST_PAD);
+        searchW = headerRight - searchX - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0);
 
         filterBox = new EditBox(this.font, searchX + 18, searchY + (SEARCH_H - 8) / 2, searchW - 24, SEARCH_H,
                 Component.translatable("creativeretabbed.tabs.filter"));
@@ -274,14 +287,29 @@ public class TabStudioScreen extends Screen {
 
         buildList(listW - listPad * 2);
         buildSidebar();
+
+        if (musicPane == null) {
+            musicPane = new MusicPane(this, this.font, false, false);
+        }
+        musicPane.setBounds(contentX, listTop, contentW, listBottom - listTop, listPad);
+        if (music) {
+            musicButton = addRenderableWidget(MusicPane.discButton(headerRight - SEARCH_H, searchY, SEARCH_H,
+                    () -> musicOpen, b -> toggleMusic()));
+        }
     }
 
     // Filter and list building
     private void setUpFilter() {
-        filterBox.setHint(Component.translatable("creativeretabbed.tabs.filter"));
+        filterBox.setHint(Component.translatable(musicOpen
+                ? "creativeretabbed.music.search" : "creativeretabbed.tabs.filter"));
         filterBox.setMaxLength(64);
-        filterBox.setValue(filterQuery);
+        filterBox.setValue(musicOpen ? musicQuery : filterQuery);
         filterBox.setResponder(s -> {
+            if (musicOpen) {
+                musicQuery = s;
+                musicPane.setFilter(s);
+                return;
+            }
             filterQuery = s;
             rebuildList();
         });
@@ -290,7 +318,9 @@ public class TabStudioScreen extends Screen {
     private void buildList(int rowWidth) {
         list = new TabList(this.minecraft, listW, listBottom - listTop, listTop, ROW_H, rowWidth);
         list.setX(listX);
-        addRenderableWidget(list);
+        if (!musicOpen) {
+            addRenderableWidget(list);
+        }
         rebuildList();
         list.setScrollAmount(listScroll);
     }
@@ -311,7 +341,7 @@ public class TabStudioScreen extends Screen {
         for (Group group : Group.values()) {
             rows.add(GlassSidebar.Row.of(group.title(), () -> jumpTo(group))
                     .trailing(() -> Component.literal(String.valueOf(groupCounts.getOrDefault(group, 0))))
-                    .active(() -> topGroup() == group)
+                    .active(() -> !musicOpen && topGroup() == group)
                     .enabled(() -> groupCounts.getOrDefault(group, 0) > 0, null));
         }
         rows.add(GlassSidebar.Row.gap());
@@ -352,7 +382,20 @@ public class TabStudioScreen extends Screen {
         return found;
     }
 
+    private void toggleMusic() {
+        musicOpen = !musicOpen;
+        musicQuery = "";
+        musicPane.setFilter("");
+        if (musicOpen) {
+            musicPane.open();
+        }
+        rebuildWidgets();
+    }
+
     private void jumpTo(Group group) {
+        if (musicOpen) {
+            toggleMusic();
+        }
         if (!filterQuery.isEmpty() && filterBox != null) {
             filterBox.setValue("");
         }
@@ -427,7 +470,7 @@ public class TabStudioScreen extends Screen {
         for (Group group : Group.values()) {
             groupCounts.put(group, 0);
         }
-        String query = filterBox == null ? "" : filterBox.getValue().trim().toLowerCase(Locale.ROOT);
+        String query = filterQuery.trim().toLowerCase(Locale.ROOT);
 
         Map<Group, List<Row>> grouped = new LinkedHashMap<>();
         for (Group group : Group.values()) {
@@ -549,12 +592,18 @@ public class TabStudioScreen extends Screen {
             setFocused(null);
             return true;
         }
+        if (musicOpen && musicPane.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (panels() && sidebar.mouseDragged(mouseY)) {
+            return true;
+        }
+        if (musicOpen && musicPane.mouseDragged(mouseY)) {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -565,12 +614,19 @@ public class TabStudioScreen extends Screen {
         if (panels()) {
             sidebar.mouseReleased();
         }
+        if (musicPane != null) {
+            musicPane.mouseReleased();
+        }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (tour.keyPressed(keyCode)) {
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && musicOpen) {
+            toggleMusic();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -587,6 +643,9 @@ public class TabStudioScreen extends Screen {
             return true;
         }
         if (panels() && !priming && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
+            return true;
+        }
+        if (musicOpen && musicPane.mouseScrolled(mouseX, mouseY, scrollY)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -624,6 +683,9 @@ public class TabStudioScreen extends Screen {
         }
 
         hoverTip = null;
+        if (musicOpen && !MusicNotificationSupport.showButton()) {
+            toggleMusic();
+        }
         float pulse = MenuTour.hintPulse(MenuTour.Spot.STUDIO_TAB);
         Row hinted = pulse > 0f ? firstUnedited() : null;
         hintRow = hinted == null ? null : hinted.id;
@@ -653,9 +715,15 @@ public class TabStudioScreen extends Screen {
             sidebar.layout();
             sidebar.render(g, this.font, mouseX, mouseY);
             renderContentChrome(g, mouseX, mouseY);
+            if (musicOpen) {
+                musicPane.render(g, mouseX, mouseY, partialTick);
+                if (musicPane.hoverTip() != null) {
+                    hoverTip = musicPane.hoverTip();
+                }
+            }
         }
 
-        if (rowCount == 0) {
+        if (rowCount == 0 && !musicOpen) {
             int centerX = classic ? this.width / 2 : contentX + contentW / 2;
             int centerY = classic ? this.height / 2 - 4 : listTop + (listBottom - listTop) / 2 - 4;
             int alpha = Math.round(255 * animProgress(SUB_DELAY_MS, FADE_MS));
@@ -718,7 +786,6 @@ public class TabStudioScreen extends Screen {
     }
 
     private void renderContentChrome(GuiGraphics g, int mouseX, int mouseY) {
-        searchW = Math.max(60, contentW - listPad * 2);
         GlassSkin.textField(g, searchX, searchY, searchW, SEARCH_H, filterBox.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
         filterBox.setX(searchX + 18);

@@ -2,6 +2,7 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -16,6 +17,7 @@ import java.util.Set;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
+import net.minecraft.Util;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -574,8 +576,8 @@ public class LayerEditorScreen extends ColorEditorScreen {
     // Preview
     private void addPreview(int x, int y, int scale) {
         preview = new LayerWidgets.Preview(x, y, BANNER_W, BANNER_H, scale,
-                (g, hovered) -> paintBanner(g, false, hovered), this::hitLayer, this::rectFor, () -> selected,
-                this::select);
+                (g, hovered) -> paintBanner(g, false, hovered), this::hitLayer, () -> selected,
+                this::select, this::hoverShape);
         addRenderableWidget(preview);
     }
 
@@ -606,6 +608,36 @@ public class LayerEditorScreen extends ColorEditorScreen {
             case BOX -> new int[] {position.x() - 4, position.y() - 3, tw + 7, 14};
             case HIGHLIGHT -> null;
             default -> new int[] {position.x() - 1, position.y() - 1, tw + 2, 11};
+        };
+    }
+
+    // Silhouettes for the hover highlight
+    private HoverGlow.Shape hoverShape(LayerDraft.Kind kind) {
+        var position = titlePosition();
+        int available = position.width(draft.cutoff);
+        int overflow = font.width(sectionName) - available;
+        int splitRow = position.y() + Math.round(9 * draft.split);
+        boolean twoTone = draft.layer(LayerDraft.Kind.TEXT2).on();
+        Consumer<GuiGraphics> text = g -> g.drawString(font, sectionName,
+                position.x() - TwoToneText.scrollShift(overflow, Util.getMillis()), position.y(), 0xFFFFFFFF, false);
+        Consumer<GuiGraphics> box = g -> BoxTextures.draw(g, draft.boxImage(), position.x() - 4, position.y() - 3,
+                position.x() + Math.min(font.width(sectionName), available) + 3, position.y() + 11,
+                draft.boxArgb(), draft.boxDarken, draft.boxOpacity);
+        int right = position.x() + available;
+        return switch (kind) {
+            case TEXT -> new HoverGlow.Shape(text, position.x(), 0, right, twoTone ? splitRow : BANNER_H, null,
+                    overflow > 0);
+            case TEXT2 -> new HoverGlow.Shape(text, position.x(), splitRow, right, BANNER_H, null,
+                    overflow > 0);
+            case BOX -> new HoverGlow.Shape(box, 0, 0, BANNER_W, BANNER_H, text, overflow > 0);
+            case BANNER -> new HoverGlow.Shape(g -> g.fill(0, 0, BANNER_W, BANNER_H, 0xFFFFFFFF), 0, 0, BANNER_W,
+                    BANNER_H, g -> {
+                        if (draft.boxVisible()) {
+                            box.accept(g);
+                        }
+                        text.accept(g);
+                    }, overflow > 0);
+            default -> null;
         };
     }
 
