@@ -24,39 +24,41 @@ class CommunityFeedTest {
     @TempDir Path directory;
 
     @Test
-    void oldDefaultsAlwaysStartWithCrtAndKeepCustomSources() {
+    void retiredDefaultsUseOnlyTheResourcesRepoAndCustomSourcesComeFirst() {
         for (String path : List.of("banners/index.json", "banners/pools.json", "text_banners/index.json")) {
-            var expected = List.of(Links.CDN + path, Links.RAW + path, Links.CAO_CDN + path, Links.CAO_RAW + path);
-            for (String base : List.of(Links.CDN, Links.CAO_CDN, Links.CAO_RAW)) {
+            var expected = List.of(Links.CDN + path, Links.RAW + path);
+            List<String> defaults = new ArrayList<>(Links.RETIRED);
+            defaults.add(Links.CDN);
+            defaults.add(Links.RAW);
+            for (String base : defaults) {
                 assertEquals(expected, CommunityFeed.sources(base + path, path).stream()
                         .map(CommunityFeed.Source::url).toList());
             }
             String custom = "https://example.org/" + path;
-            assertEquals(custom, CommunityFeed.sources(custom, path).getFirst().url());
+            assertEquals(List.of(custom, Links.CDN + path, Links.RAW + path),
+                    CommunityFeed.sources(custom, path).stream().map(CommunityFeed.Source::url).toList());
         }
     }
 
     @Test
-    void privateLaunchThenPublicationThenOutage() throws IOException {
+    void mirrorIsCachedThenPrimaryTakesOverThenOutage() throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        var published = new AtomicBoolean();
-        var oldRequests = new AtomicInteger();
+        var primaryUp = new AtomicBoolean();
+        var mirrorUp = new AtomicBoolean(true);
         var notModified = new AtomicInteger();
         server.createContext("/", exchange -> {
             try (exchange) {
-                String path = exchange.getRequestURI().getPath();
-                if (path.equals("/primary")) {
+                boolean primary = exchange.getRequestURI().getPath().equals("/primary");
+                if (!(primary ? primaryUp : mirrorUp).get()) {
                     exchange.sendResponseHeaders(404, -1);
                     return;
                 }
-                boolean old = path.equals("/old");
-                if (old) oldRequests.incrementAndGet();
-                if ((old || published.get()) && "\"same\"".equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                if ("\"same\"".equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
                     notModified.incrementAndGet();
                     exchange.sendResponseHeaders(304, -1);
                     return;
                 }
-                String value = old ? "legacy" : published.get() ? "current" : "";
+                String value = primary ? "primary" : "mirror";
                 exchange.getResponseHeaders().add("ETag", "\"same\"");
                 exchange.sendResponseHeaders(200, value.length());
                 exchange.getResponseBody().write(value.getBytes(StandardCharsets.UTF_8));
@@ -65,12 +67,12 @@ class CommunityFeedTest {
         server.start();
         try (HttpClient client = RemoteFetch.newClient()) {
             String url = "http://127.0.0.1:" + server.getAddress().getPort();
-            var sources = List.of(new CommunityFeed.Source(url + "/primary", false),
-                    new CommunityFeed.Source(url + "/mirror", false), new CommunityFeed.Source(url + "/old", true));
+            var sources = List.of(new CommunityFeed.Source(url + "/primary"),
+                    new CommunityFeed.Source(url + "/mirror"));
             Path tag = directory.resolve("feed.etag");
             String cached = null;
-            for (String expected : List.of("legacy", "legacy", "current", "current")) {
-                published.set(expected.equals("current"));
+            for (String expected : List.of("mirror", "mirror", "primary", "primary")) {
+                primaryUp.set(expected.equals("primary"));
                 var feed = CommunityFeed.fetch(client, sources, tag, cached,
                         bytes -> new String(bytes, StandardCharsets.UTF_8), s -> !s.isBlank(), "test");
                 assertNotNull(feed);
@@ -79,10 +81,10 @@ class CommunityFeedTest {
                 feed.saveValidator(tag, true);
             }
             assertEquals(2, notModified.get());
-            published.set(false);
+            primaryUp.set(false);
+            mirrorUp.set(false);
             assertNull(CommunityFeed.fetch(client, sources, tag, cached,
                     bytes -> new String(bytes, StandardCharsets.UTF_8), s -> !s.isBlank(), "test"));
-            assertEquals(2, oldRequests.get());
         } finally {
             server.stop(0);
         }

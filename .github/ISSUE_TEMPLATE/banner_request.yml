@@ -11,7 +11,8 @@ body:
         [Discord](https://discord.gg/WgYePqcRTk).
 
         If you want to make one yourself, banners are **160x17** PNG (or 160 x 17*frames for an
-        animated one). Open a pull request against the `banners/` folder.
+        animated one). Open a pull request on
+        [CRT-Resources](https://github.com/SockyWocky7/CRT-Resources).
 
   - type: input
     id: mod

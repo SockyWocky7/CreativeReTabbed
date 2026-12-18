@@ -289,7 +289,7 @@ There's also `include`, `exclude`, `color`, `banner` and `group`. A bad id gets 
 <dl><dd>
 
 **Why doesn't every addon have a banner?**
-banners are community-made, so some mods don't have one yet. To contribute one, open a PR or post in the [Discord](https://discord.gg/WgYePqcRTk). To request one, file a feature request titled *(banner request)* or ask in the Discord.
+banners are community-made, so some mods don't have one yet. To contribute one, open a PR on [CRT-Resources](https://github.com/SockyWocky7/CRT-Resources) or post in the [Discord](https://discord.gg/WgYePqcRTk). To request one, file a feature request titled *(banner request)* or ask in the Discord.
 
 **How do I make a banner?**
 Each frame is 160 × 17 px. For an animated banner, stack the frames vertically. A 10-frame banner is 160 × 170 px.
@@ -326,7 +326,7 @@ Banners by Arthur, The Tophatted Dolphin, rafael_x2, Tcelovek, TheCrazy8, Aaron,
 
 ### License
 
-All Rights Reserved, with some permissions. You can play with it, make and monetize videos and streams of it, include it unmodified in a free modpack with credit and a link, and fork the source to send pull requests. Packs on CurseForge or Modrinth that download it from the official page are always fine. Re-uploading it, distributing modified versions and selling it all need written permission. The full text is in [LICENSE](LICENSE).
+All Rights Reserved, with some permissions. You can play with it, make and monetize videos and streams of it, include it unmodified in a free modpack with credit and a link, and fork the source to send pull requests. Packs on CurseForge or Modrinth that download it from the official page are always fine. Re-uploading it, distributing modified versions and selling it all need written permission. The full text is in [LICENSE](LICENSE). Banner art has its own stricter license in [CRT-Resources](https://github.com/SockyWocky7/CRT-Resources).
 
 ### Links
 

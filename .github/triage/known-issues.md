@@ -5,7 +5,7 @@ coming up. Keep each one short: the symptom people describe, then the answer or 
 
 ## Why doesn't every addon have a banner?
 Banners are community made, so some mods don't have one yet. Anyone can contribute one with a
-pull request against `banners/`, or ask in the Discord.
+pull request on https://github.com/SockyWocky7/CRT-Resources, or ask in the Discord.
 
 ## Banner size
 Each frame is 160 x 17 px. Animated banners stack frames vertically (10 frames = 160 x 170).

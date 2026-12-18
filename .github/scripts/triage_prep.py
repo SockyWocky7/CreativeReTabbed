@@ -2,6 +2,7 @@ import difflib
 import json
 import re
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -9,7 +10,7 @@ PROMPT = ROOT / ".github" / "triage" / "prompt.md"
 KNOWN = ROOT / ".github" / "triage" / "known-issues.md"
 README = ROOT / "README.md"
 CHANGELOG = ROOT / "docs" / "changelog" / "CHANGELOG.md"
-BANNER_INDEX = ROOT / "banners" / "index.json"
+BANNER_INDEX_URL = "https://raw.githubusercontent.com/SockyWocky7/CRT-Resources/main/banners/index.json"
 MOD_CATALOG = ROOT / "src" / "main" / "resources" / "assets" / "creativeretabbed" / "mod_banner_catalog.json"
 MAX_BODY = 3000
 MAX_OTHER_ISSUES = 150
@@ -37,7 +38,8 @@ def compact_markdown(text):
 
 
 def load_banners():
-    data = json.loads(BANNER_INDEX.read_text(encoding="utf-8"))
+    with urllib.request.urlopen(BANNER_INDEX_URL, timeout=20) as response:
+        data = json.loads(response.read().decode("utf-8"))
     return [
         {"file": b["file"], "mod": b.get("mod", ""), "by": c.get("name", "?")}
         for c in data for b in c.get("banners", [])

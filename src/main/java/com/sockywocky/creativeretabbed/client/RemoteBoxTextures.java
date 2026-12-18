@@ -244,10 +244,7 @@ public final class RemoteBoxTextures {
     private static Set<String> downloadMissingOrChanged(HttpClient client, String baseUrl,
             List<RemoteContributor> targetContributors, Map<String, Integer> previousVersions) {
         Set<String> failed = new HashSet<>();
-        var images = new CommunityFeed.Images(client, baseUrl, MANIFEST_PATH, bytes -> {
-            var parsed = parseManifest(bytes);
-            return parsed == null ? Map.of() : versionsOf(parsed);
-        });
+        var images = new CommunityFeed.Images(client, baseUrl, MANIFEST_PATH);
         for (RemoteContributor contributor : targetContributors) {
             for (RemoteBoxFile file : contributor.textures()) {
                 Path target = REMOTE_DIR.resolve(file.file());
@@ -256,7 +253,7 @@ public final class RemoteBoxTextures {
                 if (!missing && !changed) {
                     continue;
                 }
-                boolean downloaded = images.download(file.file(), file.v(), target, "box texture");
+                boolean downloaded = images.download(file.file(), target, "box texture");
                 if (downloaded) {
                     changedFiles.add(file.file());
                 } else {

@@ -371,10 +371,7 @@ public final class RemoteBanners {
     private static Set<String> downloadMissingOrChanged(HttpClient client, String baseUrl,
             List<RemoteContributor> targetContributors, Map<String, Integer> previousVersions) {
         Set<String> failed = new HashSet<>();
-        var images = new CommunityFeed.Images(client, baseUrl, MANIFEST_PATH, bytes -> {
-            var parsed = parseManifest(bytes);
-            return parsed == null ? Map.of() : versionsOf(parsed);
-        });
+        var images = new CommunityFeed.Images(client, baseUrl, MANIFEST_PATH);
         for (RemoteContributor contributor : targetContributors) {
             for (RemoteBannerFile file : contributor.banners()) {
                 Path target = REMOTE_DIR.resolve(file.file());
@@ -383,7 +380,7 @@ public final class RemoteBanners {
                 if (!missing && !changed) {
                     continue;
                 }
-                boolean downloaded = images.download(file.file(), file.v(), target, "banner");
+                boolean downloaded = images.download(file.file(), target, "banner");
                 if (downloaded) {
                     changedFiles.add(file.file());
                 } else {
