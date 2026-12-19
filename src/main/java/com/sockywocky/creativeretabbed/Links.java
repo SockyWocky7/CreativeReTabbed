@@ -6,6 +6,7 @@ public final class Links {
     public static final String DISCORD = "https://discord.com/invite/WgYePqcRTk";
     public static final String GITHUB = "https://github.com/SockyWocky7/CreativeReTabbed";
     public static final String ISSUES = GITHUB + "/issues";
+    public static final String CURSEFORGE = "https://www.curseforge.com/minecraft/mc-mods/creative-re-tabbed";
     public static final String MCLOGS = "https://mclo.gs";
 
     public static final String RAW = "https://raw.githubusercontent.com/SockyWocky7/CRT-Resources/main/";

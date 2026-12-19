@@ -49,7 +49,7 @@ public final class SettingsCatalog {
 
     // Keys hidden from the settings screens
     private static final Set<String> HIDDEN_KEYS = Set.of(
-            "autoNoticeShows", "editorHintSeen", "tabGroupsMigrated", "tabHintSeen", "sectionHintSeen", "menuTour", "studioTour",
+            "autoNoticeShows", "welcomeSeen", "updateSeen", "editorHintSeen", "tabGroupsMigrated", "tabHintSeen", "sectionHintSeen", "menuTour", "studioTour",
             "editorTour", "arrangerTour", "bannerTour", "bannerImageTour", "bannerColorTour", "addSectionTour",
             "defaultBannerColor", "defaultBannerGradient", "tintedTextBox", "defaultBoxColor", "defaultBoxDarken",
             "defaultBoxOpacity", "defaultTextColor", "defaultTextGradient", "twoToneText", "defaultTextSecondaryColor",

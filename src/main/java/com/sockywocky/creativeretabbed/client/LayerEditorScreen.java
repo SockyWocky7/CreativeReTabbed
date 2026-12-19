@@ -131,6 +131,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // Preview and mode widgets
     private LayerWidgets.Preview preview;
+    private LayerWidgets.ValueSlider cutoffSlider;
     private final List<AbstractWidget> modeButtons = new ArrayList<>();
     private AbstractWidget imageButton;
     private AbstractWidget colorButton;
@@ -531,6 +532,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
         bannerGallery = null;
         boxGallery = null;
         preview = null;
+        cutoffSlider = null;
         layerMenu = null;
         layerList = null;
         modeButtons.clear();
@@ -620,8 +622,16 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private void addPreview(int x, int y, int scale) {
         preview = new LayerWidgets.Preview(x, y, BANNER_W, BANNER_H, scale,
                 (g, hovered) -> paintBanner(g, false, hovered), this::hitLayer, () -> selected,
-                this::select, this::hoverShape, this::flashingLayer);
+                this::select, this::hoverShape, this::flashingLayer, this::cutoffColumn);
         addRenderableWidget(preview);
+    }
+
+    private int cutoffColumn() {
+        if (cutoffSlider == null || !cutoffSlider.engaged()) {
+            return -1;
+        }
+        var position = titlePosition();
+        return position.x() + position.width(draft.cutoff);
     }
 
     private LayerDraft.Kind flashingLayer() {
@@ -1130,9 +1140,12 @@ public class LayerEditorScreen extends ColorEditorScreen {
     // Option rows
     private void addOptionRow(int x, int y, int w) {
         switch (selected) {
-            case TEXT -> addRenderableWidget(new LayerWidgets.ValueSlider(x, y, w, ROW, 0.2, 1.0,
-                    () -> draft.cutoff, v -> draft.cutoff = (float) v, v -> Math.round(v * 100) / 100.0,
-                    v -> nameValue("cutoff.short", Component.literal(Math.round(v * 100) + "%"))));
+            case TEXT -> {
+                cutoffSlider = new LayerWidgets.ValueSlider(x, y, w, ROW, 0.2, 1.0,
+                        () -> draft.cutoff, v -> draft.cutoff = (float) v, v -> Math.round(v * 100) / 100.0,
+                        v -> nameValue("cutoff.short", Component.literal(Math.round(v * 100) + "%")));
+                addRenderableWidget(cutoffSlider);
+            }
             case TEXT2 -> addRenderableWidget(new LayerWidgets.ValueSlider(x, y, w, ROW, 0, 8,
                     this::splitRow, v -> draft.split = Math.round(v) / 9f, v -> (double) Math.round(v),
                     v -> nameValue("split", Math.round(v) == 0 ? Component.translatable(K + "split.top")

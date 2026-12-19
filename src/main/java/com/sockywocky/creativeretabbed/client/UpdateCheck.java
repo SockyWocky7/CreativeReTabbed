@@ -5,9 +5,13 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.function.Function;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
@@ -36,6 +40,7 @@ public final class UpdateCheck {
     // State
     private static volatile String latest;
     private static volatile String project = CRT;
+    private static volatile String changelog = "";
 
     public static String pageUrl() {
         return "https://modrinth.com/mod/" + project;
@@ -44,7 +49,8 @@ public final class UpdateCheck {
     // Construction
     private UpdateCheck() {}
 
-    private record RemoteVersion(String version_number, String version_type, String[] game_versions, String[] loaders) {}
+    private record RemoteVersion(String version_number, String version_type, String[] game_versions, String[] loaders,
+            String changelog) {}
 
     // Dev override version
     private static final String FAKE_VERSION = "9.9.9";
@@ -56,6 +62,19 @@ public final class UpdateCheck {
 
     public static String latestVersion() {
         return latest != null ? latest : fakeAvailable() ? FAKE_VERSION : null;
+    }
+
+    static String changelog() {
+        return latest != null ? changelog : fakeAvailable() ? fakeChangelog() : "";
+    }
+
+    private static String fakeChangelog() {
+        StringBuilder out = new StringBuilder("### Added\n");
+        for (int i = 1; i <= 40; i++) {
+            out.append("- Sample change ").append(i).append(i % 5 == 0
+                    ? " with enough extra text to wrap onto a second line in the popup\n" : "\n");
+        }
+        return out.toString();
     }
 
     private static boolean fakeAvailable() {
@@ -75,28 +94,58 @@ public final class UpdateCheck {
         if (installed == null) {
             return;
         }
-        Release release = findRelease(id -> fetch(id, installed), SharedConstants.getCurrentVersion().getName());
+        String mcVersion = SharedConstants.getCurrentVersion().getName();
+        Map<String, String> bodies = new HashMap<>();
+        Release release = findRelease(id -> {
+            String body = fetch(id, installed);
+            bodies.put(id, body);
+            return body;
+        }, mcVersion);
         if (release == null) return;
         project = release.project();
-        String newest = release.version();
-        ArtifactVersion here = new DefaultArtifactVersion(installed);
-        ArtifactVersion there = new DefaultArtifactVersion(newest);
-        if (there.compareTo(here) > 0) {
-            latest = newest;
+        List<Release> newer = newer(project, bodies.get(project), mcVersion, installed);
+        if (!newer.isEmpty()) {
+            changelog = notes(newer);
+            latest = newer.getFirst().version();
             ReTabbed.LOGGER.info("[CRT] update available on Modrinth: {} (installed {})",
-                    newest, installed);
+                    latest, installed);
         }
     }
 
     // Network and parsing
-    record Release(String project, String version) {}
+    record Release(String project, String version, String changelog) {}
+
+    static List<Release> newer(String project, String json, String mcVersion, String installed) {
+        ArtifactVersion here = new DefaultArtifactVersion(installed);
+        List<Release> out = new ArrayList<>();
+        for (RemoteVersion version : compatible(json, mcVersion)) {
+            if (new DefaultArtifactVersion(version.version_number()).compareTo(here) > 0) {
+                out.add(new Release(project, version.version_number(), version.changelog()));
+            }
+        }
+        out.sort((a, b) -> new DefaultArtifactVersion(b.version())
+                .compareTo(new DefaultArtifactVersion(a.version())));
+        return out;
+    }
+
+    static String notes(List<Release> releases) {
+        List<String> parts = new ArrayList<>();
+        for (Release release : releases) {
+            String text = release.changelog() == null ? "" : release.changelog().strip();
+            parts.add(releases.size() == 1 ? text : "# " + release.version() + "\n" + text);
+        }
+        return String.join("\n\n", parts);
+    }
 
     static Release findRelease(Function<String, String> request, String mcVersion) {
         for (String id : new String[]{CRT, CAO}) {
             String body = request.apply(id);
             if (body == null) continue;
-            String version = newestCompatible(body, mcVersion);
-            if (version != null) return new Release(id, version);
+            List<RemoteVersion> versions = compatible(body, mcVersion);
+            if (!versions.isEmpty()) {
+                RemoteVersion newest = versions.getFirst();
+                return new Release(id, newest.version_number(), newest.changelog());
+            }
         }
         return null;
     }
@@ -118,27 +167,28 @@ public final class UpdateCheck {
         }
     }
 
-    private static String newestCompatible(String json, String mcVersion) {
+    private static List<RemoteVersion> compatible(String json, String mcVersion) {
         RemoteVersion[] versions;
         try {
             versions = GSON.fromJson(json, RemoteVersion[].class);
         } catch (JsonSyntaxException e) {
             ReTabbed.LOGGER.warn("[CRT] update check: unreadable version list", e);
-            return null;
+            return List.of();
         }
         if (versions == null) {
-            return null;
+            return List.of();
         }
+        List<RemoteVersion> out = new ArrayList<>();
         for (RemoteVersion version : versions) {
             if (version == null || !"release".equals(version.version_type())
                     || version.version_number() == null || version.version_number().isBlank()) {
                 continue;
             }
             if (contains(version.game_versions(), mcVersion) && contains(version.loaders(), LOADER)) {
-                return version.version_number();
+                out.add(version);
             }
         }
-        return null;
+        return out;
     }
 
     // Helpers

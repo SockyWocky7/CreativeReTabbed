@@ -641,7 +641,7 @@ final class GlassSidebar {
         g.drawString(font, label, textX, updateY + 5, color, GlassSkin.shadow());
         linkArrow(g, textX + textWidth + 3, updateY + 5, color);
         if (hovered) {
-            hoverTip = Component.translatable("creativeretabbed.settings.update.tooltip",
+            hoverTip = Component.translatable("creativeretabbed.popup.update.tooltip",
                     UpdateCheck.latestVersion());
         }
     }

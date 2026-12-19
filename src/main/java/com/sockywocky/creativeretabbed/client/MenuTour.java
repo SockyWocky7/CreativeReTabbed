@@ -858,8 +858,12 @@ final class MenuTour {
     }
 
     // Bubble frame and tail
+    static void box(GuiGraphics g, int x, int y, int w, int h, WhiteTooltip.Palette edge) {
+        WhiteTooltip.background(g, x + 4, y + 4, w - 8, h - 8, 0, edge);
+    }
+
     private static void frame(GuiGraphics g, int x, int y, int w, int h, int tailX, boolean tailUp) {
-        WhiteTooltip.background(g, x + 4, y + 4, w - 8, h - 8, 0, EDGE);
+        box(g, x, y, w, h, EDGE);
         if (tailX < 0) {
             return;
         }

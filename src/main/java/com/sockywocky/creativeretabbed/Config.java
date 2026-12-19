@@ -476,8 +476,8 @@ public class Config {
 
     public static final ModConfigSpec.BooleanValue CHECK_FOR_UPDATES = BUILDER
             .comment("Ask Modrinth once per launch whether a newer build of this mod exists for your",
-                    "Minecraft version, and show a notice in the settings menu if so. Nothing is",
-                    "downloaded or installed. The notice just opens the mod page.")
+                    "Minecraft version, and show its changelog in the config menu if so. Nothing is",
+                    "downloaded or installed. The popup only links to the mod pages.")
             .define("checkForUpdates", true);
 
     public static final ModConfigSpec.BooleanValue FETCH_ONLINE_BOX_TEXTURES = BUILDER
@@ -811,6 +811,15 @@ public class Config {
             .comment("First-run demo of Add Section, same values as menuTour. It skips its welcome question",
                     "when menuTour is YES.")
             .defineEnum("addSectionTour", TourState.NEW);
+
+    // Popups already shown
+    public static final ModConfigSpec.BooleanValue WELCOME_SEEN = BUILDER
+            .comment("Whether the thank-you popup has been shown. Set to false to see it again.")
+            .define("welcomeSeen", false);
+
+    public static final ModConfigSpec.ConfigValue<String> UPDATE_SEEN = BUILDER
+            .comment("The last version whose update popup was closed. Newer versions show it again.")
+            .define("updateSeen", "");
 
     // Auto-combine notice counter
     public static final ModConfigSpec.IntValue AUTO_NOTICE_SHOWS = BUILDER
@@ -2129,6 +2138,25 @@ public class Config {
         for (Tour tour : Tour.values()) {
             tourValue(tour).set(TourState.NEW);
         }
+        save();
+    }
+
+    // Popup flags
+    public static boolean welcomeSeen() {
+        return WELCOME_SEEN.get();
+    }
+
+    public static void setWelcomeSeen(boolean value) {
+        WELCOME_SEEN.set(value);
+        save();
+    }
+
+    public static String updateSeen() {
+        return UPDATE_SEEN.get();
+    }
+
+    public static void setUpdateSeen(String version) {
+        UPDATE_SEEN.set(version);
         save();
     }
 

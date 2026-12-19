@@ -84,6 +84,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private Button newTabButton;
     private Button arrangerButton;
     private final MenuTour tour;
+    private final MenuPopup popup = new MenuPopup();
     private ResourceLocation hintRow;
     private String filterQuery = "";
     private double listScroll;
@@ -333,7 +334,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
                     .title(this.title)
                     .theme("studio")
                     .shine(true)
-                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.pageUrl()));
+                    .onUpdate(popup::openUpdate);
         }
         sidebar.tidy(tidy);
         List<GlassSidebar.Row> rows = sidebar.rows();
@@ -588,7 +589,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         if (priming) {
             return false;
         }
-        if (tour.mouseClicked(mouseX, mouseY, button)) {
+        if (popup.mouseClicked(mouseX, mouseY, button) || tour.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
         if (button == 0
@@ -610,7 +611,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (panels() && sidebar.mouseDragged(mouseY)) {
+        if (popup.mouseDragged(mouseY) || (panels() && sidebar.mouseDragged(mouseY))) {
             return true;
         }
         if (musicOpen && musicPane.mouseDragged(mouseY)) {
@@ -621,6 +622,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        popup.mouseReleased();
         if (panels()) {
             sidebar.mouseReleased();
         }
@@ -632,7 +634,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (tour.keyPressed(keyCode)) {
+        if (popup.keyPressed(keyCode) || tour.keyPressed(keyCode)) {
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && musicOpen) {
@@ -644,12 +646,12 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        return !tour.blocksTyping() && super.charTyped(codePoint, modifiers);
+        return !popup.isOpen() && !tour.blocksTyping() && super.charTyped(codePoint, modifiers);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (tour.covers(mouseX, mouseY)) {
+        if (popup.mouseScrolled(scrollY) || tour.covers(mouseX, mouseY)) {
             return true;
         }
         if (panels() && !priming && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
@@ -684,7 +686,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
-        boolean covered = tour.covers(realMouseX, realMouseY);
+        boolean covered = popup.isOpen() || tour.covers(realMouseX, realMouseY);
         int mouseX = covered ? -1 : realMouseX;
         int mouseY = covered ? -1 : realMouseY;
         if (priming) {
@@ -750,7 +752,10 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         }
         ScreenSwoosh.inPanel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop, () ->
                 MenuTour.pulseOutline(g, arrangerRect(), MenuTour.hintPulse(MenuTour.Spot.ARRANGER)));
-        ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
+        ScreenSwoosh.pinned(g, () -> {
+            tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+            popup.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+        });
         Component tip = hoverTip;
         if (tip == null && panels()) {
             tip = sidebar.hoverTip();

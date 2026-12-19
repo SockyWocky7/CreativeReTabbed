@@ -27,7 +27,7 @@
 - Accent color setting with hue and saturation sliders.
 - All Settings screen with search, categories, Integrations, Credits and Clear Cache.
 - Animation settings to turn each animation off.
-- Update checker that notifies you when new versions are published on Modrinth.
+- Update popup with the changelog and download links when a new version is out.
 - Bug report page with a Copy Diagnostics button.
 - KubeJS support: fold tabs, set names, colors and banners from a startup script.
 - EMI++ support.

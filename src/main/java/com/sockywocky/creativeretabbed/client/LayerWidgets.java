@@ -9,6 +9,7 @@ import java.util.function.DoubleFunction;
 import java.util.function.DoubleSupplier;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import com.mojang.blaze3d.platform.NativeImage;
@@ -121,6 +122,10 @@ final class LayerWidgets {
         private void pull() {
             this.value = glide.frame(Mth.clamp((get.getAsDouble() - min) / (max - min), 0, 1));
             setMessage(message.apply(Mth.clamp(get.getAsDouble(), min, max)));
+        }
+
+        boolean engaged() {
+            return held || isHovered() || isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
         }
 
         // Input and rendering
@@ -1070,6 +1075,38 @@ final class LayerWidgets {
         }
     }
 
+    private static final class CutoffLine {
+        // Constants
+        private static final float FADE_MS = 150f;
+
+        // State
+        private int column;
+        private float shown;
+        private long drawnAt = Util.getMillis();
+
+        void draw(GuiGraphics g, int target, int x, int y, int h, int scale) {
+            long now = Util.getMillis();
+            float step = Config.ANIM_ENABLED.get() ? (now - drawnAt) / FADE_MS : 1f;
+            drawnAt = now;
+            if (target >= 0) {
+                column = target;
+            }
+            shown = Mth.clamp(shown + (target >= 0 ? step : -step), 0f, 1f);
+            int alpha = Math.round(255 * shown) << 24;
+            if (alpha == 0) {
+                return;
+            }
+            int left = x + column * scale;
+            int right = left + scale;
+            int bottom = y + h;
+            g.fill(left - scale, y, left, bottom, alpha);
+            g.fill(right, y, right + scale, bottom, alpha);
+            g.fill(left, y - scale, right, y, alpha);
+            g.fill(left, bottom, right, bottom + scale, alpha);
+            g.fill(left, y, right, bottom, alpha | 0xFFFFFF);
+        }
+    }
+
     static final class Preview extends Base {
         // Hit lookup callback
         interface Hit {
@@ -1085,15 +1122,22 @@ final class LayerWidgets {
         private final HoverGlow glow = new HoverGlow();
         private final Function<LayerDraft.Kind, HoverGlow.Shape> shapes;
         private final Supplier<LayerDraft.Kind> flashing;
+        private final CutoffLine cutoffLine = new CutoffLine();
+        private final IntSupplier cutoffColumn;
         private final int bannerW;
         private final int bannerH;
+        private boolean resting;
+        private int restX;
+        private int restY;
 
         Preview(int x, int y, int w, int h, int scale, Painter painter, Hit hit,
                 Supplier<LayerDraft.Kind> selected, Consumer<LayerDraft.Kind> onPick,
-                Function<LayerDraft.Kind, HoverGlow.Shape> shapes, Supplier<LayerDraft.Kind> flashing) {
+                Function<LayerDraft.Kind, HoverGlow.Shape> shapes, Supplier<LayerDraft.Kind> flashing,
+                IntSupplier cutoffColumn) {
             super(x, y, w * scale, h * scale, null);
             this.shapes = shapes;
             this.flashing = flashing;
+            this.cutoffColumn = cutoffColumn;
             this.bannerW = w;
             this.bannerH = h;
             this.scale = scale;
@@ -1109,7 +1153,7 @@ final class LayerWidgets {
         }
 
         LayerDraft.Kind hoveredKind(double mx, double my) {
-            return isHovered() ? at(mx, my) : null;
+            return isHovered() && !resting ? at(mx, my) : null;
         }
 
         // Input
@@ -1140,14 +1184,22 @@ final class LayerWidgets {
             g.pose().popPose();
             g.pose().pushPose();
             g.pose().translate(0, 0, 200);
-            LayerDraft.Kind hover = isHovered() ? at(mouseX, mouseY) : null;
-            if (hover == null) {
-                hover = flashing.get();
+            LayerDraft.Kind hover = flashing.get();
+            if (hover != null) {
+                resting = true;
+                restX = mouseX;
+                restY = mouseY;
+            } else {
+                if (mouseX != restX || mouseY != restY) {
+                    resting = false;
+                }
+                hover = isHovered() && !resting ? at(mouseX, mouseY) : null;
             }
             HoverGlow.Shape shape = hover == null ? null : shapes.apply(hover);
             if (shape != null) {
                 glow.draw(g, hover, shape, x, y, bannerW, bannerH, scale);
             }
+            cutoffLine.draw(g, cutoffColumn.getAsInt(), x, y, getHeight(), scale);
             g.pose().popPose();
         }
     }

@@ -219,6 +219,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private final GlassArrow rightArrow = new GlassArrow();
     private final GlassArrow backArrow = new GlassArrow();
     private final MenuTour tour;
+    private final MenuPopup popup = new MenuPopup(() -> menuSettled() && !ScreenSwoosh.busy());
     // Sidebar rows
     private GlassSidebar.Row presetsRow;
     private GlassSidebar.Row addSectionRow;
@@ -296,6 +297,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Tour anchors
     private boolean tourReady() {
+        return menuSettled() && !popup.holdsTour();
+    }
+
+    private boolean menuSettled() {
         return !priming && list != null && pane == null && editor == null && infoPage == null
                 && !musicShowing() && renamingId == null;
     }
@@ -483,7 +488,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                                     () -> ColorPickerScreen.pasteStyleOnto(selectedEntry.id()),
                                     () -> selectedEntry != null
                                             && ColorPickerScreen.hasCopiedStyle()
-                                            && ColorPickerScreen.styleEditable(selectedEntry.id()));
+                                            && ColorPickerScreen.styleEditable(selectedEntry.id()))
+                            .add(Component.translatable("creativeretabbed.devmode.previewWelcome"),
+                                    popup::openWelcome);
                     devTray.layout(this.font, musicButton != null ? musicButton.getX() - 4 : headerRight,
                             searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
                 }
@@ -828,7 +835,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     .theme("creative")
                     .shine(true)
                     .formerName()
-                    .onUpdate(() -> Util.getPlatform().openUri(UpdateCheck.pageUrl()))
+                    .onUpdate(popup::openUpdate)
                     .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                             Component.translatable("creativeretabbed.settings.openFolder"));
         }
@@ -1035,7 +1042,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     @Override
     public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
         boolean overTray = (devTrayLive() && devTray.covers(realMouseX, realMouseY))
-                || tour.covers(realMouseX, realMouseY)
+                || popup.isOpen() || tour.covers(realMouseX, realMouseY)
                 || (editor != null && editor.tourCovers(realMouseX, realMouseY))
                 || (pane instanceof EmbeddedPane p && p.tourCovers(realMouseX, realMouseY));
         int mouseX = overTray ? -1 : realMouseX;
@@ -1092,7 +1099,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             } else if (pane instanceof EmbeddedPane p) {
                 ScreenSwoosh.pinned(g, () -> p.renderTour(g, realMouseX, realMouseY));
             }
-            ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
+            renderPrompts(g, realMouseX, realMouseY);
             Component paneHover = hoverPreviewTooltip != null ? hoverPreviewTooltip : sidebar.hoverTip();
             if (paneHover != null) {
                 ScreenSwoosh.tooltip(g, this.font, paneHover, mouseX, mouseY);
@@ -1139,7 +1146,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage != null) {
             renderArrows(g, mouseX, mouseY, delta);
             renderBackArrow(g, mouseX, mouseY, delta);
-            ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
+            renderPrompts(g, realMouseX, realMouseY);
             Component paneTip = hoverPreviewTooltip != null ? hoverPreviewTooltip : sidebar.hoverTip();
             if (paneTip != null) {
                 ScreenSwoosh.tooltip(g, this.font, paneTip, mouseX, mouseY);
@@ -1159,7 +1166,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (devTrayLive()) {
             devTray.render(g, this.font, realMouseX, realMouseY);
         }
-        ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
+        renderPrompts(g, realMouseX, realMouseY);
 
         if (popupEntry != null) {
             renderBannerPopup(g, mouseX, mouseY);
@@ -1172,6 +1179,13 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (tip != null) {
             ScreenSwoosh.tooltip(g, this.font, tip, mouseX, mouseY);
         }
+    }
+
+    private void renderPrompts(GuiGraphics g, int mouseX, int mouseY) {
+        ScreenSwoosh.pinned(g, () -> {
+            tour.render(g, this.font, this.width, this.height, mouseX, mouseY);
+            popup.render(g, this.font, this.width, this.height, mouseX, mouseY);
+        });
     }
 
     // Content chrome and hint tip
@@ -1415,8 +1429,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return keyCode == GLFW.GLFW_KEY_ESCAPE && super.keyPressed(keyCode, scanCode, modifiers);
         }
 
-        // Tour keys
-        if (tour.keyPressed(keyCode) || (editor != null && editor.tourKey(keyCode))
+        // Popup and tour keys
+        if (popup.keyPressed(keyCode) || tour.keyPressed(keyCode) || (editor != null && editor.tourKey(keyCode))
                 || (pane instanceof EmbeddedPane p && p.tourKey(keyCode))) {
             return true;
         }
@@ -1490,7 +1504,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        if (priming || tour.blocksTyping() || (editor != null && editor.tourBlocksTyping())
+        if (priming || popup.isOpen() || tour.blocksTyping() || (editor != null && editor.tourBlocksTyping())
                 || (pane instanceof EmbeddedPane p && p.tourBlocksTyping())) {
             return false;
         }
@@ -1508,7 +1522,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (!classic && sidebar != null && sidebar.mouseDragged(mouseY)) {
+        if (popup.mouseDragged(mouseY)
+                || (!classic && sidebar != null && sidebar.mouseDragged(mouseY))) {
             return true;
         }
         if (pane != null) {
@@ -1531,6 +1546,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (sidebar != null) {
             sidebar.mouseReleased();
         }
+        popup.mouseReleased();
         infoPane.mouseReleased();
         if (musicPane != null) {
             musicPane.mouseReleased();
@@ -1546,6 +1562,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (popup.mouseScrolled(scrollY)) {
+            return true;
+        }
         if ((devTrayLive() && devTray.covers(mouseX, mouseY)) || tour.covers(mouseX, mouseY)
                 || (editor != null && editor.tourCovers(mouseX, mouseY))
                 || (pane instanceof EmbeddedPane p && p.tourCovers(mouseX, mouseY))) {
@@ -1578,8 +1597,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return false;
         }
 
-        // Tour and dev tray clicks
-        if (tour.mouseClicked(mouseX, mouseY, button)
+        // Popup, tour and dev tray clicks
+        if (popup.mouseClicked(mouseX, mouseY, button) || tour.mouseClicked(mouseX, mouseY, button)
                 || (editor != null && editor.tourClicked(mouseX, mouseY, button))
                 || (pane instanceof EmbeddedPane p && p.tourClicked(mouseX, mouseY, button))) {
             return true;

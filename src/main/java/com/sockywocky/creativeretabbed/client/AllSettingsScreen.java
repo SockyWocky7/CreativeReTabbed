@@ -146,6 +146,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private int choiceH;
     private int choiceW;
     private Component hoverTip;
+    private final MenuPopup popup = new MenuPopup();
 
     // Construction
     public AllSettingsScreen(Screen parent, ModContainer container) {
@@ -155,7 +156,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 .title(this.title)
                 .theme("settings")
                 .shine(true)
-                .onUpdate(() -> openLink(UpdateCheck.pageUrl()))
+                .onUpdate(popup::openUpdate)
                 .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                         Component.translatable("creativeretabbed.settings.openFolder"));
     }
@@ -590,7 +591,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     // Rendering
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
+        int mouseX = popup.isOpen() ? -1 : realMouseX;
+        int mouseY = popup.isOpen() ? -1 : realMouseY;
         hoverTip = null;
 
         boolean music = MusicNotificationSupport.showButton();
@@ -633,6 +636,8 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
         renderBackArrow(g, mouseX, mouseY, delta);
         renderChoicePopup(g, mouseX, mouseY);
+        ScreenSwoosh.pinned(g, () ->
+                popup.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
 
         if (hoverTip == null) {
             hoverTip = sidebar.hoverTip();
@@ -1190,6 +1195,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     // Mouse input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (popup.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         if (sliderEditOption != null && sliderEditBox != null
                 && !sliderEditBox.isMouseOver(mouseX, mouseY)) {
             closeSliderEdit(true);
@@ -1428,7 +1436,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     // Drag, release, scroll and keys
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (sidebar.mouseDragged(mouseY)) {
+        if (popup.mouseDragged(mouseY) || sidebar.mouseDragged(mouseY)) {
             return true;
         }
         if (page == Page.MUSIC) {
@@ -1455,6 +1463,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        popup.mouseReleased();
         bar.mouseReleased();
         infoPane.mouseReleased();
         musicPane.mouseReleased();
@@ -1471,7 +1480,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (openChoice != null || openPicker != null) {
+        if (popup.mouseScrolled(scrollY) || openChoice != null || openPicker != null) {
             return true;
         }
         if (sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
@@ -1492,7 +1501,15 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     }
 
     @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        return !popup.isOpen() && super.charTyped(codePoint, modifiers);
+    }
+
+    @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (popup.keyPressed(keyCode)) {
+            return true;
+        }
         if ((openChoice != null || openPicker != null) && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             openChoice = null;
             openPicker = null;
