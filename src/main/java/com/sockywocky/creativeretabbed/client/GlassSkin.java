@@ -112,6 +112,9 @@ public final class GlassSkin {
     }
 
     public static void panel(GuiGraphics g, int x, int y, int width, int height) {
+        if (ScreenSwoosh.holds(x, y, width, height)) {
+            return;
+        }
         panel(g, x, y, width, height, 1f);
     }
 

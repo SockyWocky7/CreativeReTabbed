@@ -32,7 +32,6 @@
     "IndexPanelMixin",
     "ModListSearchMixin",
     "ScreenSwooshMixin",
-    "GuiGraphicsFadeMixin",
     "GuiGraphicsWhiteTooltipMixin",
     "RenderSystemScissorMixin",
     "GuiGraphicsPoseScissorMixin",

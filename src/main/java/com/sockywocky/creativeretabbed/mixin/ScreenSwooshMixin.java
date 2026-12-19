@@ -1,7 +1,5 @@
 package com.sockywocky.creativeretabbed.mixin;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,6 +14,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 
 import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
+import com.sockywocky.creativeretabbed.client.SwooshBackdrop;
 import com.sockywocky.creativeretabbed.perf.PerfLog;
 
 @Mixin(Screen.class)
@@ -29,7 +28,7 @@ public abstract class ScreenSwooshMixin {
     private boolean creativeretabbed$backgroundLifted;
 
     @Unique
-    private float creativeretabbed$opacity = 1f;
+    private boolean creativeretabbed$captured;
 
     // Time screen init
     @WrapMethod(method = "init(Lnet/minecraft/client/Minecraft;II)V")
@@ -48,21 +47,14 @@ public abstract class ScreenSwooshMixin {
     private void creativeretabbed$beginSwoosh(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
         ScreenSwoosh.update();
-        ScreenSwoosh.setScreenPass(true);
         creativeretabbed$swooshing = ScreenSwoosh.appliesTo((Screen) (Object) this);
-        if (ScreenSwoosh.busy()) {
-            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-        }
+        creativeretabbed$captured = false;
         if (!creativeretabbed$swooshing) {
             return;
         }
-        creativeretabbed$opacity = ScreenSwoosh.opacity();
+        ScreenSwoosh.beginFrame(g);
         g.pose().pushPose();
         g.pose().translate(ScreenSwoosh.offsetX(), ScreenSwoosh.offsetY(), 0f);
-        if (creativeretabbed$opacity < 1f) {
-            RenderSystem.enableBlend();
-            RenderSystem.setShaderColor(1f, 1f, 1f, creativeretabbed$opacity);
-        }
     }
 
     // Keep the background still
@@ -74,13 +66,10 @@ public abstract class ScreenSwooshMixin {
             return;
         }
         g.flush();
-        ScreenSwoosh.setBackgroundPass(true);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         g.pose().pushPose();
         g.pose().translate(-ScreenSwoosh.offsetX(), -ScreenSwoosh.offsetY(), 0f);
     }
 
-    // Release the background
     @Inject(method = "renderBackground", at = @At("RETURN"))
     private void creativeretabbed$releaseBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
@@ -88,30 +77,37 @@ public abstract class ScreenSwooshMixin {
             return;
         }
         creativeretabbed$backgroundLifted = false;
+        boolean first = !creativeretabbed$captured;
+        if (first) {
+            creativeretabbed$captured = true;
+            ScreenSwoosh.drawPanels(g, (Screen) (Object) this);
+            SwooshBackdrop.capture(g);
+        }
         g.pose().popPose();
         g.flush();
-        ScreenSwoosh.setBackgroundPass(false);
-        if (creativeretabbed$opacity < 1f) {
-            RenderSystem.setShaderColor(1f, 1f, 1f, creativeretabbed$opacity);
+        if (first) {
+            ScreenSwoosh.beginClip(g, (Screen) (Object) this);
         }
     }
 
-    // End the screen animation
+    @Inject(method = "renderWithTooltip", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/Screen;render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
+            shift = At.Shift.AFTER))
+    private void creativeretabbed$releaseClip(GuiGraphics g, int mouseX, int mouseY, float partialTick,
+            CallbackInfo ci) {
+        if (creativeretabbed$swooshing) {
+            ScreenSwoosh.endClip(g);
+        }
+    }
+
     @Inject(method = "renderWithTooltip", at = @At("RETURN"))
     private void creativeretabbed$endSwoosh(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
-        ScreenSwoosh.setScreenPass(false);
         if (!creativeretabbed$swooshing) {
-            if (ScreenSwoosh.busy()) {
-                g.flush();
-                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-            }
             return;
         }
         creativeretabbed$swooshing = false;
         g.pose().popPose();
-        g.flush();
-        ScreenSwoosh.setBackgroundPass(false);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        ScreenSwoosh.endFrame(g, creativeretabbed$captured);
     }
 }

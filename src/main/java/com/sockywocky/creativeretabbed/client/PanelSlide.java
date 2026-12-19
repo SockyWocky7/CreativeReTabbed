@@ -3,7 +3,6 @@ package com.sockywocky.creativeretabbed.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sockywocky.creativeretabbed.Config;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
 
@@ -65,7 +64,7 @@ final class PanelSlide {
         g.pose().translate(0f, direction * TRAVEL * (1f - eased), 0f);
         g.flush();
         RenderSystem.enableBlend();
-        RenderSystem.setShaderColor(1f, 1f, 1f, eased * ambient());
+        RenderSystem.setShaderColor(1f, 1f, 1f, eased);
     }
 
     void end(GuiGraphics g) {
@@ -74,12 +73,7 @@ final class PanelSlide {
         }
         open = false;
         g.flush();
-        RenderSystem.setShaderColor(1f, 1f, 1f, ambient());
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         g.pose().popPose();
-    }
-
-    // Helpers
-    private static float ambient() {
-        return ScreenSwoosh.appliesTo(Minecraft.getInstance().screen) ? ScreenSwoosh.opacity() : 1f;
     }
 }

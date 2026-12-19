@@ -57,7 +57,7 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.loading.FMLPaths;
 
-public class SectionColorsScreen extends Screen {
+public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Layout constants
     private static final int OUTER = 6;
@@ -1088,14 +1088,14 @@ public class SectionColorsScreen extends Screen {
             renderArrows(g, mouseX, mouseY, delta);
             renderBackArrow(g, mouseX, mouseY, delta);
             if (editor != null) {
-                editor.renderTour(g, realMouseX, realMouseY);
+                ScreenSwoosh.pinned(g, () -> editor.renderTour(g, realMouseX, realMouseY));
             } else if (pane instanceof EmbeddedPane p) {
-                p.renderTour(g, realMouseX, realMouseY);
+                ScreenSwoosh.pinned(g, () -> p.renderTour(g, realMouseX, realMouseY));
             }
-            tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+            ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
             Component paneHover = hoverPreviewTooltip != null ? hoverPreviewTooltip : sidebar.hoverTip();
             if (paneHover != null) {
-                g.renderTooltip(this.font, this.font.split(paneHover, 200), mouseX, mouseY);
+                ScreenSwoosh.tooltip(g, this.font, paneHover, mouseX, mouseY);
             }
             return;
         }
@@ -1139,10 +1139,10 @@ public class SectionColorsScreen extends Screen {
         if (infoPage != null) {
             renderArrows(g, mouseX, mouseY, delta);
             renderBackArrow(g, mouseX, mouseY, delta);
-            tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+            ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
             Component paneTip = hoverPreviewTooltip != null ? hoverPreviewTooltip : sidebar.hoverTip();
             if (paneTip != null) {
-                g.renderTooltip(this.font, this.font.split(paneTip, 200), mouseX, mouseY);
+                ScreenSwoosh.tooltip(g, this.font, paneTip, mouseX, mouseY);
             }
             return;
         }
@@ -1159,7 +1159,7 @@ public class SectionColorsScreen extends Screen {
         if (devTrayLive()) {
             devTray.render(g, this.font, realMouseX, realMouseY);
         }
-        tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+        ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
 
         if (popupEntry != null) {
             renderBannerPopup(g, mouseX, mouseY);
@@ -1170,7 +1170,7 @@ public class SectionColorsScreen extends Screen {
             tip = sidebar.hoverTip();
         }
         if (tip != null) {
-            g.renderTooltip(this.font, this.font.split(tip, 200), mouseX, mouseY);
+            ScreenSwoosh.tooltip(g, this.font, tip, mouseX, mouseY);
         }
     }
 
@@ -1261,6 +1261,16 @@ public class SectionColorsScreen extends Screen {
         tipStart = System.currentTimeMillis();
     }
 
+    // Panels held during menu switches
+    @Override
+    public List<SwooshPanels.Panel> swooshPanels() {
+        if (classic || priming) {
+            return List.of();
+        }
+        return List.of(new Panel(sidebarX, panelTop, sidebarW, panelBottom - panelTop),
+                new Panel(contentX, panelTop, contentW, panelBottom - panelTop));
+    }
+
     // Side arrows
     private void renderArrows(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int y = GlassArrow.top(this.height);
@@ -1270,9 +1280,10 @@ public class SectionColorsScreen extends Screen {
         boolean leftHovered = GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height);
         boolean rightHovered = GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height);
 
-        leftArrow.render(g, leftX, y, false, leftHovered, delta, MenuTour.hintPulse(MenuTour.Spot.SETTINGS_ARROW));
-        rightArrow.render(g, rightX, y, true, rightHovered, delta, MenuTour.hintPulse(MenuTour.Spot.STUDIO_ARROW));
-        MenuTour.pulseOutline(g, addSectionRect(), MenuTour.hintPulse(MenuTour.Spot.ADD_SECTION));
+        leftArrow.renderEdge(g, leftX, y, false, leftHovered, delta, MenuTour.hintPulse(MenuTour.Spot.SETTINGS_ARROW));
+        rightArrow.renderEdge(g, rightX, y, true, rightHovered, delta, MenuTour.hintPulse(MenuTour.Spot.STUDIO_ARROW));
+        ScreenSwoosh.inPanel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop, () ->
+                MenuTour.pulseOutline(g, addSectionRect(), MenuTour.hintPulse(MenuTour.Spot.ADD_SECTION)));
 
         if (leftHovered) {
             hoverPreviewTooltip = Component.translatable("creativeretabbed.colors.allSettings");
@@ -1656,7 +1667,7 @@ public class SectionColorsScreen extends Screen {
                 return classic
                         ? new ClassicSettingsScreen(this, container)
                         : new AllSettingsScreen(this, container);
-            });
+            }, !classic);
             return true;
         }
         if (GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height)) {
@@ -1665,7 +1676,7 @@ public class SectionColorsScreen extends Screen {
             ScreenSwoosh.push(() -> {
                 leaveEditor();
                 return new TabStudioScreen(this);
-            });
+            }, !classic);
             return true;
         }
         return false;

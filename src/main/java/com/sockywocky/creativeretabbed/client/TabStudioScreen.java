@@ -34,7 +34,7 @@ import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.ReTabbed;
 import org.lwjgl.glfw.GLFW;
 
-public class TabStudioScreen extends Screen {
+public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Constants
     private static final long PRIME_BUDGET_NANOS = 10_000_000L;
@@ -409,12 +409,22 @@ public class TabStudioScreen extends Screen {
         }
     }
 
+    // Panels held during menu switches
+    @Override
+    public List<SwooshPanels.Panel> swooshPanels() {
+        if (classic || priming) {
+            return List.of();
+        }
+        return List.of(new Panel(sidebarX, panelTop, sidebarW, panelBottom - panelTop),
+                new Panel(contentX, panelTop, contentW, panelBottom - panelTop));
+    }
+
     // Back arrow and animation timing
     private void renderBackArrow(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int x = GlassArrow.leftX();
         int y = GlassArrow.top(this.height);
         boolean hovered = GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height);
-        backArrow.render(g, x, y, false, hovered, delta);
+        backArrow.renderEdge(g, x, y, false, hovered, delta, 0f);
         if (hovered) {
             hoverTip = Component.translatable("creativeretabbed.colors.title");
         }
@@ -660,7 +670,7 @@ public class TabStudioScreen extends Screen {
 
     @Override
     public void onClose() {
-        ScreenSwoosh.pull(() -> returnTo);
+        ScreenSwoosh.pull(() -> returnTo, returnTo instanceof SwooshPanels);
     }
 
     // Rendering
@@ -735,16 +745,18 @@ public class TabStudioScreen extends Screen {
 
         renderBackArrow(g, mouseX, mouseY, delta);
         if (pulse > 0f && hinted == null) {
-            MenuTour.pulseOutline(g, newTabRect(), pulse);
+            ScreenSwoosh.inPanel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop, () ->
+                    MenuTour.pulseOutline(g, newTabRect(), pulse));
         }
-        MenuTour.pulseOutline(g, arrangerRect(), MenuTour.hintPulse(MenuTour.Spot.ARRANGER));
-        tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+        ScreenSwoosh.inPanel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop, () ->
+                MenuTour.pulseOutline(g, arrangerRect(), MenuTour.hintPulse(MenuTour.Spot.ARRANGER)));
+        ScreenSwoosh.pinned(g, () -> tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY));
         Component tip = hoverTip;
         if (tip == null && panels()) {
             tip = sidebar.hoverTip();
         }
         if (tip != null) {
-            g.renderTooltip(this.font, this.font.split(tip, 200), mouseX, mouseY);
+            ScreenSwoosh.tooltip(g, this.font, tip, mouseX, mouseY);
         }
     }
 

@@ -354,7 +354,7 @@ public final class TwoToneText {
             org.joml.Matrix4f m = g.pose().last().pose();
             org.joml.Vector3f a = m.transformPosition(new org.joml.Vector3f(x1, y1, 0));
             org.joml.Vector3f b = m.transformPosition(new org.joml.Vector3f(x2, y2, 0));
-            g.enableScissor((int) Math.floor(Math.min(a.x, b.x)), (int) Math.floor(Math.min(a.y, b.y)),
+            ScreenSwoosh.rawScissor(g, (int) Math.floor(Math.min(a.x, b.x)), (int) Math.floor(Math.min(a.y, b.y)),
                     (int) Math.ceil(Math.max(a.x, b.x)), (int) Math.ceil(Math.max(a.y, b.y)));
             return;
         }

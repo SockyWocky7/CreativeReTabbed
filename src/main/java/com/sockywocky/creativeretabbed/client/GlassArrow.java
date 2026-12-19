@@ -50,6 +50,10 @@ final class GlassArrow {
     }
 
     // Rendering
+    void renderEdge(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta, float hint) {
+        ScreenSwoosh.pinned(g, () -> render(g, x, y, right, hovered, delta, hint));
+    }
+
     void render(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta) {
         render(g, x, y, right, hovered, delta, 0f);
     }

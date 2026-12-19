@@ -28,7 +28,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.lwjgl.glfw.GLFW;
 
-public class AllSettingsScreen extends Screen {
+public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     // Links
 
@@ -638,8 +638,15 @@ public class AllSettingsScreen extends Screen {
             hoverTip = sidebar.hoverTip();
         }
         if (hoverTip != null) {
-            g.renderTooltip(this.font, this.font.split(hoverTip, 200), mouseX, mouseY);
+            ScreenSwoosh.tooltip(g, this.font, hoverTip, mouseX, mouseY);
         }
+    }
+
+    // Panels held during menu switches
+    @Override
+    public List<SwooshPanels.Panel> swooshPanels() {
+        return List.of(new Panel(sidebarX, panelY, sidebarW, panelH),
+                new Panel(contentX, panelY, contentW, panelH));
     }
 
     // Back arrow and panel helpers
@@ -647,7 +654,7 @@ public class AllSettingsScreen extends Screen {
         int x = GlassArrow.rightX(this.width);
         int y = GlassArrow.top(this.height);
         boolean hovered = GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height);
-        backArrow.render(g, x, y, true, hovered, delta);
+        backArrow.renderEdge(g, x, y, true, hovered, delta, 0f);
         if (hovered) {
             hoverTip = Component.translatable("creativeretabbed.colors.title");
         }
@@ -1528,7 +1535,7 @@ public class AllSettingsScreen extends Screen {
         if (menuContentChanged()) {
             Presets.applyLive();
         }
-        ScreenSwoosh.push(() -> parent);
+        ScreenSwoosh.push(() -> parent, parent instanceof SwooshPanels);
     }
 
     private boolean menuContentChanged() {

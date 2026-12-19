@@ -41,7 +41,7 @@ public final class TourMirror {
         Vector3f b = m.transformPosition(new Vector3f(x1, y1, 0f));
         transforming = true;
         try {
-            g.enableScissor((int) Math.floor(Math.min(a.x, b.x)), (int) Math.floor(Math.min(a.y, b.y)),
+            ScreenSwoosh.rawScissor(g, (int) Math.floor(Math.min(a.x, b.x)), (int) Math.floor(Math.min(a.y, b.y)),
                     (int) Math.ceil(Math.max(a.x, b.x)), (int) Math.ceil(Math.max(a.y, b.y)));
         } finally {
             transforming = false;

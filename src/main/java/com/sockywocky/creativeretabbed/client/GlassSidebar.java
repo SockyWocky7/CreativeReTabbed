@@ -414,6 +414,10 @@ final class GlassSidebar {
 
     // Rendering
     void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
+        ScreenSwoosh.inPanel(g, x, y, width, height, () -> renderContents(g, font, mouseX, mouseY));
+    }
+
+    private void renderContents(GuiGraphics g, Font font, int mouseX, int mouseY) {
         hoverTip = null;
         GlassSkin.panel(g, x, y, width, height);
 
