@@ -30,8 +30,9 @@ final class GlassSidebar {
     static final int TIDY_PAD = 12;
     static final int TIDY_HEADER_H = 34;
     private static final int TIDY_TITLE_Y = 13;
-    private static final int TIDY_ROW_H = 15;
-    private static final int TIDY_SEP_H = 9;
+    private static final int TIDY_ROW_H = 17;
+    private static final int TIDY_SEP_H = 11;
+    private static final int SNUG_ROW_H = 15;
     private static final int COMPACT_SEP_H = 4;
     private static final int TIDY_VERSION_H = 38;
 
@@ -40,6 +41,7 @@ final class GlassSidebar {
     private static final int VERSION_H = 41;
     private static final int LINE_GAP = 11;
     private static final int MAX_JUMP_H = 6 * ROW_H;
+    private static final int MAX_TIDY_JUMP_H = 6 * TIDY_ROW_H;
     private static final int MIN_ROWS_AREA = 8 * ROW_H;
     private static final int UPDATE_GREEN = 0xFF6ADE6A;
     private static final String LOADER = "[NeoForge]";
@@ -173,7 +175,8 @@ final class GlassSidebar {
     private int themeVersion = -1;
     private boolean shine;
     private boolean tidy;
-    private boolean compact;
+    private int mainRowH = TIDY_ROW_H;
+    private int mainSepH = TIDY_SEP_H;
     private final long openedAt = System.currentTimeMillis();
     private List<FormattedCharSequence> titleLines = List.of();
     private int titleTextW;
@@ -257,10 +260,10 @@ final class GlassSidebar {
     }
 
     private int mainHeight(Row row) {
-        if (!compact) {
-            return heightOf(row);
+        if (!tidy) {
+            return row.height();
         }
-        return row.divider ? COMPACT_SEP_H : ROW_H;
+        return row.divider ? mainSepH : mainRowH;
     }
 
     private int sepH() {
@@ -354,7 +357,7 @@ final class GlassSidebar {
         for (Row row : jumpRows) {
             jumpContent += heightOf(row);
         }
-        int jumpH = jumpRows.isEmpty() ? 0 : Math.min(MAX_JUMP_H, room);
+        int jumpH = jumpRows.isEmpty() ? 0 : Math.min(tidy ? MAX_TIDY_JUMP_H : MAX_JUMP_H, room);
         if (tidy) {
             jumpH = Math.min(jumpH, jumpContent);
         }
@@ -363,10 +366,17 @@ final class GlassSidebar {
         jumpBar.bounds(x + width - 4, jumpTop, jumpH);
         jumpBar.content(jumpContent);
 
-        compact = false;
+        mainRowH = TIDY_ROW_H;
+        mainSepH = TIDY_SEP_H;
         contentH = mainContentH();
-        if (tidy && contentH > listBottom - listTop) {
-            compact = true;
+        while (tidy && contentH > listBottom - listTop && (mainRowH > ROW_H || mainSepH > COMPACT_SEP_H)) {
+            if (mainRowH > SNUG_ROW_H) {
+                mainRowH--;
+            } else if (mainSepH > COMPACT_SEP_H) {
+                mainSepH--;
+            } else {
+                mainRowH--;
+            }
             contentH = mainContentH();
         }
         bar.bounds(x + width - 4, listTop, listBottom - listTop);
@@ -557,7 +567,7 @@ final class GlassSidebar {
             hoverTip = row.tooltip;
         }
 
-        int textY = rowY + (tidy ? 4 : 3);
+        int textY = rowY + (rowH - 7) / 2;
         int textX = textLeft;
         if (row.glyph != Glyph.NONE) {
             drawGlyph(g, row.glyph, textX, rowY + (rowH - GLYPH) / 2);

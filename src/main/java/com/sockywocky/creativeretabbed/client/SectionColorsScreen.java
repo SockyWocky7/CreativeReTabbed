@@ -244,6 +244,11 @@ public class SectionColorsScreen extends Screen {
                         .pic(MenuTour.Pic.LIST, this::tourListSample)
                         .target(this::listRect)
                         .anchor(() -> list == null ? null : list.rowRect(2)))
+                .add(MenuTour.page("menu.clicks", MenuTour.Kind.PLAIN)
+                        .pic(MenuTour.Pic.CLICKS, this::tourListSample)
+                        .target(this::listRect)
+                        .anchor(() -> list == null ? null : list.rowRect(2))
+                        .when(() -> !classic))
                 .add(MenuTour.page("menu.shortcuts", MenuTour.Kind.PLAIN)
                         .target(this::shortcutsRect)
                         .anchor(this::presetsRect))
@@ -1305,6 +1310,20 @@ public class SectionColorsScreen extends Screen {
 
     static void drawTourRow(GuiGraphics g, Font font, SectionCatalog.Entry entry, int contentLeft, int top,
             int rowHeight, int nameMaxX) {
+        if (Config.organizerBannerRows() && nameMaxX - contentLeft >= SectionBanner.WIDTH + 2) {
+            SectionBanner.drawFor(g, font, contentLeft, top + (rowHeight - SectionBanner.ROW_H) / 2, entry.id(),
+                    entry.name(), false);
+            return;
+        }
+        drawTourPreview(g, entry, contentLeft, top, rowHeight);
+        int nameX = contentLeft + ColorList.PREVIEW_W + 8;
+        TwoToneText.draw(g, font, entry.name(), nameX, top + (rowHeight - 8) / 2, nameMaxX, previewLook(entry.id()));
+    }
+
+    static void drawTourPreview(GuiGraphics g, SectionCatalog.Entry entry, int contentLeft, int top, int rowHeight) {
+        if (entry == null) {
+            return;
+        }
         int previewW = ColorList.PREVIEW_W;
         int th = BannerTextures.HEIGHT;
         int ty = top + (rowHeight - th) / 2;
@@ -1317,8 +1336,6 @@ public class SectionColorsScreen extends Screen {
             BannerFill.draw(g, contentLeft, ty, contentLeft + previewW, ty + th,
                     opaqueSpec(Config.bannerColorFor(entry.id())));
         }
-        int nameX = contentLeft + previewW + 8;
-        TwoToneText.draw(g, font, entry.name(), nameX, top + (rowHeight - 8) / 2, nameMaxX, previewLook(entry.id()));
     }
 
     private Object tourListSample() {

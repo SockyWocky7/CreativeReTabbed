@@ -28,6 +28,7 @@ import net.minecraft.world.item.Items;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.ReTabbed;
 import com.sockywocky.creativeretabbed.SectionCatalog;
+import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabOrder;
 
 final class TourPics {
@@ -39,7 +40,11 @@ final class TourPics {
     private static final int UW = W * 2;
     private static final int STEP = 10;
     private static final int LOOP_FADE = 220;
-    private static final int SCREEN = 0xFF242424;
+    private static final int SCREEN = 0xFF1A1A1A;
+    private static final int SCREEN_ALT = 0xFF1F1F1F;
+    private static final int CHECK = 8;
+    private static final double SNAP = 0.1;
+    private static final float CURSOR_FULL_W = 206f;
     private static final int EDGE = 0xFF000000;
     private static final int WHITE = 0xFFFFFFFF;
     private static final int[] SWATCHES = {0xFFA8643C, 0xFF3C78A8, 0xFF5A8A3C, 0xFF8460A8};
@@ -60,7 +65,7 @@ final class TourPics {
     static void draw(GuiGraphics g, Font font, MenuTour.Pic pic, Object data, int x, int y, int w, int h,
             long elapsed) {
         Scene scene = scene(pic, data);
-        g.fill(x, y, x + w, y + h, SCREEN);
+        checker(g, x, y, w, h, 1f);
         if (scene != null) {
             boolean anim = Config.ANIM_ENABLED.get();
             int t = anim ? (int) (elapsed % scene.period) : scene.still;
@@ -88,7 +93,7 @@ final class TourPics {
             if (scene.realW > 0) {
                 g.pose().pushPose();
                 g.pose().translate(0f, 0f, 600f);
-                guiCursor(g, ox + scene.cx * scale, oy + scene.cy * scale, scene.pressed());
+                guiCursor(g, ox + scene.cx * scale, oy + scene.cy * scale, w, scene.pressed());
                 g.pose().popPose();
             }
 
@@ -100,7 +105,7 @@ final class TourPics {
             if (f > 0f) {
                 g.pose().pushPose();
                 g.pose().translate(0f, 0f, 800f);
-                g.fill(x, y, x + w, y + h, MenuSkin.fade(SCREEN, f));
+                checker(g, x, y, w, h, f);
                 g.pose().popPose();
             }
             g.disableScissor();
@@ -112,24 +117,39 @@ final class TourPics {
         g.pose().popPose();
     }
 
-    // Fit sizing
+    private static void checker(GuiGraphics g, int x, int y, int w, int h, float alpha) {
+        int dark = MenuSkin.fade(SCREEN, alpha);
+        int light = MenuSkin.fade(SCREEN_ALT, alpha);
+        for (int row = 0; row * CHECK < h; row++) {
+            for (int col = 0; col * CHECK < w; col++) {
+                int cx = x + col * CHECK;
+                int cy = y + row * CHECK;
+                g.fill(cx, cy, Math.min(cx + CHECK, x + w), Math.min(cy + CHECK, y + h),
+                        (row + col) % 2 == 0 ? dark : light);
+            }
+        }
+    }
+
     static int[] fit(MenuTour.Pic pic, Object data, int wantW, int maxW, int maxH) {
         int rw = realW(scene(pic, data));
         int rh = realH(rw);
         double gs = guiScale();
-        int n = Math.max(1, (int) Math.round(wantW * gs / rw));
-        n = Math.min(n, (int) Math.min(Math.floor(maxW * gs / rw), Math.floor(maxH * gs / rh)));
-        if (n >= 1) {
-            return new int[] {(int) Math.ceil(rw * n / gs - 1e-4), (int) Math.ceil(rh * n / gs - 1e-4)};
-        }
-        float f = Math.min(maxW / (float) rw, maxH / (float) rh);
-        return new int[] {Math.max(1, (int) (rw * f)), Math.max(1, (int) (rh * f))};
+        float want = Math.min(Math.min(wantW, maxW), maxH * (W / (float) H));
+        double exact = want * gs / rw;
+        long n = Math.round(exact);
+        float f = n >= 1 && Math.abs(n - exact) <= exact * SNAP && rw * n / gs <= maxW && rh * n / gs <= maxH
+                ? (float) (n / gs) : want / rw;
+        return new int[] {Math.max(1, (int) Math.ceil(rw * f - 1e-3)),
+                Math.max(1, (int) Math.min(maxH, Math.ceil(rh * f - 1e-3)))};
     }
 
     // Scale helpers
     private static float snap(int rw, int rh, int w, int h, double gs) {
-        int n = (int) Math.min(Math.floor(w * gs / rw + 1e-4), Math.floor(h * gs / rh + 1e-4));
-        return n >= 1 ? (float) (n / gs) : Math.min(w / (float) rw, h / (float) rh);
+        float f = Math.min(w / (float) rw, h / (float) rh);
+        long n = Math.round(f * gs);
+        float whole = (float) (n / gs);
+        return n >= 1 && Math.abs(whole - f) * rw <= 1f && rw * whole <= w + 1e-3f && rh * whole <= h + 1e-3f
+                ? whole : f;
     }
 
     private static int realW(Scene scene) {
@@ -163,6 +183,8 @@ final class TourPics {
             case COLOR -> new ColorScene();
             case RAMP -> new RampScene();
             case PICK -> new PickScene();
+            case CLICKS -> new ClicksScene(data instanceof ListSample sample ? sample : null);
+            case TOOLS -> new ToolsScene();
             case ADD_PICK -> new AddPickScene();
             case ADD_HUB -> new AddHubScene();
             case ADD_MODE -> new AddModeScene();
@@ -290,15 +312,20 @@ final class TourPics {
     private static final int CURSOR_H = 11;
 
     // Cursor
-    private static void guiCursor(GuiGraphics g, float x, float y, boolean pressed) {
+    private static void guiCursor(GuiGraphics g, float x, float y, int picW, boolean pressed) {
         int fill = pressed ? MenuSkin.mixColor(WHITE, GlassSkin.accent(), 0.45f) : WHITE;
-        int ox = Math.round(x);
-        int oy = Math.round(y);
+        float px = (float) guiScale() * g.pose().last().pose().m00();
+        float shrink = Math.min(1f, picW / CURSOR_FULL_W);
+        float texel = Math.max(1, Math.round(px * shrink)) / px;
+        g.pose().pushPose();
+        g.pose().translate(Math.round(x * px) / px, Math.round(y * px) / px, 0f);
+        g.pose().scale(texel, texel, 1f);
         g.setColor(0f, 0f, 0f, 0.25f);
-        g.blit(CURSOR, ox + 1, oy + 1, 0f, 0f, CURSOR_W, CURSOR_H, CURSOR_W, CURSOR_H);
+        g.blit(CURSOR, 1, 1, 0f, 0f, CURSOR_W, CURSOR_H, CURSOR_W, CURSOR_H);
         g.setColor(((fill >> 16) & 0xFF) / 255f, ((fill >> 8) & 0xFF) / 255f, (fill & 0xFF) / 255f, 1f);
-        g.blit(CURSOR, ox, oy, 0f, 0f, CURSOR_W, CURSOR_H, CURSOR_W, CURSOR_H);
+        g.blit(CURSOR, 0, 0, 0f, 0f, CURSOR_W, CURSOR_H, CURSOR_W, CURSOR_H);
         g.setColor(1f, 1f, 1f, 1f);
+        g.pose().popPose();
     }
 
     // Tooltip
@@ -529,11 +556,6 @@ final class TourPics {
         abstract void paint(GuiGraphics g, Font font, int t);
     }
 
-    // Screen backdrop
-    private static void screen(GuiGraphics g) {
-        g.fill(-8, -8, 600, 400, SCREEN);
-    }
-
     // Shared scene constants
     private static final int TILE = 0x70000000;
     private static final Component EDIT = Component.translatable("creativeretabbed.colors.edit");
@@ -653,24 +675,17 @@ final class TourPics {
         }
 
         private void body(GuiGraphics g, Font font, int id, int top, boolean hover) {
-            int contentLeft = L_LEFT + L_INDENT;
             SectionCatalog.Entry entry = entry(id);
             if (entry != null) {
-                SectionColorsScreen.drawTourRow(g, font, entry, contentLeft, top, 20, L_EDIT - 10);
+                SectionColorsScreen.drawTourRow(g, font, entry, L_LEFT + L_INDENT, top, 20, L_EDIT - 10);
             } else {
-                int th = BannerTextures.HEIGHT;
-                int ty = top + (20 - th) / 2;
-                g.fill(contentLeft - 1, ty - 1, contentLeft + 49, ty + th + 1, EDGE);
-                g.fill(contentLeft, ty, contentLeft + 48, ty + th, SWATCHES[id]);
-                TwoToneText.draw(g, font, Component.translatable("creativeretabbed.tabs.defaultSectionName", id + 1),
-                        contentLeft + 56, top + 6, WHITE, 0xFFCCCCCC, 0.55f);
+                sampleRow(g, font, id, top);
             }
             rowButton(g, font, L_EDIT, 44, top, EDIT, hover);
         }
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            screen(g);
             GlassSkin.panel(g, 4, 2, 232, 170);
             sectionSearch(g, font, 12, 8, 150, 18);
             if (Config.classicSectionListStyle()) {
@@ -725,6 +740,238 @@ final class TourPics {
                 GlassSkin.outline(g, L_LEFT - 3, gTop - 3, L_W + 6, 26, 0x60FFFFFF);
                 body(g, font, drag, gTop, false);
                 g.pose().popPose();
+            }
+        }
+    }
+
+    private static void sampleRow(GuiGraphics g, Font font, int id, int top) {
+        int contentLeft = L_LEFT + L_INDENT;
+        int th = BannerTextures.HEIGHT;
+        int ty = top + (20 - th) / 2;
+        g.fill(contentLeft - 1, ty - 1, contentLeft + 49, ty + th + 1, EDGE);
+        g.fill(contentLeft, ty, contentLeft + 48, ty + th, SWATCHES[id]);
+        TwoToneText.draw(g, font, Component.translatable("creativeretabbed.tabs.defaultSectionName", id + 1),
+                contentLeft + 56, top + 6, WHITE, 0xFFCCCCCC, 0.55f);
+    }
+
+    private static final class ClicksScene extends Scene {
+        private static final int WIDE = 260;
+        private static final int ROW_W = 234;
+        private static final int ACTION = L_LEFT + ROW_W - 44;
+        private static final int HEAD = 14;
+        private static final int RENAME_AT = 1100;
+        private static final int CANCEL_AT = 2600;
+        private static final int SHIFT_FROM = 3500;
+        private static final int DELETE_AT = 4100;
+        private static final int SHIFT_TO = 4350;
+        private static final int SELECT_AT = 5700;
+        private static final int OPEN_AT = 5880;
+        private final ListSample sample;
+        private final boolean tidy = !Config.classicSectionListStyle();
+        private final int pitch = tidy ? 26 : 24;
+        private final int rowH = pitch - 4;
+        private final int buttonH = tidy ? 18 : 20;
+        private final int cancelX = ACTION - buttonH - 2;
+        private final int confirmX = cancelX - buttonH - 2;
+        private LayerEditorScreen editor;
+        private EditBox renameBox;
+        private int clickedAt = -10000;
+        private int now;
+
+        ClicksScene(ListSample sample) {
+            super(8600, 3900, WIDE);
+            this.sample = sample;
+            at(230, 145)
+                    .go(300, 900, 110, rowY(1) + 11, 10).on(RENAME_AT, Input.PRESS)
+                    .go(1800, 2300, cancelX + 7, rowY(1) + 9, 8).on(CANCEL_AT, Input.PRESS)
+                    .go(3000, 3450, 110, rowY(2) + 11, -8).on(DELETE_AT, Input.PRESS)
+                    .go(4600, 5300, 110, rowY(0) + 11, 8).on(SELECT_AT, Input.PRESS).on(OPEN_AT, Input.PRESS)
+                    .go(6300, 6900, 225, 140, -8);
+        }
+
+        private int rowY(int row) {
+            return HEAD + pitch * (row + 1);
+        }
+
+        @Override
+        void init() {
+            clickedAt = -10000;
+            editor = null;
+            renameBox = null;
+        }
+
+        @Override
+        void input(Input input, int t) {
+            clickedAt = t;
+        }
+
+        @Override
+        boolean pressed() {
+            return now >= clickedAt && now - clickedAt < 110;
+        }
+
+        private SectionCatalog.Entry entry(int id) {
+            return sample != null && id < sample.rows().size() ? sample.rows().get(id) : null;
+        }
+
+        @Override
+        void paint(GuiGraphics g, Font font, int t) {
+            now = t;
+            GlassSkin.panel(g, 4, 2, realW - 8, realH - 4);
+            if (t >= OPEN_AT && editor(g, t)) {
+                return;
+            }
+            header(g, font);
+            boolean renaming = t >= RENAME_AT && t < CANCEL_AT;
+            boolean shift = t >= SHIFT_FROM && t < SHIFT_TO;
+            int count = t >= DELETE_AT ? 3 : 4;
+            for (int i = 0; i < count; i++) {
+                int id = t >= DELETE_AT && i == 2 ? 3 : i;
+                int top = rowY(i);
+                if (id == 0 && t >= SELECT_AT) {
+                    int accent = GlassSkin.accent();
+                    int selLeft = tidy ? L_LEFT - MenuLayout.SPACE : L_LEFT;
+                    g.fill(selLeft, top, L_LEFT + ROW_W, top + rowH, MenuSkin.fade(accent, 0.14f));
+                    g.fill(selLeft, top, selLeft + 2, top + rowH, accent);
+                }
+                rail(g, top, i == count - 1);
+                if (id == 1 && renaming) {
+                    renameRow(g, font, top);
+                } else if (entry(id) != null) {
+                    SectionColorsScreen.drawTourRow(g, font, entry(id), L_LEFT + L_INDENT, top, rowH, ACTION - 10);
+                } else {
+                    sampleRow(g, font, id, top + (rowH - 20) / 2);
+                }
+                rowButton(g, font, ACTION, 44, top, EDIT);
+                if (shift && cx >= L_LEFT && cx < L_LEFT + ROW_W && cy >= top && cy < top + pitch) {
+                    g.fill(L_LEFT, top, L_LEFT + ROW_W, top + rowH, 0x80AA2E24);
+                }
+            }
+            if (renaming) {
+                renameTooltip(g, font);
+            }
+        }
+
+        private void header(GuiGraphics g, Font font) {
+            int top = HEAD + (tidy ? MenuLayout.SPACE : 0);
+            Integer highlight = sample == null ? null : Config.highlightColorFor(sample.header());
+            int color = highlight != null ? 0xFF000000 | (highlight & 0x00FFFFFF) : GlassSkin.accent();
+            boolean tab = sample != null && BannerEditor.isEditableInTabCreator(sample.header());
+            int tabW = tidy ? 44 : 34;
+            int tabX = ACTION - (tidy ? MenuLayout.SPACE : 2) - tabW;
+            int room = (tab ? tabX : ACTION) - 10 - L_LEFT;
+            String title = (sample != null ? sample.title() : EXAMPLE_TAB).getString();
+            clip(g, L_LEFT, top, L_LEFT + room, top + rowH);
+            TwoToneText.draw(g, font, Component.literal(title).withStyle(Style.EMPTY.withBold(true)), L_LEFT,
+                    tidy ? top + (rowH - 8) / 2 : top + rowH - 14, color, MenuSkin.mixColor(color, EDGE, 0.28f),
+                    5f / 9f, GlassSkin.shadow());
+            g.disableScissor();
+            if (tab) {
+                rowButton(g, font, tabX, tabW, top, Component.translatable("creativeretabbed.colors.panel.tabCreator"));
+            }
+            rowButton(g, font, ACTION, 44, top, EDIT);
+            g.fill(lineX(), HEAD + rowH - 3, lineX() + 2, HEAD + pitch, railColor());
+        }
+
+        private int lineX() {
+            return L_LEFT + (tidy ? 2 : 6);
+        }
+
+        private int railColor() {
+            Integer highlight = sample == null ? null : Config.highlightColorFor(sample.header());
+            return highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF) : GlassSkin.accent(0x90);
+        }
+
+        private void rail(GuiGraphics g, int top, boolean last) {
+            int color = railColor();
+            if (!last) {
+                g.fill(lineX(), top, lineX() + 2, top + pitch, color);
+                return;
+            }
+            g.fill(lineX(), top, lineX() + 2, top + rowH - 10, color);
+            g.fillGradient(lineX(), top + rowH - 10, lineX() + 2, top + rowH, color, color & 0x00FFFFFF);
+        }
+
+        private void rowButton(GuiGraphics g, Font font, int x, int w, int top, Component text) {
+            int y = top + (rowH - buttonH) / 2;
+            button(g, x, y, w, buttonH, over(x, y, w, buttonH));
+            centered(g, font, text, x, w, y + (buttonH - 8) / 2, WHITE);
+        }
+
+        private boolean over(int x, int y, int w, int h) {
+            return cx >= x && cx < x + w && cy >= y && cy < y + h;
+        }
+
+        private int renameX(Font font) {
+            int contentLeft = L_LEFT + L_INDENT;
+            boolean banner = Config.organizerBannerRows() && ACTION - 10 - contentLeft >= SectionBanner.WIDTH + 2;
+            return banner ? contentLeft : contentLeft + 48 + 8 - 4;
+        }
+
+        private void renameRow(GuiGraphics g, Font font, int top) {
+            int contentLeft = L_LEFT + L_INDENT;
+            if (renameX(font) != contentLeft) {
+                SectionColorsScreen.drawTourPreview(g, entry(1), contentLeft, top, rowH);
+            }
+            int x = renameX(font);
+            int y = top + (rowH - buttonH) / 2;
+            if (renameBox == null) {
+                Component name = entry(1) != null ? entry(1).name()
+                        : Component.translatable("creativeretabbed.tabs.defaultSectionName", 2);
+                renameBox = new EditBox(font, x, y, confirmX - 4 - x, buttonH, Component.empty());
+                renameBox.setMaxLength(TabLayout.SECTION_NAME_LIMIT);
+                renameBox.setValue(name.getString());
+                renameBox.setHighlightPos(0);
+                renameBox.setFocused(true);
+            }
+            renameBox.render(g, -1000, -1000, 0f);
+            glyphButton(g, confirmX, y, ToolGlyph.CHECK);
+            glyphButton(g, cancelX, y, ToolGlyph.CROSS);
+        }
+
+        private void glyphButton(GuiGraphics g, int x, int y, ToolGlyph glyph) {
+            button(g, x, y, buttonH, buttonH, over(x, y, buttonH, buttonH));
+            glyph.drawCentered(g, x, y, buttonH, buttonH, WHITE, GlassSkin.shadow());
+        }
+
+        private void renameTooltip(GuiGraphics g, Font font) {
+            int y = rowY(1) + (rowH - buttonH) / 2;
+            int x = renameX(font);
+            String key = over(x, y, confirmX - 4 - x, buttonH) ? "rename.hint"
+                    : over(confirmX, y, buttonH, buttonH) ? "colors.ok"
+                    : over(cancelX, y, buttonH, buttonH) ? "colors.cancel" : null;
+            if (key != null) {
+                g.renderTooltip(font, font.split(Component.translatable("creativeretabbed." + key), 170),
+                        Math.round(cx), Math.round(cy));
+            }
+        }
+
+        private boolean editor(GuiGraphics g, int t) {
+            float scale = (realH - 4) / (float) E_H;
+            TourMirror.begin();
+            try {
+                if (editor == null) {
+                    SectionCatalog.Entry entry = entry(0);
+                    int w = Math.round((realW - 8) / scale);
+                    editor = entry == null
+                            ? LayerEditorScreen.mirror(FALLBACK_TAB, EXAMPLE_TAB, null, w, E_H)
+                            : LayerEditorScreen.mirror(entry.id(), entry.name(), Config.bannerRefFor(entry.id()), w, E_H);
+                }
+                clip(g, 4, 2, realW - 4, realH - 2);
+                g.pose().pushPose();
+                g.pose().translate(4f, 2f, 0f);
+                g.pose().scale(scale, scale, 1f);
+                editor.mirrorClock(t);
+                editor.render(g, -1000, -1000, 0f);
+                g.pose().popPose();
+                g.disableScissor();
+                return true;
+            } catch (RuntimeException e) {
+                ReTabbed.LOGGER.warn("[CRT] tour diagram could not build its screen", e);
+                return false;
+            } finally {
+                TourMirror.takeTooltip();
+                TourMirror.end();
             }
         }
     }
@@ -893,7 +1140,6 @@ final class TourPics {
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            screen(g);
             GlassSkin.panel(g, 4, 2, 252, 26);
             if (over(8, 20)) {
                 button(g, 8, S_Y, 20, 20, true);
@@ -1022,7 +1268,6 @@ final class TourPics {
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            screen(g);
             GlassSkin.panel(g, 4, 2, 128, 170);
             GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.contents"), 10, 7, 116, 1f);
             clip(g, 7, 19, 131, realH);
@@ -1330,7 +1575,6 @@ final class TourPics {
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            screen(g);
             GlassSkin.panel(g, 4, 2, 232, 170);
             GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.contents"), 10, 7, 220, 1f);
             clip(g, 7, 19, 233, realH);
@@ -1651,7 +1895,6 @@ final class TourPics {
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            screen(g);
             GlassSkin.panel(g, 8, 4, 464, 26);
             ghostTool(g, 12, 7, ToolGlyph.BACK, true);
             g.drawString(font, Component.translatable("creativeretabbed.arranger.title"), 38, 13,
@@ -1929,7 +2172,6 @@ final class TourPics {
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            screen(g);
             GlassSkin.panel(g, 8, 4, 464, 26);
             ghostTool(g, 12, 7, ToolGlyph.BACK, true);
             g.drawString(font, Component.translatable("creativeretabbed.arranger.title"), 38, 13,
@@ -2271,7 +2513,6 @@ final class TourPics {
         @Override
         void paint(GuiGraphics g, Font font, int t) {
             now = t;
-            screen(g);
             S view = shown(t);
             if (view == null) {
                 return;
@@ -2456,7 +2697,7 @@ final class TourPics {
     // Pick scene
     private static final class PickScene extends EditorScene {
         PickScene() {
-            super(6600, 3000, 208, 66, 0);
+            super(7000, 3000, 208, 66, 0);
         }
 
         @Override
@@ -2470,15 +2711,60 @@ final class TourPics {
         void plan() {
             MenuTour.Rect text = ed.mirrorLayerRect(LayerDraft.Kind.TEXT);
             MenuTour.Rect box = ed.mirrorLayerRect(LayerDraft.Kind.BOX);
-            MenuTour.Rect banner = ed.mirrorPart(LayerEditorScreen.Part.PREVIEW);
-            start(250, 100).walk(600, 1900, text, 0.4f, 0.5f).click(2050);
+            MenuTour.Rect menu = ed.mirrorPart(LayerEditorScreen.Part.MENU);
+            start(250, 100).walk(500, 1500, text, 0.4f, 0.5f).click(1650);
             if (box != null) {
-                walk(2700, 3300, box.x() + 2, box.y() + 2).click(3450);
+                walk(2200, 2800, box.x() + 2, box.y() + 2).click(2950);
             }
-            if (banner != null) {
-                walk(4100, 4700, banner.x() + banner.w() - 16, banner.y() + 9).click(4850);
+            if (menu != null) {
+                float first = menu.y() + menu.h() + 12;
+                walk(3600, 4200, menu.x() + menu.w() - 7, menu.y() + menu.h() / 2f).click(4350)
+                        .walk(4800, 5300, menu.x() + menu.w() / 2f, first).click(5500);
             }
-            walk(5600, 6100, 250, 100);
+            walk(6100, 6600, 250, 100);
+        }
+    }
+
+    // Title tools scene
+    private static final class ToolsScene extends EditorScene {
+        private static final LayerEditorScreen.Part[] PARTS = {LayerEditorScreen.Part.COPY,
+                LayerEditorScreen.Part.PASTE, LayerEditorScreen.Part.UNDO, LayerEditorScreen.Part.REDO,
+                LayerEditorScreen.Part.MORE};
+        private static final String[] TIPS = {"creativeretabbed.banner.style.copy",
+                "creativeretabbed.banner.style.paste", "creativeretabbed.undo.tooltip",
+                "creativeretabbed.redo.tooltip", "creativeretabbed.tabs.more"};
+        private static final int STEP_MS = 1200;
+
+        ToolsScene() {
+            super(8600, 3300, 220, 120, 0);
+        }
+
+        @Override
+        LayerEditorScreen build() {
+            return editor(pickMod());
+        }
+
+        @Override
+        void plan() {
+            start(230, 100);
+            for (int i = 0; i < PARTS.length; i++) {
+                int t = 300 + i * STEP_MS;
+                walk(t, t + 500, ed.mirrorPart(PARTS[i]), 0.5f, 0.5f);
+            }
+            int more = 300 + (PARTS.length - 1) * STEP_MS;
+            click(more + 800).walk(7600, 8200, 230, 100);
+        }
+
+        @Override
+        void paint(GuiGraphics g, Font font, int t) {
+            super.paint(g, font, t);
+            for (int i = 0; i < PARTS.length; i++) {
+                MenuTour.Rect r = ed == null ? null : ed.mirrorPart(PARTS[i]);
+                boolean opened = i == PARTS.length - 1 && t > 300 + i * STEP_MS + 800;
+                if (r != null && !opened && r.contains(ex(), ey())) {
+                    tooltip(g, font, Component.translatable(TIPS[i]), Math.round(cx), Math.round(cy) + 24, realW);
+                }
+            }
         }
     }
 

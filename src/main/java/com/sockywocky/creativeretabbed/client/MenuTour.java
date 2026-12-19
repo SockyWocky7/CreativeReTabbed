@@ -47,7 +47,7 @@ final class MenuTour {
     private record Hint(long start, EnumSet<Spot> left) {
     }
 
-    enum Pic { NONE, LIST, SECTION, ADD, ARRANGE, BOARD_MOVE, BOARD_PAGE, LOOKS, SWITCH, IMAGE, COLOR, RAMP, PICK, ADD_PICK, ADD_HUB, ADD_MODE }
+    enum Pic { NONE, LIST, SECTION, ADD, ARRANGE, BOARD_MOVE, BOARD_PAGE, LOOKS, SWITCH, IMAGE, COLOR, RAMP, PICK, ADD_PICK, ADD_HUB, ADD_MODE, TOOLS, CLICKS }
 
     // Screen rectangle
     record Rect(int x, int y, int w, int h) {
@@ -647,21 +647,27 @@ final class MenuTour {
             anchor = target;
         }
         Boolean side = null;
+        int besideX = -1;
         int picCap = 0;
         if (anchor != null) {
             boolean[] order = p.above ? new boolean[] {true, false} : new boolean[] {false, true};
             for (boolean above : order) {
                 int cap = room(anchor, above, screenH) - fixed;
-                if (cap >= fullPicH) {
+                if (cap >= fullPicH * 3 / 4) {
                     side = above;
                     picCap = cap;
                     break;
                 }
             }
             if (side == null && hasPic) {
+                int right = anchor.x() + anchor.w() + TAIL_H;
+                int left = anchor.x() - TAIL_H - w;
+                besideX = right + w <= screenW - 2 ? right : left >= 2 ? left : -1;
+            }
+            if (side == null && hasPic && besideX < 0) {
                 for (boolean above : order) {
                     int cap = room(anchor, above, screenH) - fixed;
-                    if (cap >= PIC_H && cap > picCap) {
+                    if (cap >= Math.max(PIC_H, fullPicH / 2) && cap > picCap) {
                         side = above;
                         picCap = cap;
                     }
@@ -683,6 +689,10 @@ final class MenuTour {
         int y = Math.max(2, (screenH - h) / 2);
         int tailX = -1;
         boolean tailUp = false;
+        if (besideX >= 0) {
+            x = besideX;
+            y = Mth.clamp(anchor.y() + anchor.h() / 2 - h / 2, 2, Math.max(2, screenH - h - 2));
+        }
         if (side != null) {
             boolean above = side;
             int tipY = above ? anchor.y() - 1 : anchor.y() + anchor.h();

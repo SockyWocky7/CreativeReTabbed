@@ -92,6 +92,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private final UndoStack<Step> history = new UndoStack<>();
     private Step held;
     private String heldPrint;
+    private ToolIconButton copyButton;
     private ToolIconButton undoButton;
     private ToolIconButton redoButton;
     private ToolIconButton pasteButton;
@@ -144,14 +145,18 @@ public class LayerEditorScreen extends ColorEditorScreen {
             .add(MenuTour.page("banner.switch", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.SWITCH)
                     .target(this::switchRect))
-            .add(MenuTour.page("banner.more", MenuTour.Kind.LAST)
+            .add(MenuTour.page("banner.layers", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.PICK)
                     .target(this::menuAndPreview)
-                    .anchor(() -> MenuTour.Rect.of(preview)));
+                    .anchor(() -> MenuTour.Rect.of(preview)))
+            .add(MenuTour.page("banner.tools", MenuTour.Kind.PLAIN)
+                    .pic(MenuTour.Pic.TOOLS)
+                    .target(this::toolsRect)
+                    .when(() -> moreButton != null));
     private final MenuTour imageTour = new MenuTour(Config.Tour.BANNER_IMAGE,
             () -> partReady(Config.Tour.BANNER_IMAGE, bannerGallery != null))
             .after(Config.Tour.BANNER)
-            .add(MenuTour.page("banner.image", MenuTour.Kind.LAST)
+            .add(MenuTour.page("banner.image", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.IMAGE)
                     .target(this::imageRect)
                     .anchor(() -> bannerGallery != null ? bannerGallery.topRow() : imageRect()));
@@ -163,7 +168,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
                     .target(this::pickerRect)
                     .anchor(() -> MenuTour.Rect.of(hueStrip))
                     .above())
-            .add(MenuTour.page("banner.gradient", MenuTour.Kind.LAST)
+            .add(MenuTour.page("banner.gradient", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.RAMP)
                     .target(() -> MenuTour.Rect.of(gradientButton))
                     .when(() -> gradientButton != null));
@@ -173,7 +178,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private LayerWidgets.Ramp ramp;
 
     // Part identifiers
-    enum Part { PREVIEW, MENU, IMAGE, COLOR, GRADIENT, RESET, HUE, SV, HEX, RAMP, GALLERY, PANEL }
+    enum Part { COPY, PASTE, UNDO, REDO, MORE, PREVIEW, MENU, IMAGE, COLOR, GRADIENT, RESET, HUE, SV, HEX, RAMP, GALLERY, PANEL }
 
     // Construction
     public LayerEditorScreen(ResourceLocation id, Component sectionName, boolean isMainTab) {
@@ -328,6 +333,11 @@ public class LayerEditorScreen extends ColorEditorScreen {
     // Mirror lookups
     MenuTour.Rect mirrorPart(Part part) {
         return switch (part) {
+            case COPY -> MenuTour.Rect.of(copyButton);
+            case PASTE -> MenuTour.Rect.of(pasteButton);
+            case UNDO -> MenuTour.Rect.of(undoButton);
+            case REDO -> MenuTour.Rect.of(redoButton);
+            case MORE -> MenuTour.Rect.of(moreButton);
             case PREVIEW -> MenuTour.Rect.of(preview);
             case MENU -> MenuTour.Rect.of(layerMenu);
             case IMAGE -> MenuTour.Rect.of(imageButton);
@@ -422,6 +432,11 @@ public class LayerEditorScreen extends ColorEditorScreen {
             return MenuTour.Rect.of(bannerGallery);
         }
         return boxGallery != null ? MenuTour.Rect.of(boxGallery) : MenuTour.Rect.of(imageButton);
+    }
+
+    private MenuTour.Rect toolsRect() {
+        MenuTour.Rect more = MenuTour.Rect.of(moreButton);
+        return more == null ? null : more.union(MenuTour.Rect.of(copyButton)).union(MenuTour.Rect.of(undoButton));
     }
 
     private MenuTour.Rect pickerRect() {
@@ -525,6 +540,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
         svPad = null;
         hueStrip = null;
         ramp = null;
+        copyButton = null;
         undoButton = null;
         redoButton = null;
         pasteButton = null;
@@ -741,9 +757,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
     }
 
     private void openLayerList() {
-        if (mirror) {
-            return;
-        }
         List<EditorMenu.Item> items = new ArrayList<>();
         for (LayerDraft.Kind kind : draft.kinds()) {
             Component name = kind == selected
@@ -804,7 +817,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
         if (groups > 2) {
             dividers.add(left - TITLE_GROUP_GAP / 2 - 1);
             left -= TITLE_GROUP_GAP + pair;
-            titleTool(left, y, ToolGlyph.COPY, "creativeretabbed.banner.style.copy", this::copyStyle);
+            copyButton = titleTool(left, y, ToolGlyph.COPY, "creativeretabbed.banner.style.copy", this::copyStyle);
             pasteButton = titleTool(left + step, y, ToolGlyph.PASTE, "creativeretabbed.banner.style.paste",
                     this::pasteStyle);
         }
@@ -813,9 +826,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // More menu
     private void toggleMenu() {
-        if (mirror) {
-            return;
-        }
         List<EditorMenu.Item> items = List.of(
                 EditorMenu.Item.of(Component.translatable("creativeretabbed.tour.replayHere"), this::replayDemo),
                 new EditorMenu.Item(Component.translatable("creativeretabbed.colors.resetAll"), true, () -> true,

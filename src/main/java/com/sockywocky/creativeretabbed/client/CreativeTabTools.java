@@ -38,6 +38,7 @@ public final class CreativeTabTools extends AbstractWidget {
     private static final int OFFSET_Y = 4;
     private static final int FIELD_H = 12;
     private static final int FIELD_W = 90;
+    private static final int FIELD_LEFT = 80;
     private static final int CLASSIC_SLOT_X = 160;
     private static final int SLOT_STEP = CELL_W + 2;
     private static final int BUTTON_Y = OFFSET_Y + 1;
@@ -369,7 +370,7 @@ public final class CreativeTabTools extends AbstractWidget {
     }
 
     private int openLeft() {
-        return screen.getGuiLeft() + slotX(screen, 0) + CELL_W + 1 - FIELD_W;
+        return screen.getGuiLeft() + FIELD_LEFT;
     }
 
     private int fieldRight() {

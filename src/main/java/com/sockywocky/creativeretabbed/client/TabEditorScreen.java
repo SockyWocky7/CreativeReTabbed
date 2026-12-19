@@ -237,6 +237,11 @@ public class TabEditorScreen extends Screen {
                     .pic(MenuTour.Pic.ARRANGE)
                     .target(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, contentsH))
                     .anchor(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, ItemGridWidget.CELL)))
+            .add(MenuTour.page("editor.name", MenuTour.Kind.PLAIN)
+                    .target(this::nameRect))
+            .add(MenuTour.page("editor.sections", MenuTour.Kind.PLAIN)
+                    .target(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, contentsH))
+                    .anchor(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, ItemGridWidget.CELL)))
             .add(MenuTour.page("editor.undo", MenuTour.Kind.LAST)
                     .target(this::historyRect));
 
@@ -2111,6 +2116,11 @@ public class TabEditorScreen extends Screen {
     private MenuTour.Rect firstLibraryCell() {
         int[] cell = library == null ? null : library.firstItemCell();
         return cell == null ? null : new MenuTour.Rect(cell[0], cell[1], ItemGridWidget.CELL, ItemGridWidget.CELL);
+    }
+
+    private MenuTour.Rect nameRect() {
+        MenuTour.Rect name = MenuTour.Rect.of(nameBox);
+        return name == null || iconSlotX <= 0 ? name : name.union(new MenuTour.Rect(iconSlotX, iconSlotY, CELL, CELL));
     }
 
     private MenuTour.Rect historyRect() {
