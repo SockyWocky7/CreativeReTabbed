@@ -45,16 +45,6 @@ final class TitleShine {
     // Sweep rendering
     static void glint(GuiGraphics g, Font font, FormattedCharSequence line, int x, int y, int color,
             long sinceOpen) {
-        glint(g, font, line, x, y, color, sinceOpen, false);
-    }
-
-    static void subtle(GuiGraphics g, Font font, FormattedCharSequence line, int x, int y, int color,
-            long sinceOpen) {
-        glint(g, font, line, x, y, color, sinceOpen, true);
-    }
-
-    private static void glint(GuiGraphics g, Font font, FormattedCharSequence line, int x, int y, int color,
-            long sinceOpen, boolean subtle) {
         if (!Config.animOn(Config.ANIM_TITLE_GLINT)) {
             return;
         }
@@ -88,14 +78,14 @@ final class TitleShine {
             int to = top + (bottom - top) * (slice + 1) / SLICES;
             float lean = center + SLANT * (0.5f - (slice + 0.5f) / SLICES);
             g.enableScissor(0, from, g.guiWidth(), to);
-            sweep(g, font, letters, x, y, lean, half, subtle);
+            sweep(g, font, letters, x, y, lean, half);
             g.disableScissor();
         }
         g.pose().popPose();
     }
 
     private static void sweep(GuiGraphics g, Font font, List<Letter> letters, int x, int y, float center,
-            float half, boolean subtle) {
+            float half) {
         int cursor = x;
         for (Letter letter : letters) {
             int w = letter.width();
@@ -103,14 +93,14 @@ final class TitleShine {
             if (distance < 1f) {
                 float strength = (float) Math.pow(Math.cos(distance * Math.PI / 2.0), 4.0);
                 int halo = Math.round(HALO_ALPHA * strength);
-                if (!subtle && halo >= MIN_ALPHA) {
+                if (halo >= MIN_ALPHA) {
                     int haloColor = (halo << 24) | letter.tint();
                     g.drawString(font, letter.glyph(), cursor - 1, y, haloColor, false);
                     g.drawString(font, letter.glyph(), cursor + 1, y, haloColor, false);
                     g.drawString(font, letter.glyph(), cursor, y - 1, haloColor, false);
                     g.drawString(font, letter.glyph(), cursor, y + 1, haloColor, false);
                 }
-                int core = Math.round(CORE_ALPHA * strength * (subtle ? 0.65f : 1f));
+                int core = Math.round(CORE_ALPHA * strength);
                 if (core >= MIN_ALPHA) {
                     g.drawString(font, letter.glyph(), cursor, y, (core << 24) | letter.tint(), false);
                 }

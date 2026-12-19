@@ -43,6 +43,7 @@ public class TextBannerCreditsScreen extends Screen {
     // Building the widgets
     @Override
     protected void init() {
+        BannerNotices.visitCredits();
         panelW = MenuLayout.panelWidth(this.width);
         int panelX = MenuLayout.panelX(this.width);
 
@@ -181,10 +182,7 @@ public class TextBannerCreditsScreen extends Screen {
         // Scroll and drag input
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-            glide.beginScroll(this);
-            boolean handled = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-            glide.endScroll(this);
-            return handled;
+            return glide.wheel(this, scrollY);
         }
 
         @Override

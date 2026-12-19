@@ -55,7 +55,7 @@ public final class SettingsCatalog {
             "defaultBoxOpacity", "defaultTextColor", "defaultTextGradient", "twoToneText", "defaultTextSecondaryColor",
             "defaultTextSecondaryGradient", "defaultTwoToneSplit", "defaultScrollCutoff", "titleTextShadow",
             "defaultTextShadowColor", "defaultTextOutlineColor", "defaultTextOutlineGradient", "itemHighlightColor",
-            "menuAccentHue", "menuAccentSaturationDefault", "tabEditorTips", "showAllBanners", "bannerGalleryColumns",
+            "menuAccentHue", "menuAccentSaturationDefault", "menuAccentColor", "tabEditorTips", "showAllBanners", "bannerGalleryColumns",
             "forceInclude", "forceExclude", "routes", "extraMainSections", "hubMoves", "hubsOff", "hubsOn", "hubPicks",
             "sectionColors", "banners", "animatedBanners", "alwaysAnimatedBanners", "extraBannerPool",
             "highlightColors", "boxColors", "boxTextures", "boxDarkens", "boxOpacities", "textBoxSections",

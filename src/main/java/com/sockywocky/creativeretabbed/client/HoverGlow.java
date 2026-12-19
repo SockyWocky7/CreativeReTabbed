@@ -28,7 +28,7 @@ final class HoverGlow {
     // Constants
     private static final ResourceLocation ID =
             ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "banner_editor/hover_glow");
-    private static final long PERIOD_MS = 1200L;
+    static final long PERIOD_MS = 1200L;
     private static final float PEAK = 0.45f;
     private static final float STILL = 0.35f;
     private static final long REFRESH_MS = 80L;

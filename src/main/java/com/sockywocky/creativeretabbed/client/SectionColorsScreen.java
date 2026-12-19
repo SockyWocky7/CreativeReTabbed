@@ -2331,9 +2331,7 @@ public class SectionColorsScreen extends Screen {
         // Scroll and drag
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-            glide.beginScroll(this);
-            boolean handled = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-            glide.endScroll(this);
+            boolean handled = glide.wheel(this, scrollY);
             if (dragRow != null) {
                 retarget(mouseY);
             }

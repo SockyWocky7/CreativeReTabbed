@@ -16,7 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 public class ToolIconButton extends Button {
 
     // Types
-    public enum Look { BOXED, GHOST }
+    public enum Look { BOXED, GHOST, PLAIN }
 
     // Constants
     private static final long SPIN_PERIOD_MS = 4000;
@@ -120,7 +120,7 @@ public class ToolIconButton extends Button {
             } else {
                 GlassSkin.disabledBox(g, x, y, w, h, a);
             }
-        } else if (hovered || on) {
+        } else if (look == Look.GHOST && (hovered || on)) {
             GlassSkin.widgetBox(g, x, y, w, h, hovered, a);
         }
         if (on && look == Look.GHOST) {
@@ -158,11 +158,6 @@ public class ToolIconButton extends Button {
     private static void renderBadge(GuiGraphics g, int x, int y, int w, int count, float a) {
         Font font = Minecraft.getInstance().font;
         String text = count > 99 ? "99+" : Integer.toString(count);
-        int bw = font.width(text) + 4;
-        int bx = x + w - bw + 3;
-        int by = y - 3;
-        g.fill(bx, by, bx + bw, by + 11, MenuSkin.fade(0xFF000000, a));
-        g.fill(bx + 1, by + 1, bx + bw - 1, by + 10, MenuSkin.fade(GlassSkin.accent(), a));
-        g.drawString(font, text, bx + 2, by + 2, MenuSkin.fade(0xFFFFFFFF, a), false);
+        g.drawString(font, text, x + w - font.width(text) + 1, y - 1, MenuSkin.fade(BannerNotices.GOLD, a), true);
     }
 }

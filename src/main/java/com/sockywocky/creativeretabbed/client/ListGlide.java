@@ -20,6 +20,14 @@ public final class ListGlide {
         list.setScrollAmount(displayed);
     }
 
+    // Mouse wheel
+    public boolean wheel(AbstractSelectionList<?> list, double amount) {
+        beginScroll(list);
+        list.setScrollAmount(list.getScrollAmount() - amount * SmoothScroll.WHEEL_STEP);
+        endScroll(list);
+        return true;
+    }
+
     // Scroll target
     public double target() {
         return scroll.target();

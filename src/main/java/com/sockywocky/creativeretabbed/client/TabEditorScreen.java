@@ -2323,7 +2323,7 @@ public class TabEditorScreen extends Screen {
         if (inContents(mouseX, mouseY)) {
             int maxScroll = maxContentsScroll();
             double before = contentsScrollGlide.target();
-            double newTarget = Mth.clamp(before - scrollY * CELL, 0, maxScroll);
+            double newTarget = Mth.clamp(before - scrollY * SmoothScroll.WHEEL_STEP, 0, maxScroll);
             contentsScrollGlide.setTarget(newTarget);
             return true;
         }

@@ -27,6 +27,8 @@ public final class MenuSkin {
     private static final Map<Integer, Integer> TINT_CACHE = new HashMap<>();
     private static int tintedHue = Integer.MIN_VALUE;
     private static int tintedSaturation = Integer.MIN_VALUE;
+    private static int tintedColor = Integer.MIN_VALUE;
+    private static final float[] BASE_HSV = ColorUtil.rgbToHsv(GlassSkin.DEFAULT_ACCENT);
 
     // Own screen state
     private static Screen cachedScreen;
@@ -40,27 +42,33 @@ public final class MenuSkin {
     public static int tint(int argb) {
         int hue = Config.menuAccentHue();
         int saturation = Config.menuAccentSaturation();
-        if (hue != tintedHue || saturation != tintedSaturation) {
+        int color = Config.menuAccentColor();
+        if (hue != tintedHue || saturation != tintedSaturation || color != tintedColor) {
             TINT_CACHE.clear();
             tintedHue = hue;
             tintedSaturation = saturation;
+            tintedColor = color;
         }
-        if (hue == BASE_HUE && saturation == Config.MENU_SATURATION_DEFAULT) {
+        if (color == Config.MENU_ACCENT_UNSET && hue == BASE_HUE
+                && saturation == Config.MENU_SATURATION_DEFAULT) {
             return argb;
         }
         Integer cached = TINT_CACHE.get(argb);
         if (cached != null) {
             return cached;
         }
-        int shifted = hue == Config.MENU_ACCENT_NEUTRAL
-                ? desaturate(argb)
-                : regrade(argb, hue - BASE_HUE, saturation / 100f);
+        int shifted;
+        if (color != Config.MENU_ACCENT_UNSET) {
+            float[] picked = ColorUtil.rgbToHsv(color);
+            shifted = regrade(argb, (picked[0] - BASE_HSV[0]) * 360f, picked[1] / BASE_HSV[1],
+                    picked[2] / BASE_HSV[2]);
+        } else if (hue == Config.MENU_ACCENT_NEUTRAL) {
+            shifted = desaturate(argb);
+        } else {
+            shifted = regrade(argb, hue - BASE_HUE, saturation / 100f, 1f);
+        }
         TINT_CACHE.put(argb, shifted);
         return shifted;
-    }
-
-    public static float accentSaturationFactor() {
-        return Config.menuAccentSaturation() / 100f;
     }
 
     private static int desaturate(int argb) {
@@ -71,7 +79,7 @@ public final class MenuSkin {
         return (argb & 0xFF000000) | (value << 16) | (value << 8) | value;
     }
 
-    private static int regrade(int argb, int degrees, float saturationScale) {
+    private static int regrade(int argb, float degrees, float saturationScale, float valueScale) {
         float r = ((argb >> 16) & 0xFF) / 255f;
         float g = ((argb >> 8) & 0xFF) / 255f;
         float b = (argb & 0xFF) / 255f;
@@ -94,7 +102,7 @@ public final class MenuSkin {
             h += 360f;
         }
         float s = Mth.clamp(delta / max * saturationScale, 0f, 1f);
-        return (argb & 0xFF000000) | (hsvToRgb(h, s, max) & 0x00FFFFFF);
+        return (argb & 0xFF000000) | (hsvToRgb(h, s, Math.min(1f, max * valueScale)) & 0x00FFFFFF);
     }
 
     public static int hsvToRgb(float hue, float saturation, float value) {

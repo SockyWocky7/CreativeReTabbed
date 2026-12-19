@@ -18,7 +18,7 @@ public final class Scrollbar {
     private int top;
     private int trackH;
     private int width = WIDTH;
-    private int step = 24;
+    private int step = SmoothScroll.WHEEL_STEP;
     private double contentHeight;
     private boolean dragging;
     private double grabOffset;

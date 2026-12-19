@@ -64,4 +64,43 @@ class BannerSeenTest {
         reopened.available(updated);
         assertEquals(Set.of("three.png"), reopened.pending());
     }
+
+    @Test
+    void testModeMarksEverythingWithoutTouchingRealHistory() {
+        BannerSeen history = new BannerSeen(dir.resolve("seen.json"));
+        history.baseline(Set.of("old.png"));
+        history.available(Set.of("old.png", "new.png"));
+        history.test(Set.of("old.png", "new.png"));
+        assertEquals(Set.of("old.png", "new.png"), history.pending());
+        history.hover("new.png");
+        assertEquals(Set.of("old.png"), history.pending());
+        history.test(Set.of());
+        assertFalse(history.testing());
+        assertEquals(Set.of("new.png"), history.pending());
+        history.saved().join();
+    }
+
+    @Test
+    void visitingCreditsClearsTheSidebarButKeepsBannerTags() {
+        Path file = dir.resolve("seen.json");
+        BannerSeen history = new BannerSeen(file);
+        history.baseline(Set.of("old.png"));
+        history.available(Set.of("old.png", "one.png"));
+        history.test(Set.of("old.png", "one.png"));
+        assertEquals(2, history.unvisited());
+        history.visit();
+        assertEquals(0, history.unvisited());
+        history.test(Set.of());
+        assertEquals(1, history.unvisited());
+        history.visit();
+        assertEquals(0, history.unvisited());
+        assertEquals(Set.of("one.png"), history.pending());
+        history.saved().join();
+        BannerSeen reopened = new BannerSeen(file);
+        reopened.baseline(Set.of("old.png", "one.png", "two.png"));
+        reopened.available(Set.of("old.png", "one.png"));
+        assertEquals(0, reopened.unvisited());
+        reopened.available(Set.of("old.png", "one.png", "two.png"));
+        assertEquals(1, reopened.unvisited());
+    }
 }

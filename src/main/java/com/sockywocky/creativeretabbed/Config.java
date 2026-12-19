@@ -382,6 +382,11 @@ public class Config {
                     "exactly as authored, 0 is grayscale and 200 doubles the intensity.")
             .defineInRange("menuAccentSaturationDefault", MENU_SATURATION_DEFAULT, 0, MENU_SATURATION_MAX);
 
+    public static final ModConfigSpec.IntValue MENU_ACCENT_COLOR = BUILDER
+            .comment("Accent color picked in the Accent Color menu, as a decimal RGB number. When set, it",
+                    "replaces menuAccentHue and menuAccentSaturationDefault. -1 means no color is picked.")
+            .defineInRange("menuAccentColor", -1, -1, 0xFFFFFF);
+
     public static final ModConfigSpec.BooleanValue BANNER_EDITOR_PREVIEW_TOP = BUILDER
             .comment("Where the banner preview sits in the editor: true = under the title, false = above",
                     "the OK/Cancel buttons.")
@@ -2038,35 +2043,32 @@ public class Config {
     // Menu accent
     public static final int MENU_ACCENT_NEUTRAL = -1;
     public static final int MENU_ACCENT_DEFAULT = 205;
+    public static final int MENU_ACCENT_UNSET = -1;
 
     public static int menuAccentHue() {
         return MENU_ACCENT_HUE.get();
-    }
-
-    public static void setMenuAccentHue(int hue) {
-        MENU_ACCENT_HUE.set(hue);
-        save();
-    }
-
-    public static void setMenuAccentHueLive(int hue) {
-        MENU_ACCENT_HUE.set(hue);
     }
 
     public static int menuAccentSaturation() {
         return MENU_ACCENT_SATURATION_DEFAULT.get();
     }
 
-    public static void setMenuAccentSaturation(int percent) {
-        MENU_ACCENT_SATURATION_DEFAULT.set(Math.clamp(percent, 0, MENU_SATURATION_MAX));
+    public static int menuAccentColor() {
+        return MENU_ACCENT_COLOR.get();
+    }
+
+    public static void setMenuAccentColorLive(int rgb) {
+        MENU_ACCENT_COLOR.set(rgb & 0xFFFFFF);
+    }
+
+    public static void saveMenuAccent() {
         save();
     }
 
-    public static void setMenuAccentSaturationLive(int percent) {
-        MENU_ACCENT_SATURATION_DEFAULT.set(Math.clamp(percent, 0, MENU_SATURATION_MAX));
-    }
-
-    public static void resetMenuAccentSaturation() {
-        MENU_ACCENT_SATURATION_DEFAULT.set(MENU_ACCENT_SATURATION_DEFAULT.getDefault());
+    public static void resetMenuAccent() {
+        MENU_ACCENT_COLOR.set(MENU_ACCENT_UNSET);
+        MENU_ACCENT_HUE.set(MENU_ACCENT_DEFAULT);
+        MENU_ACCENT_SATURATION_DEFAULT.set(MENU_SATURATION_DEFAULT);
         save();
     }
 

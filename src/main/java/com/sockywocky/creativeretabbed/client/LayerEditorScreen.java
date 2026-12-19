@@ -54,6 +54,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private static final int PAD = MenuLayout.SPACE_WIDE;
     private static final int HUE_H = 12;
     private static final long TOUR_DELAY_MS = 350;
+    private static final int LAYER_LIST_W = 140;
 
     // Lookup tables
     private static final List<GradientSpec.Pattern> PATTERNS = List.of(GradientSpec.Pattern.SMOOTH,
@@ -76,6 +77,8 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private final Set<String> pendingBoxDeletes = new LinkedHashSet<>();
     private LayerDraft.Kind selected = LayerDraft.Kind.BANNER;
     private Tab tab = Tab.COLORS;
+    private LayerDraft.Kind flashKind;
+    private long flashStart;
 
     // Undo history
     private record Step(LayerDraft draft, LayerDraft.Kind layer, Set<String> bannerDeletes,
@@ -116,6 +119,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // Layer menu and galleries
     private LayerWidgets.LayerMenu layerMenu;
+    private EditorMenu layerList;
     private int titleX;
     private final Map<LayerDraft.Kind, LayerDraft.Fill> lastColor = new EnumMap<>(LayerDraft.Kind.class);
 
@@ -349,11 +353,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
         return bannerGallery == null ? null : bannerGallery.cell(index);
     }
 
-    MenuTour.Rect mirrorLayerRow(LayerDraft.Kind kind) {
-        int[] r = layerMenu == null ? null : layerMenu.popupRow(draft.kinds().indexOf(kind));
-        return MenuTour.Rect.of(r);
-    }
-
     MenuTour.Rect mirrorLayerRect(LayerDraft.Kind kind) {
         int[] r = preview == null ? null : rectFor(kind);
         return r == null ? null : new MenuTour.Rect(preview.getX() + r[0], preview.getY() + r[1], r[2], r[3]);
@@ -517,6 +516,8 @@ public class LayerEditorScreen extends ColorEditorScreen {
         bannerGallery = null;
         boxGallery = null;
         preview = null;
+        layerMenu = null;
+        layerList = null;
         modeButtons.clear();
         imageButton = null;
         colorButton = null;
@@ -603,8 +604,13 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private void addPreview(int x, int y, int scale) {
         preview = new LayerWidgets.Preview(x, y, BANNER_W, BANNER_H, scale,
                 (g, hovered) -> paintBanner(g, false, hovered), this::hitLayer, () -> selected,
-                this::select, this::hoverShape);
+                this::select, this::hoverShape, this::flashingLayer);
         addRenderableWidget(preview);
+    }
+
+    private LayerDraft.Kind flashingLayer() {
+        return !menuOpen() && flashKind == selected && Util.getMillis() - flashStart < HoverGlow.PERIOD_MS
+                ? flashKind : null;
     }
 
     // Layer hit testing
@@ -650,12 +656,27 @@ public class LayerEditorScreen extends ColorEditorScreen {
                 position.x() + Math.min(font.width(sectionName), available) + 3, position.y() + 11,
                 draft.boxArgb(), draft.boxDarken, draft.boxOpacity);
         int right = position.x() + available;
+        Consumer<GuiGraphics> boxArea = draft.boxVisible() ? box : g -> g.fill(position.x() - 4, position.y() - 3,
+                position.x() + Math.min(font.width(sectionName), available) + 3, position.y() + 11, 0xFFFFFFFF);
+        Consumer<GuiGraphics> outline = g -> {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    if ((dx != 0 || dy != 0) && (draft.outlineSquare || dx == 0 || dy == 0)) {
+                        drawShifted(g, text, dx, dy);
+                    }
+                }
+            }
+        };
         return switch (kind) {
             case TEXT -> new HoverGlow.Shape(text, position.x(), 0, right, twoTone ? splitRow : BANNER_H, null,
                     overflow > 0);
             case TEXT2 -> new HoverGlow.Shape(text, position.x(), splitRow, right, BANNER_H, null,
                     overflow > 0);
-            case BOX -> new HoverGlow.Shape(box, 0, 0, BANNER_W, BANNER_H, text, overflow > 0);
+            case BOX -> new HoverGlow.Shape(boxArea, 0, 0, BANNER_W, BANNER_H, text, overflow > 0);
+            case OUTLINE -> new HoverGlow.Shape(outline, position.x() - 1, 0, right + 1, BANNER_H, text,
+                    overflow > 0);
+            case SHADOW -> new HoverGlow.Shape(g -> drawShifted(g, text, draft.shadowDx, draft.shadowDy),
+                    position.x() - 2, 0, right + 2, BANNER_H, text, overflow > 0);
             case BANNER -> new HoverGlow.Shape(g -> g.fill(0, 0, BANNER_W, BANNER_H, 0xFFFFFFFF), 0, 0, BANNER_W,
                     BANNER_H, g -> {
                         if (draft.boxVisible()) {
@@ -665,6 +686,13 @@ public class LayerEditorScreen extends ColorEditorScreen {
                     }, overflow > 0);
             default -> null;
         };
+    }
+
+    private static void drawShifted(GuiGraphics g, Consumer<GuiGraphics> paint, int dx, int dy) {
+        g.pose().pushPose();
+        g.pose().translate(dx, dy, 0);
+        paint.accept(g);
+        g.pose().popPose();
     }
 
     // Banner painting
@@ -704,49 +732,34 @@ public class LayerEditorScreen extends ColorEditorScreen {
         TwoToneText.draw(g, font, shown, position.x(), position.y(), viewMaxX, draft.look());
     }
 
-    // Layer menu swatches
-    private void drawSwatch(LayerDraft.Kind kind, GuiGraphics g, int x, int y, int w, int h) {
-        LayerDraft.Layer l = draft.layer(kind);
-        switch (l.fill) {
-            case OFF -> {
-                g.fill(x, y, x + w, y + h, 0xFF202020);
-                for (int i = 0; i < w; i += 3) {
-                    g.fill(x + i, y, x + i + 1, y + h, 0xFF505050);
-                }
-            }
-            case AUTO -> {
-                int c = draft.layer(LayerDraft.Kind.TEXT).solid();
-                int r = Math.round(((c >> 16) & 0xFF) * 0.2f);
-                int gr = Math.round(((c >> 8) & 0xFF) * 0.2f);
-                int b = Math.round((c & 0xFF) * 0.2f);
-                g.fill(x, y, x + w, y + h, 0xFF000000 | (r << 16) | (gr << 8) | b);
-            }
-            case GRADIENT -> {
-                ResourceLocation tex = GradientTextures.fill(LayerWidgets.flat(l.gradient.spec()), w, h, 1);
-                g.blit(tex, x, y, 0f, 0f, w, h, w, h);
-            }
-            case IMAGE -> {
-                ResourceLocation tex = kind == LayerDraft.Kind.BANNER ? draft.bannerTexture : draft.boxTexture;
-                if (tex != null && kind == LayerDraft.Kind.BANNER) {
-                    g.blit(tex, x, y, w, h, 0f, 0f, Math.min(w * 4, BANNER_W), BannerTextures.HEIGHT,
-                            BANNER_W, BannerAnimation.sheetHeight(tex));
-                } else {
-                    for (int i = 0; i < w; i += 2) {
-                        g.fill(x + i, y, x + i + 2, y + h, MenuSkin.tint((i / 2) % 2 == 0 ? 0xFF565A68 : 0xFF3A3E4A));
-                    }
-                }
-            }
-            default -> g.fill(x, y, x + w, y + h, l.solid() | 0xFF000000);
-        }
+    // Layer menu
+    private void addLayerMenu(int titleW) {
+        layerMenu = new LayerWidgets.LayerMenu(titleX, titleY, titleW,
+                Component.translatable(K + "editing", layerName(selected)), () -> menu != null && menu == layerList,
+                this::openLayerList);
+        addRenderableWidget(layerMenu);
     }
 
-    // Layer menu
-    private void addLayerMenu(int centerX) {
-        Component label = Component.translatable(K + "editing", layerName(selected));
-        layerMenu = new LayerWidgets.LayerMenu(centerX, titleY, label, draft.kinds(), () -> selected,
-                kind -> layerName(kind).getString(), kind -> stateName(kind).getString(),
-                kind -> draft.layer(kind).on(), this::drawSwatch, this::select);
-        addRenderableWidget(layerMenu);
+    private void openLayerList() {
+        if (mirror) {
+            return;
+        }
+        List<EditorMenu.Item> items = new ArrayList<>();
+        for (LayerDraft.Kind kind : draft.kinds()) {
+            Component name = kind == selected
+                    ? layerName(kind).copy().withStyle(ChatFormatting.UNDERLINE) : layerName(kind);
+            items.add(EditorMenu.Item.of(name, () -> pickLayer(kind)));
+        }
+        layerList = new EditorMenu(this.font, layerMenu.getX(), layerMenu.getY() + layerMenu.getHeight() + 2, false,
+                false, items, this.width, this.height)
+                .centered(layerMenu.getX() + layerMenu.getWidth() / 2, LAYER_LIST_W, this.width);
+        menu = layerList;
+    }
+
+    private void pickLayer(LayerDraft.Kind kind) {
+        flashKind = kind;
+        flashStart = Util.getMillis();
+        select(kind);
     }
 
     private int toolY() {
@@ -756,9 +769,9 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private void addTitleTools(int x, int w) {
         int pair = TITLE_TOOL * 2 + TITLE_TOOL_GAP;
         int titleW = font.width(Component.translatable(K + "title"));
-        titleX = area.x() + (area.w() - titleW) / 2;
-        int menuX = titleX;
-        int room = x + w - (menuX + titleW) - GAP;
+        int headW = titleW + LayerWidgets.LayerMenu.ARROW_SPACE;
+        int menuX = area.x() + (area.w() - headW) / 2;
+        int room = x + w - (menuX + headW) - GAP;
         int spare = Math.max(0, menuX - area.x() - BACK_CLEAR);
         int used = 0;
         int groups = 0;
@@ -770,16 +783,16 @@ public class LayerEditorScreen extends ColorEditorScreen {
             used = next;
             groups++;
         }
+        titleX = menuX - Math.max(0, used - room);
+        addLayerMenu(titleW);
         if (groups == 0) {
             return;
         }
-        titleX = menuX - Math.max(0, used - room);
 
         int y = toolY();
         int step = TITLE_TOOL + TITLE_TOOL_GAP;
         int left = x + w - TITLE_TOOL;
-        moreButton = titleTool(left, y, ToolGlyph.MORE, "creativeretabbed.tabs.more", this::toggleMenu)
-                .lit(() -> menu != null);
+        moreButton = titleTool(left, y, ToolGlyph.MORE, "creativeretabbed.tabs.more", this::toggleMenu);
         if (groups > 1) {
             dividers.add(left - TITLE_GROUP_GAP / 2 - 1);
             left -= TITLE_GROUP_GAP + pair;
@@ -826,7 +839,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private ToolIconButton titleTool(int x, int y, ToolGlyph glyph, String key, Runnable action) {
         Component label = Component.translatable(key);
         ToolIconButton button = new ToolIconButton(x, y, TITLE_TOOL, glyph, label, b -> action.run())
-                .look(ToolIconButton.Look.GHOST)
+                .look(ToolIconButton.Look.PLAIN)
                 .tooltip(label);
         return addRenderableWidget(button);
     }
@@ -929,11 +942,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
     private LayerDraft.Fill modeOf(LayerDraft.Kind kind) {
         LayerDraft.Fill f = draft.layer(kind).fill;
         return f == LayerDraft.Fill.GRADIENT ? LayerDraft.Fill.SOLID : f;
-    }
-
-    private Component stateName(LayerDraft.Kind kind) {
-        LayerDraft.Fill f = draft.layer(kind).fill;
-        return f == LayerDraft.Fill.GRADIENT ? fillName(f) : modeName(f);
     }
 
     private Component modeName(LayerDraft.Fill mode) {
@@ -1666,9 +1674,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
         for (int x : dividers) {
             g.fill(x, titleY - 1, x + 1, titleY + 9, (GlassSkin.mutedTextColor() & 0x00FFFFFF) | 0x80000000);
         }
-        if (layerMenu != null) {
-            layerMenu.renderPopup(g, mouseX, mouseY);
-        }
         g.drawString(this.font, Component.translatable(K + "title"), titleX, titleY,
                 GlassSkin.titleTextColor(), GlassSkin.shadow());
         if (menu != null) {
@@ -1692,7 +1697,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
     // Menu state
     private boolean menuOpen() {
-        return menu != null || layerMenu != null && layerMenu.isOpen();
+        return menu != null;
     }
 
     // Input
@@ -1708,20 +1713,15 @@ public class LayerEditorScreen extends ColorEditorScreen {
             }
             return true;
         }
-        if (menuOpen()) {
-            if (layerMenu.isMouseOver(mouseX, mouseY)) {
-                layerMenu.close();
-                return true;
-            }
-            return layerMenu.popupClicked(mouseX, mouseY);
-        }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return menuOpen() || (!embedded && tourCovers(mouseX, mouseY))
-                || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (menuOpen() || (!embedded && tourCovers(mouseX, mouseY))) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
@@ -1740,9 +1740,6 @@ public class LayerEditorScreen extends ColorEditorScreen {
         if (menuOpen()) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 menu = null;
-                if (layerMenu != null) {
-                    layerMenu.close();
-                }
             }
             return true;
         }
@@ -1780,10 +1777,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
 
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-            glide.beginScroll(this);
-            boolean handled = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-            glide.endScroll(this);
-            return handled;
+            return glide.wheel(this, scrollY);
         }
 
         @Override

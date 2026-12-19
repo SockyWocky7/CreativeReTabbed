@@ -5,6 +5,8 @@ import com.sockywocky.creativeretabbed.Config;
 public final class SmoothScroll {
 
     // Constants
+    public static final int WHEEL_STEP = 18;
+
     private static final double SMOOTHNESS = 0.5d;
     private static final double TICKS_PER_SECOND = 20d;
 

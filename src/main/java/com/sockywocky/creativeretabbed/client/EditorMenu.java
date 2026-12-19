@@ -26,10 +26,12 @@ final class EditorMenu {
 
     // State
     private final List<Item> items;
-    private final int x;
+    private int x;
     private final int y;
-    private final int width;
+    private int width;
     private final int height;
+    private GlassDropdown.Palette palette = GlassDropdown.Palette.standard();
+    private boolean centered;
 
     // Construction
     EditorMenu(Font font, int anchorX, int anchorY, boolean alignRight, boolean above, List<Item> items,
@@ -43,6 +45,18 @@ final class EditorMenu {
         this.height = items.size() * ROW_H + PAD * 2;
         this.x = Mth.clamp(alignRight ? anchorX - w : anchorX, 2, Math.max(2, screenW - w - 2));
         this.y = Mth.clamp(above ? anchorY - height : anchorY, 2, Math.max(2, screenH - height - 2));
+    }
+
+    EditorMenu palette(GlassDropdown.Palette value) {
+        this.palette = value;
+        return this;
+    }
+
+    EditorMenu centered(int centerX, int minWidth, int screenW) {
+        this.centered = true;
+        this.width = Math.max(width, minWidth);
+        this.x = Mth.clamp(centerX - width / 2, 2, Math.max(2, screenW - width - 2));
+        return this;
     }
 
     // Hit testing
@@ -60,7 +74,7 @@ final class EditorMenu {
 
     // Rendering
     void render(GuiGraphics g, Font font, int mouseX, int mouseY) {
-        GlassDropdown.panel(g, x, y, width, height);
+        GlassDropdown.panel(g, x, y, width, height, palette);
         int hot = rowAt(mouseX, mouseY);
         for (int i = 0; i < items.size(); i++) {
             Item item = items.get(i);
@@ -71,7 +85,8 @@ final class EditorMenu {
             int color = item.danger() && enabled
                     ? GlassSkin.dangerTextColor(hovered)
                     : GlassDropdown.rowText(false, enabled);
-            g.drawString(font, item.label(), x + TEXT_PAD, top + (ROW_H - 8) / 2, color, GlassSkin.shadow());
+            int textX = centered ? x + (width - font.width(item.label())) / 2 : x + TEXT_PAD;
+            g.drawString(font, item.label(), textX, top + (ROW_H - 8) / 2, color, GlassSkin.shadow());
         }
     }
 

@@ -2,13 +2,13 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleFunction;
 import java.util.function.DoubleSupplier;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import com.mojang.blaze3d.platform.NativeImage;
@@ -361,17 +361,23 @@ final class LayerWidgets {
         private final Hsv hsv;
         private final Runnable changed;
 
+        private final float minValue;
         private int lastStep = -1;
 
         SvPad(int x, int y, int w, int h, Hsv hsv, Runnable changed) {
+            this(x, y, w, h, 0f, hsv, changed);
+        }
+
+        SvPad(int x, int y, int w, int h, float minValue, Hsv hsv, Runnable changed) {
             super(x, y, w, h, null);
+            this.minValue = minValue;
             this.hsv = hsv;
             this.changed = changed;
         }
 
         private void update(double mx, double my) {
             hsv.s = Mth.clamp((float) ((mx - getX()) / getWidth()), 0f, 1f);
-            hsv.v = Mth.clamp((float) (1 - (my - getY()) / getHeight()), 0f, 1f);
+            hsv.v = Mth.clamp((float) (1 - (my - getY()) / getHeight() * (1 - minValue)), minValue, 1f);
             int step = Math.round(hsv.s * 24f) * 25 + Math.round(hsv.v * 24f);
             if (step != lastStep) {
                 lastStep = step;
@@ -396,11 +402,12 @@ final class LayerWidgets {
             int y = getY();
             int w = getWidth();
             int h = getHeight();
-            ResourceLocation tex = (TourMirror.active() ? TOUR_SV : SV_TEXTURE).ensure(w, h, hsv.h, Config.gradientCellSize(), false);
-            g.blit(tex, x, y, 0f, 0f, w, h, w, h);
+            int fullH = Math.round(h / (1 - minValue));
+            ResourceLocation tex = (TourMirror.active() ? TOUR_SV : SV_TEXTURE).ensure(w, fullH, hsv.h, Config.gradientCellSize(), false);
+            g.blit(tex, x, y, 0f, 0f, w, h, w, fullH);
             frame(g, x, y, w, h);
             int mx = x + Math.round(hsv.s * w);
-            int my = y + Math.round((1 - hsv.v) * h);
+            int my = y + Math.round(Math.min(1f, (1 - hsv.v) / (1 - minValue)) * h);
             outline(g, mx - 5, my - 5, mx + 5, my + 5, 0xFF000000);
             outline(g, mx - 4, my - 4, mx + 4, my + 4, 0xFFFFFFFF);
         }
@@ -681,145 +688,42 @@ final class LayerWidgets {
         }
     }
 
-    // Swatch drawing callback
-    interface Swatch {
-        void draw(LayerDraft.Kind kind, GuiGraphics g, int x, int y, int w, int h);
-    }
-
     static final class LayerMenu extends Base {
         // Constants
-        private static final int ROW_H = 16;
-        private static final int POPUP_W = 150;
+        private static final int ARROW = 14;
+        private static final int ARROW_GAP = 2;
+        static final int ARROW_SPACE = ARROW_GAP + ARROW;
 
         // State
-        private final Component label;
-        private final List<LayerDraft.Kind> kinds;
-        private final Supplier<LayerDraft.Kind> selected;
-        private final Function<LayerDraft.Kind, String> name;
-        private final Function<LayerDraft.Kind, String> state;
-        private final Predicate<LayerDraft.Kind> on;
-        private final Swatch swatch;
-        private final Consumer<LayerDraft.Kind> onPick;
-        private boolean open;
+        private final BooleanSupplier open;
+        private final Runnable onOpen;
 
-        LayerMenu(int centerX, int y, Component label, List<LayerDraft.Kind> kinds, Supplier<LayerDraft.Kind> selected,
-                Function<LayerDraft.Kind, String> name, Function<LayerDraft.Kind, String> state,
-                Predicate<LayerDraft.Kind> on, Swatch swatch, Consumer<LayerDraft.Kind> onPick) {
-            super(centerX - (font().width(label) + 22) / 2, y - 3, font().width(label) + 22, 14, null);
-            this.label = label;
-            this.kinds = kinds;
-            this.selected = selected;
-            this.name = name;
-            this.state = state;
-            this.on = on;
-            this.swatch = swatch;
-            this.onPick = onPick;
-        }
-
-        // Open and close
-        boolean isOpen() {
-            return open;
-        }
-
-        void close() {
-            open = false;
+        LayerMenu(int titleX, int titleY, int titleW, Component tip, BooleanSupplier open, Runnable onOpen) {
+            super(titleX, titleY - (ARROW - 8) / 2, titleW + ARROW_SPACE, ARROW, tip);
+            this.open = open;
+            this.onOpen = onOpen;
         }
 
         // Input
         @Override
         public void onClick(double mx, double my) {
             UiSound.click();
-            open = !open;
-            if (open) {
-                MenuTour.used(MenuTour.Spot.LAYER_MENU);
-            }
-        }
-
-        // Popup geometry
-        private int popupX() {
-            Minecraft mc = Minecraft.getInstance();
-            int screenW = mc.screen != null ? mc.screen.width : Integer.MAX_VALUE;
-            return Mth.clamp(getX() + (getWidth() - POPUP_W) / 2, 2, Math.max(2, screenW - POPUP_W - 2));
-        }
-
-        private int popupY() {
-            return getY() + getHeight() + 2;
-        }
-
-        private int rowAt(double mx, double my) {
-            int px = popupX();
-            int py = popupY() + 2;
-            if (mx < px || mx >= px + POPUP_W || my < py) {
-                return -1;
-            }
-            int i = (int) ((my - py) / ROW_H);
-            return i < kinds.size() ? i : -1;
-        }
-
-        int[] popupRow(int i) {
-            if (i < 0 || i >= kinds.size()) {
-                return null;
-            }
-            return new int[] {popupX() + 1, popupY() + 2 + i * ROW_H, POPUP_W - 2, ROW_H};
-        }
-
-        boolean popupClicked(double mx, double my) {
-            if (!open) {
-                return false;
-            }
-            int i = rowAt(mx, my);
-            open = false;
-            if (i >= 0 && kinds.get(i) != selected.get()) {
-                UiSound.click();
-                onPick.accept(kinds.get(i));
-            }
-            return true;
+            MenuTour.used(MenuTour.Spot.LAYER_MENU);
+            onOpen.run();
         }
 
         // Rendering
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            int x = getX();
+            int x = getX() + getWidth() - ARROW;
             int y = getY();
-            int w = getWidth();
-            int h = getHeight();
-            GlassDropdown.box(g, font(), x, y, w, h, label, isHovered(), open);
+            boolean opened = open.getAsBoolean();
+            (opened ? ToolGlyph.DOWN : ToolGlyph.RIGHT).drawCentered(g, x, y, ARROW, ARROW, TEXT, GlassSkin.shadow());
             float pulse = MenuTour.hintPulse(MenuTour.Spot.LAYER_MENU);
             if (pulse > 0f) {
-                GlassSkin.outline(g, x - 1, y - 1, w + 2, h + 2, GlassSkin.accentBright(Math.round(255 * pulse)));
+                GlassSkin.outline(g, x - 1, y - 1, ARROW + 2, ARROW + 2,
+                        GlassSkin.accentBright(Math.round(255 * pulse)));
             }
-        }
-
-        void renderPopup(GuiGraphics g, int mouseX, int mouseY) {
-            if (!open) {
-                return;
-            }
-            int px = popupX();
-            int py = popupY();
-            int ph = kinds.size() * ROW_H + 4;
-            GlassDropdown.begin(g);
-            GlassDropdown.panel(g, px, py, POPUP_W, ph);
-            int hover = rowAt(mouseX, mouseY);
-            Font font = font();
-            for (int i = 0; i < kinds.size(); i++) {
-                LayerDraft.Kind kind = kinds.get(i);
-                int rx = px + 2;
-                int ry = py + 2 + i * ROW_H;
-                int rw = POPUP_W - 4;
-                boolean sel = kind == selected.get();
-                GlassDropdown.row(g, rx - 1, ry, rw + 2, ROW_H, i == hover);
-                int sy = ry + (ROW_H - 8) / 2;
-                swatch.draw(kind, g, rx + 4, sy, 18, 8);
-                frame(g, rx + 4, sy, 18, 8);
-                String st = state.apply(kind);
-                int stW = font.width(st);
-                int nameX = rx + 28;
-                label(g, name.apply(kind), nameX, ry, Math.max(0, rx + rw - 6 - stW - 4 - nameX), ROW_H,
-                        GlassDropdown.rowText(sel, true), false);
-                g.drawString(font, st, rx + rw - 4 - stW, ry + (ROW_H - 8) / 2, on.test(kind) ? TEXT_DIM : 0xFF808080,
-                        true);
-            }
-            GlassDropdown.end(g);
         }
     }
 
@@ -1180,14 +1084,16 @@ final class LayerWidgets {
         private final Consumer<LayerDraft.Kind> onPick;
         private final HoverGlow glow = new HoverGlow();
         private final Function<LayerDraft.Kind, HoverGlow.Shape> shapes;
+        private final Supplier<LayerDraft.Kind> flashing;
         private final int bannerW;
         private final int bannerH;
 
         Preview(int x, int y, int w, int h, int scale, Painter painter, Hit hit,
                 Supplier<LayerDraft.Kind> selected, Consumer<LayerDraft.Kind> onPick,
-                Function<LayerDraft.Kind, HoverGlow.Shape> shapes) {
+                Function<LayerDraft.Kind, HoverGlow.Shape> shapes, Supplier<LayerDraft.Kind> flashing) {
             super(x, y, w * scale, h * scale, null);
             this.shapes = shapes;
+            this.flashing = flashing;
             this.bannerW = w;
             this.bannerH = h;
             this.scale = scale;
@@ -1235,6 +1141,9 @@ final class LayerWidgets {
             g.pose().pushPose();
             g.pose().translate(0, 0, 200);
             LayerDraft.Kind hover = isHovered() ? at(mouseX, mouseY) : null;
+            if (hover == null) {
+                hover = flashing.get();
+            }
             HoverGlow.Shape shape = hover == null ? null : shapes.apply(hover);
             if (shape != null) {
                 glow.draw(g, hover, shape, x, y, bannerW, bannerH, scale);

@@ -978,10 +978,7 @@ public class TabStudioScreen extends Screen {
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             jumpedGroup = null;
-            glide.beginScroll(this);
-            boolean handled = super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-            glide.endScroll(this);
-            return handled;
+            return glide.wheel(this, scrollY);
         }
 
         @Override

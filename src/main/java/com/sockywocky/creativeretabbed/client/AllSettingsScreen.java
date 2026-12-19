@@ -244,6 +244,13 @@ public class AllSettingsScreen extends Screen {
         sidebar.rows().add(GlassSidebar.Row.gap());
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits.clearCache"),
                 RemoteCache::clearAllReporting));
+        if (DevMode.showsTools()) {
+            sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.devmode.markAllNew"), () -> {
+                BannerNotices.toggleTest();
+                rebuild();
+            }).active(BannerNotices::testing)
+                    .tooltip(Component.translatable("creativeretabbed.devmode.markAllNew.tooltip")));
+        }
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.tour.replay"),
                 AllSettingsScreen::replayTours)
                 .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));

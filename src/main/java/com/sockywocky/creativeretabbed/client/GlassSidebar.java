@@ -39,7 +39,6 @@ final class GlassSidebar {
     private static final int ICON = 14;
     private static final int VERSION_H = 41;
     private static final int LINE_GAP = 11;
-    private static final int SCROLL_STEP = 14;
     private static final int MAX_JUMP_H = 6 * ROW_H;
     private static final int MIN_ROWS_AREA = 8 * ROW_H;
     private static final int UPDATE_GREEN = 0xFF6ADE6A;
@@ -159,8 +158,8 @@ final class GlassSidebar {
     // Rows and scrollbars
     private final List<Row> rows = new ArrayList<>();
     private final List<Row> jumpRows = new ArrayList<>();
-    private final Scrollbar bar = new Scrollbar().width(2).step(SCROLL_STEP);
-    private final Scrollbar jumpBar = new Scrollbar().width(2).step(SCROLL_STEP);
+    private final Scrollbar bar = new Scrollbar().width(2);
+    private final Scrollbar jumpBar = new Scrollbar().width(2);
     private final ModContainer container;
     private final Runnable onDone;
 
@@ -569,7 +568,8 @@ final class GlassSidebar {
         Component tail = row.trailing != null ? row.trailing.get() : null;
         int tailWidth = 0;
         if (tail != null) {
-            tailWidth = Math.min(font.width(tail), Math.max(0, room - 20));
+            tailWidth = row.bannerNotices ? font.width(tail)
+                    : Math.min(font.width(tail), Math.max(0, room - 20));
             room -= tailWidth + 6;
         }
         String label = font.plainSubstrByWidth(row.label.getString(), Math.max(0, room));
@@ -579,11 +579,7 @@ final class GlassSidebar {
         }
         if (tail != null && tailWidth > 0) {
             if (row.bannerNotices) {
-                if (tailWidth == font.width(tail)) {
-                    BannerNotices.draw(g, font, right - tailWidth, textY);
-                } else {
-                    BannerNotices.dot(g, right - 4, textY + 2);
-                }
+                BannerNotices.draw(g, font, right - tailWidth, textY);
                 return;
             }
             String tailText = font.plainSubstrByWidth(tail.getString(), tailWidth);

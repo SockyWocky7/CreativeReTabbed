@@ -39,7 +39,6 @@ final class InfoPane {
     private static final int MOD_GAP = 9;
     private static final int MOD_LINK_H = 15;
     private static final int MOD_LINK_GAP = 5;
-    private static final int PILL_PAD = 4;
     private static final int PAGES_H = 18;
     private static final int LINK_COLOR = 0xFF5599FF;
     private static final int LINK_HOVER = 0xFF99C4FF;
@@ -83,7 +82,10 @@ final class InfoPane {
         this.font = font;
         rows.clear();
         switch (kind) {
-            case CREDITS -> buildCredits();
+            case CREDITS -> {
+                BannerNotices.visitCredits();
+                buildCredits();
+            }
             case INTEGRATIONS -> buildIntegrations();
             default -> buildBugReport();
         }
@@ -385,10 +387,10 @@ final class InfoPane {
             int[] rect = pageButton(rowX, rowWidth, y, i);
             boolean hovered = overPane && inRect(mouseX, mouseY, rect);
             GlassSkin.widgetBox(g, rect[0], rect[1], rect[2], rect[3], hovered);
-            if (BannerNotices.count(i == 1) > 0) BannerNotices.dot(g, rect[0] + rect[2] - 6, rect[1] + 3);
             Component label = i == creditsPage ? labels[i].copy().withStyle(ChatFormatting.UNDERLINE) : labels[i];
             g.drawString(font, label, rect[0] + (rect[2] - font.width(label)) / 2, rect[1] + 5,
-                    GlassSkin.titleTextColor(), GlassSkin.shadow());
+                    BannerNotices.count(i == 1) > 0 ? BannerNotices.GOLD : GlassSkin.titleTextColor(),
+                    GlassSkin.shadow());
         }
     }
 
@@ -429,18 +431,16 @@ final class InfoPane {
         int titleColor = installed ? GlassSkin.titleTextColor() : GlassSkin.mutedTextColor();
         g.drawString(font, entry.name(), textX, y + MOD_PAD, titleColor, GlassSkin.shadow());
 
-        Component pill = Component.translatable(installed
+        Component status = Component.translatable(installed
                 ? "creativeretabbed.integrations.installed"
                 : entry.required()
                         ? "creativeretabbed.integrations.missing"
                         : "creativeretabbed.integrations.notInstalled");
-        int pillW = font.width(pill) + PILL_PAD * 2;
-        int pillX = rowX + rowWidth - MOD_PAD - pillW;
-        int pillColor = installed
-                ? MenuSkin.accent(0xFF55D07A)
+        int statusColor = installed
+                ? GlassSkin.bodyTextColor()
                 : entry.required() ? GlassSkin.DANGER_LIT : GlassSkin.mutedTextColor();
-        g.fill(pillX, y + MOD_PAD - 1, pillX + pillW, y + MOD_PAD + 10, MenuSkin.fade(pillColor, 0.16f));
-        g.drawString(font, pill, pillX + PILL_PAD, y + MOD_PAD, pillColor, GlassSkin.shadow());
+        g.drawString(font, status, rowX + rowWidth - MOD_PAD - font.width(status), y + MOD_PAD, statusColor,
+                GlassSkin.shadow());
 
         int lineY = y + MOD_PAD + 12;
         int bodyColor = installed ? GlassSkin.bodyTextColor() : GlassSkin.mutedTextColor();
