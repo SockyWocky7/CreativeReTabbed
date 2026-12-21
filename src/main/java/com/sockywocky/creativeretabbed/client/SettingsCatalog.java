@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.sockywocky.creativeretabbed.Config;
@@ -49,7 +50,7 @@ public final class SettingsCatalog {
 
     // Keys hidden from the settings screens
     private static final Set<String> HIDDEN_KEYS = Set.of(
-            "autoNoticeShows", "welcomeSeen", "updateSeen", "editorHintSeen", "tabGroupsMigrated", "tabHintSeen", "sectionHintSeen", "menuTour", "studioTour",
+            "autoNoticeShows", "welcomeSeen", "updateSeen", "tabGroupsMigrated", "tabHintSeen", "sectionHintSeen", "menuTour", "studioTour",
             "editorTour", "arrangerTour", "bannerTour", "bannerImageTour", "bannerColorTour", "addSectionTour",
             "defaultBannerColor", "defaultBannerGradient", "tintedTextBox", "defaultBoxColor", "defaultBoxDarken",
             "defaultBoxOpacity", "defaultTextColor", "defaultTextGradient", "twoToneText", "defaultTextSecondaryColor",
@@ -60,37 +61,27 @@ public final class SettingsCatalog {
             "sectionColors", "banners", "animatedBanners", "alwaysAnimatedBanners", "extraBannerPool",
             "highlightColors", "boxColors", "boxTextures", "boxDarkens", "boxOpacities", "textBoxSections",
             "textColors", "textSecondaryColors", "textSplits", "scrollCutoffs", "titleTextShadowSections",
+            "bannerManifestUrl", "bannerPoolsManifestUrl", "boxManifestUrl",
             "textShadowColors", "textShadowOffsets", "textOutlineColors", "textOutlineShapes", "tabOrder",
             "sectionOrder", "sectionNames", "collapsedSections", "unlocked");
 
-    private static final Map<String, ModConfigSpec.BooleanValue> PARENTS = Map.of(
-            "cacheIconsCreative", Config.CACHE_ITEM_ICONS,
-            "cacheIconsTabs", Config.CACHE_ITEM_ICONS,
-            "cacheIconsStudio", Config.CACHE_ITEM_ICONS,
-            "cacheIconsJei", Config.CACHE_ITEM_ICONS,
-            "cacheIconsEmi", Config.CACHE_ITEM_ICONS,
-            "cacheIconsRei", Config.CACHE_ITEM_ICONS,
-            "itemHighlightFadeInMs", Config.ANIM_ITEM_HIGHLIGHT,
-            "itemHighlightFadeOutMs", Config.ANIM_ITEM_HIGHLIGHT);
+    private static final Map<String, BooleanSupplier> REQUIRES = Map.of(
+            "smoothCreativeGrid", () -> Config.animOn(Config.ANIM_SMOOTH_SCROLL),
+            "recipeViewerSmoothScroll", () -> Config.animOn(Config.ANIM_SMOOTH_SCROLL),
+            "creativeSectionButton", () -> Config.INDEX_PANEL_STYLE.get() == Config.IndexPanelStyle.INTEGRATED,
+            "sameModDetection", () -> !Config.CLASSIC_CREATE_ONLY_COMBINES.get());
 
     private static final Map<String, String> NEEDS_MOD = Map.of(
-            "cacheIconsJei", "jei",
-            "cacheIconsEmi", "emi",
-            "cacheIconsRei", "roughlyenoughitems",
             "recipeViewerSmoothScroll", "emi",
             "musicButton", MusicNotificationSupport.MOD_ID);
 
     // Construction
     private SettingsCatalog() {}
 
-    // Child and availability checks
-    public static boolean isChild(Option option) {
-        return PARENTS.containsKey(option.key());
-    }
-
-    public static boolean parentOff(Option option) {
-        ModConfigSpec.BooleanValue parent = PARENTS.get(option.key());
-        return parent != null && !parent.get();
+    // Dependency and availability checks
+    public static boolean dormant(Option option) {
+        BooleanSupplier requirement = REQUIRES.get(option.key());
+        return requirement != null && !requirement.getAsBoolean();
     }
 
     private static boolean unavailable(String key) {
@@ -112,43 +103,34 @@ public final class SettingsCatalog {
     // Screen layout of categories and groups
     private static final List<Place> LAYOUT = List.of(
             place("creative", CONFIG + "creative",
-                    slot(GROUP + "itemGrid", "smoothCreativeGrid", "stickySectionBanners", "gridBridge",
-                            "showCollapseToggle"),
+                    slot(GROUP + "itemGrid", "smoothCreativeGrid", "stickySectionBanners", "showCollapseToggle"),
                     slot(GROUP + "panels", "creativeSearchButton", "creativeEditButton", "creativeSectionButton",
-                            "indexPanelStyle", "creativeToolsLook", "fabricPageArrows"),
+                            "indexPanelStyle", "fabricPageArrows"),
                     slot(GROUP + "recipeViewers", "recipeViewerSmoothScroll")),
             place("menus", CONFIG + "menus",
                     slot(GENERAL, "seasonalTitles"),
                     slot(GROUP + "sectionList", "organizerBannerRows", "colorsSidebarSide"),
                     slot(GROUP + "tabEditor", "libraryGroupByMod", "musicButton"),
-                    slot(GROUP + "arranger", "tabEditorLayout"),
-                    slot(GROUP + "bannerEditor", "bannerEditorPreviewTop", "gradientCellSize")),
+                    slot(GROUP + "arranger", "tabEditorLayout")),
             place(AutoCombineRows.CATEGORY, CATEGORY + "autoCombines",
                     slot(GROUP + "autoMain", "sameModDetection", "classicCreateOnlyCombines")),
             place("animations", CONFIG + "animations",
                     slot(GENERAL, "allAnimations", "menuSlide", "smoothScroll"),
-                    slot(CONFIG + "creative", "tabMotion", "itemHighlightFade", "itemHighlightFadeInMs", "itemHighlightFadeOutMs"),
+                    slot(CONFIG + "creative", "tabMotion", "itemHighlightFade"),
                     slot(GROUP + "sectionList", "menuEntrance", "titleGlint"),
                     slot(GROUP + "tabEditor", "itemSlide", "itemPop", "paneResize", "controlTips"),
                     slot(GROUP + "bannerEditor", "layerHoverPulse")),
             place("sounds", CONFIG + "sounds",
-                    slot(GENERAL, "allSounds", "sliderSounds", "dragSounds", "snapSounds", "pickupSounds", "deleteSounds")),
+                    slot(GENERAL, "allSounds")),
             place("online", CONFIG + "online",
                     slot(GROUP + "updates", "checkForUpdates"),
-                    slot(GROUP + "communityBanners", "showNewBanners", "fetchOnlineBanners", "bannerManifestUrl",
-                            "bannerPoolsManifestUrl"),
-                    slot(GROUP + "communityText", "fetchOnlineBoxTextures", "boxManifestUrl")),
-            place("classic", CATEGORY + "classic",
-                    slot(CONFIG + "creative", "classicSectionSidebar"),
-                    slot(CONFIG + "menus", "classicOrganizerLayout", "classicSectionListStyle",
-                            "classicColorEditor", "classicTabEditor")),
+                    slot(GROUP + "communityBanners", "showNewBanners", "fetchOnlineBanners"),
+                    slot(GROUP + "communityText", "fetchOnlineBoxTextures")),
             place("advanced", CATEGORY + "advanced",
-                    slot(GROUP + "iconCache", "cacheItemIcons", "cacheIconsCreative", "cacheIconsTabs",
-                            "cacheIconsStudio", "cacheIconsJei", "cacheIconsEmi", "cacheIconsRei"),
-                    slot(GROUP + "diagnostics", "bannerDrawDiagnostics")),
+                    slot(GROUP + "iconCache", "cacheItemIcons")),
             place(DEV_SECTION, CONFIG + DEV_SECTION,
                     slot(CONFIG + DEV_SECTION, "hideDevElements", "localTesting", "fakeUpdateAvailable",
-                            "unrestrictedBannerPools", "textEditor")));
+                            "unrestrictedBannerPools", "textEditor", "bannerDrawDiagnostics")));
 
     // Layout builders
     private static Place place(String key, String label, Slot... groups) {
@@ -406,7 +388,6 @@ public final class SettingsCatalog {
     @SuppressWarnings({ "unchecked", "rawtypes" })
     public static void stage(Option option, Object value) {
         ((ModConfigSpec.ConfigValue) option.value()).set(value);
-        Config.mirror(option.value());
     }
 
     public static void apply(Option option, Object value) {

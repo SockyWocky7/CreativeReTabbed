@@ -94,7 +94,6 @@ public final class Diagnostics {
         line(sb, "  Routes", String.valueOf(Config.ROUTES.get().size()));
         line(sb, "  Extra main sections", String.valueOf(Config.EXTRA_MAIN_SECTIONS.get().size()));
         line(sb, "  Section order entries", String.valueOf(Config.SECTION_ORDER.get().size()));
-        line(sb, "  Classic layout", String.valueOf(Config.classicOrganizerLayout()));
         line(sb, "  Online banners", String.valueOf(Config.fetchOnlineBanners()));
 
         return sb.toString();

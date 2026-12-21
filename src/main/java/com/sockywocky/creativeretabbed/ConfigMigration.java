@@ -28,21 +28,15 @@ public final class ConfigMigration {
     private static final String SEED_VERSION_KEY = "saved.nativeSeedVersion";
     private static final String NATIVE_SEED_STASH = "native_seed_migration.txt";
     private static final String EDITOR_LAYOUT_KEY = "menus.tabEditorLayout";
-    private static final String CLASSIC_EDITOR_KEY = "menus.classicTabEditor";
     private static final String AUTO_NOTICE_MARKER = "auto_notice.done";
     private static final String PANEL_STYLE_KEY = "creative.indexPanelStyle";
     private static final String CLASSIC_SIDEBAR_KEY = "creative.classicSectionSidebar";
-    private static final String TOOLS_LOOK_KEY = "creative.creativeToolsLook";
 
     // Old key to new key mappings
     static {
-        move("classicOrganizerLayout", "menus");
         move("showCollapseToggle", "creative");
         move("stickySectionBanners", "creative");
         move("cacheItemIcons", "performance");
-        move("editorHintSeen", "saved");
-        move("bannerEditorPreviewTop", "menus");
-        move("gradientCellSize", "menus");
 
         moveFrom("appearance", "defaultBannerColor", "appearance.banner");
         moveFrom("appearance", "defaultBannerGradient", "appearance.banner");
@@ -194,10 +188,7 @@ public final class ConfigMigration {
         switch (value) {
             case "ONE_BAR" -> config.set(EDITOR_LAYOUT_KEY, "TOP_BAR");
             case "TOOL_RAIL" -> config.set(EDITOR_LAYOUT_KEY, "SIDE_BAR");
-            case "CLASSIC" -> {
-                config.set(EDITOR_LAYOUT_KEY, "TOP_BAR");
-                config.set(CLASSIC_EDITOR_KEY, true);
-            }
+            case "CLASSIC" -> config.set(EDITOR_LAYOUT_KEY, "TOP_BAR");
             default -> {
                 return false;
             }
@@ -205,7 +196,7 @@ public final class ConfigMigration {
         return true;
     }
 
-    private static boolean renameCreativeLooks(CommentedFileConfig config) {
+    private static boolean renamePanelStyle(CommentedFileConfig config) {
         boolean changed = false;
         Object classic = config.getRaw(CLASSIC_SIDEBAR_KEY);
         if (classic != null) {
@@ -215,11 +206,6 @@ public final class ConfigMigration {
                 config.set(PANEL_STYLE_KEY, wanted);
                 changed = true;
             }
-        }
-        Object look = config.getRaw(TOOLS_LOOK_KEY);
-        if (look != null && (look.toString().equals("ADAPTIVE") || look.toString().equals("CLASSIC"))) {
-            config.set(TOOLS_LOOK_KEY, "NORMAL");
-            changed = true;
         }
         return changed;
     }
@@ -251,8 +237,8 @@ public final class ConfigMigration {
             }
             boolean stashed = stashNativeSeeds(config);
             boolean renamed = renameEditorLayout(config);
-            boolean looks = renameCreativeLooks(config);
-            if (moved > 0 || stashed || renamed || looks) {
+            boolean panel = renamePanelStyle(config);
+            if (moved > 0 || stashed || renamed || panel) {
                 config.save();
             }
             if (moved > 0) {

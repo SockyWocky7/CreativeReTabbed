@@ -692,9 +692,6 @@ final class TourPics {
         void paint(GuiGraphics g, Font font, int t) {
             GlassSkin.panel(g, 4, 2, 232, 170);
             sectionSearch(g, font, 12, 8, 150, 18);
-            if (Config.classicSectionListStyle()) {
-                SectionColorsScreen.drawTourTip(g, font, 170, 230, 13);
-            }
             g.fill(5, 30, 235, 31, 0xBF000000);
             g.fill(5, 31, 235, 32, 0x33FFFFFF);
             g.fill(5, 32, 235, realH, TILE);
@@ -771,10 +768,9 @@ final class TourPics {
         private static final int SELECT_AT = 5700;
         private static final int OPEN_AT = 5880;
         private final ListSample sample;
-        private final boolean tidy = !Config.classicSectionListStyle();
-        private final int pitch = tidy ? 26 : 24;
+        private final int pitch = 26;
         private final int rowH = pitch - 4;
-        private final int buttonH = tidy ? 18 : 20;
+        private final int buttonH = 18;
         private final int cancelX = ACTION - buttonH - 2;
         private final int confirmX = cancelX - buttonH - 2;
         private LayerEditorScreen editor;
@@ -834,7 +830,7 @@ final class TourPics {
                 int top = rowY(i);
                 if (id == 0 && t >= SELECT_AT) {
                     int accent = GlassSkin.accent();
-                    int selLeft = tidy ? L_LEFT - MenuLayout.SPACE : L_LEFT;
+                    int selLeft = L_LEFT - MenuLayout.SPACE;
                     g.fill(selLeft, top, L_LEFT + ROW_W, top + rowH, MenuSkin.fade(accent, 0.14f));
                     g.fill(selLeft, top, selLeft + 2, top + rowH, accent);
                 }
@@ -857,17 +853,17 @@ final class TourPics {
         }
 
         private void header(GuiGraphics g, Font font) {
-            int top = HEAD + (tidy ? MenuLayout.SPACE : 0);
+            int top = HEAD + MenuLayout.SPACE;
             Integer highlight = sample == null ? null : Config.highlightColorFor(sample.header());
             int color = highlight != null ? 0xFF000000 | (highlight & 0x00FFFFFF) : GlassSkin.accent();
             boolean tab = sample != null && BannerEditor.isEditableInTabCreator(sample.header());
-            int tabW = tidy ? 44 : 34;
-            int tabX = ACTION - (tidy ? MenuLayout.SPACE : 2) - tabW;
+            int tabW = 44;
+            int tabX = ACTION - MenuLayout.SPACE - tabW;
             int room = (tab ? tabX : ACTION) - 10 - L_LEFT;
             String title = (sample != null ? sample.title() : EXAMPLE_TAB).getString();
             clip(g, L_LEFT, top, L_LEFT + room, top + rowH);
             TwoToneText.draw(g, font, Component.literal(title).withStyle(Style.EMPTY.withBold(true)), L_LEFT,
-                    tidy ? top + (rowH - 8) / 2 : top + rowH - 14, color, MenuSkin.mixColor(color, EDGE, 0.28f),
+                    top + (rowH - 8) / 2, color, MenuSkin.mixColor(color, EDGE, 0.28f),
                     5f / 9f, GlassSkin.shadow());
             g.disableScissor();
             if (tab) {
@@ -878,7 +874,7 @@ final class TourPics {
         }
 
         private int lineX() {
-            return L_LEFT + (tidy ? 2 : 6);
+            return L_LEFT + 2;
         }
 
         private int railColor() {

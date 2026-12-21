@@ -134,10 +134,6 @@ public final class IconAtlas {
         return !failed && !suspended && Config.cacheItemIcons() && RenderSystem.isOnRenderThread();
     }
 
-    private static boolean enabled(Config.IconSurface surface) {
-        return !failed && !suspended && Config.cacheIcons(surface) && RenderSystem.isOnRenderThread();
-    }
-
     static void suspend(boolean value) {
         suspended = value;
     }
@@ -368,8 +364,8 @@ public final class IconAtlas {
     }
 
     // Drawing
-    public static boolean drawUnit(PoseStack pose, ItemStack stack, Config.IconSurface surface) {
-        if (!enabled(surface) || stack.isEmpty()) {
+    public static boolean drawUnit(PoseStack pose, ItemStack stack) {
+        if (!enabled() || stack.isEmpty()) {
             return false;
         }
         try {
@@ -401,8 +397,8 @@ public final class IconAtlas {
         }
     }
 
-    public static boolean draw(GuiGraphics g, ItemStack stack, int x, int y, Config.IconSurface surface) {
-        if (!enabled(surface) || stack.isEmpty()) {
+    public static boolean draw(GuiGraphics g, ItemStack stack, int x, int y) {
+        if (!enabled() || stack.isEmpty()) {
             return false;
         }
         try {
@@ -426,8 +422,8 @@ public final class IconAtlas {
     }
 
     // Quad batching
-    public static boolean queue(ItemStack stack, int x, int y, Config.IconSurface surface) {
-        if (!enabled(surface) || stack.isEmpty()) {
+    public static boolean queue(ItemStack stack, int x, int y) {
+        if (!enabled() || stack.isEmpty()) {
             return false;
         }
         try {

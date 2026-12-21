@@ -6,7 +6,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
 
 import me.shedaniel.rei.plugin.client.entry.ItemEntryDefinition;
@@ -28,7 +27,7 @@ public class ReiItemIconMixin {
     private void creativeretabbed$cachedIcon(ItemRenderer itemRenderer, ItemStack stack, ItemDisplayContext context,
             boolean leftHand, PoseStack pose, MultiBufferSource buffers, int light, int overlay, BakedModel model,
             Operation<Void> original) {
-        if (!IconAtlas.drawUnit(pose, stack, Config.IconSurface.REI)) {
+        if (!IconAtlas.drawUnit(pose, stack)) {
             original.call(itemRenderer, stack, context, leftHand, pose, buffers, light, overlay, model);
         }
     }

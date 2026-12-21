@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
 
 import mezz.jei.library.render.ItemStackRenderer;
@@ -30,7 +29,7 @@ public class JeiBatchIconMixin {
             target = "Lmezz/jei/library/render/batch/ItemStackBatchRenderer;renderItem(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/renderer/entity/ItemRenderer;Lnet/minecraft/client/resources/model/BakedModel;Lnet/minecraft/world/item/ItemStack;II)V"))
     private static void creativeretabbed$cachedIcon(ItemStackBatchRenderer self, GuiGraphics graphics,
             ItemRenderer itemRenderer, BakedModel model, ItemStack stack, int x, int y, Operation<Void> original) {
-        if (!creativeretabbed$flushHooked || !IconAtlas.queue(stack, x, y, Config.IconSurface.JEI)) {
+        if (!creativeretabbed$flushHooked || !IconAtlas.queue(stack, x, y)) {
             original.call(self, graphics, itemRenderer, model, stack, x, y);
         }
     }

@@ -16,7 +16,7 @@
 - Search button in the creative menu that filters the open tab and its sections.
 - New Section List layout that replaces the scrollbar, with a toggle button to switch back
 - Smooth scrolling.
-- Fading slot highlight with adjustable fade times.
+- Fading slot highlight.
 - Layered color editor for the banner, box, text, lower text, outline and shadow.
 - Gradients with line, mirror and circle shapes and up to 6 color stops.
 - New dither patterns: bands, 8x8 and noise, with step count and pixel size options.
@@ -40,7 +40,6 @@
 - Create is no longer required.
 - The Barebones preset now removes every section.
 - Rainbow mode and the rainbow preset were removed.
-- The old color editor and tab editor layouts are still available as "Classic" toggles.
 
 ### Fixed
 - Fixed items going missing from sections when a mod's tab filled in late. Sections now pick up items added later.

@@ -99,7 +99,7 @@ public abstract class CreativeModeInventoryScreenMixin {
     private void creativeretabbed$tabIconMotion(GuiGraphics graphics, ItemStack stack, int x, int y,
             Operation<Void> original) {
         TabMotion.icon(graphics, () -> {
-            if (!IconAtlas.draw(graphics, stack, x, y, Config.IconSurface.CREATIVE_TABS)) {
+            if (!IconAtlas.draw(graphics, stack, x, y)) {
                 original.call(graphics, stack, x, y);
             }
         });

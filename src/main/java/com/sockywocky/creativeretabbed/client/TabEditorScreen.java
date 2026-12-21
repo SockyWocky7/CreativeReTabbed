@@ -77,9 +77,6 @@ public class TabEditorScreen extends Screen {
     private static final double AUTO_SCROLL_MAX_SPEED = 520.0;
     private static final int BANNER_W = SectionBanner.WIDTH;
 
-    private static final int TRASH_W = 48;
-    private static final int BIN_H = 22;
-    private static final int BIN_PAD = 6;
 
     private static final int DRAG_THRESHOLD = 3;
     private static final int INSET = 1;
@@ -128,7 +125,6 @@ public class TabEditorScreen extends Screen {
     private static final int DROP_WASH_HOT = 0x60AA2E24;
 
     private static final int EDGE_FADE = 16;
-    private static final int SEAM_LINE = 0x60FFFFFF;
 
     // Tab and widget state
     private final ResourceLocation tabId;
@@ -166,7 +162,7 @@ public class TabEditorScreen extends Screen {
     private int libH;
     private Integer activeSection;
 
-    private Mode mode = Mode.CLASSIC;
+    private Mode mode = Mode.TOP_BAR;
     private int frameLeft;
     private int frameTop;
     private int frameRight;
@@ -225,7 +221,6 @@ public class TabEditorScreen extends Screen {
     private Button undoButton;
     private Button redoButton;
     private Button resetSectionButton;
-    private int iconLabelX;
     private int iconSlotX;
     private boolean iconHot;
     private boolean carriedFromLibrary;
@@ -302,12 +297,9 @@ public class TabEditorScreen extends Screen {
     private final List<HeaderDraw> pendingHeaders = new ArrayList<>();
 
     // Layout modes
-    private enum Mode { CLASSIC, TOP_BAR, SIDE_BAR }
+    private enum Mode { TOP_BAR, SIDE_BAR }
 
     private static Mode currentMode() {
-        if (Config.classicTabEditor()) {
-            return Mode.CLASSIC;
-        }
         return Config.tabEditorLayout() == Config.TabEditorLayout.SIDE_BAR ? Mode.SIDE_BAR : Mode.TOP_BAR;
     }
 
@@ -710,7 +702,6 @@ public class TabEditorScreen extends Screen {
         switch (mode) {
             case TOP_BAR -> initBar(tab);
             case SIDE_BAR -> initRail(tab);
-            default -> initClassic(tab);
         }
         refreshHistoryButtons();
         layoutContents();
@@ -851,58 +842,10 @@ public class TabEditorScreen extends Screen {
                 frameBottom = panelBottom - PANEL_PAD - 1;
                 libInset = PANEL_PAD;
             }
-            default -> {
-                frameLeft = m;
-                frameTop = 32;
-                frameBottom = this.height - 28;
-                libInset = 0;
-            }
         }
     }
 
     // Layout builders
-    private void initClassic(TabLayout tab) {
-        int m = 8;
-        placeFrame(Mode.CLASSIC);
-        libSearchY = frameTop + 2;
-        libGridY = frameTop + 22;
-        iconSlotY = 7;
-        tipY = 12;
-
-        addRenderableWidget(tool(m, 6, ToolGlyph.BACK, Component.translatable("gui.back"), b -> onClose()));
-        createNameBox(tab, m + 24, 7, 140);
-
-        iconLabelX = m + 168;
-        iconSlotX = iconLabelX + this.font.width(Component.translatable("creativeretabbed.tabs.icon")) + 4;
-
-        addSectionButton = addRenderableWidget(Button.builder(
-                        Component.translatable("creativeretabbed.tabs.addSection"), b -> addSection())
-                .bounds(this.width - m - 74, 6, 74, 20).build());
-        if (musicAllowed()) {
-            addRenderableWidget(musicTool(this.width - m - 74 - 4 - TOOL, 6));
-        }
-
-        layoutPanes();
-        createLibrary(tab);
-
-        addRenderableWidget(Button.builder(deleteLabel(), b -> confirmDelete())
-                .bounds(m, this.height - 22, 74, 18).build());
-
-        resetSectionButton = addRenderableWidget(Button.builder(
-                        Component.translatable("creativeretabbed.tabs.resetSection"), b -> resetSection())
-                .bounds(m + 78, this.height - 22, 92, 18)
-                .tooltip(Tooltip.create(Component.translatable("creativeretabbed.tabs.resetSection.tooltip")))
-                .build());
-        undoButton = addRenderableWidget(new ToolIconButton(m + 174, this.height - 22, 18, ToolGlyph.UNDO,
-                Component.translatable("creativeretabbed.undo.tooltip"), b -> undo())
-                .look(ToolIconButton.Look.GHOST)
-                .tooltip(Component.translatable("creativeretabbed.undo.tooltip")));
-        redoButton = addRenderableWidget(new ToolIconButton(m + 196, this.height - 22, 18, ToolGlyph.REDO,
-                Component.translatable("creativeretabbed.redo.tooltip"), b -> redo())
-                .look(ToolIconButton.Look.GHOST)
-                .tooltip(Component.translatable("creativeretabbed.redo.tooltip")));
-    }
-
     private void initBar(TabLayout tab) {
         int m = 8;
 
@@ -915,7 +858,6 @@ public class TabEditorScreen extends Screen {
 
         addRenderableWidget(tool(m + 4, y, ToolGlyph.BACK, Component.translatable("gui.back"), b -> onClose())
                 .look(ToolIconButton.Look.GHOST));
-        iconLabelX = -1;
         iconSlotX = m + 28;
 
         int right = this.width - m - 4;
@@ -994,7 +936,6 @@ public class TabEditorScreen extends Screen {
                 .lit(() -> menu != null));
         railTrashY = moreButton.getY() - 2 - TOOL;
 
-        iconLabelX = -1;
         iconSlotX = frameLeft - PANEL_PAD;
         int nameX = iconSlotX + CELL + 4;
         createNameBox(tab, nameX, iconSlotY, Mth.clamp(this.width / 4, 80, 120));
@@ -1170,11 +1111,11 @@ public class TabEditorScreen extends Screen {
     }
 
     private int splitTop() {
-        return mode == Mode.CLASSIC ? contentsY : PANEL_TOP;
+        return PANEL_TOP;
     }
 
     private int splitBottom() {
-        return mode == Mode.CLASSIC ? contentsY + contentsH : panelBottom;
+        return panelBottom;
     }
 
     private boolean overSplitter(double mouseX, double mouseY) {
@@ -1451,30 +1392,14 @@ public class TabEditorScreen extends Screen {
     }
 
     // Bin and icon slot
-    private int binX() {
-        return this.width - 8 - TRASH_W;
-    }
-
-    private int binY() {
-        return this.height - BIN_H - 3;
-    }
-
-    private int binZoneX() {
-        return binX() - BIN_PAD;
-    }
-
     private boolean overBin(double mouseX, double mouseY) {
         if (mode == Mode.TOP_BAR) {
             return mouseX >= splitX() + SPLIT_W && mouseX < frameRight
                     && mouseY >= PANEL_TOP && mouseY < panelBottom;
         }
-        if (mode == Mode.SIDE_BAR) {
-            int x = (RAIL_W - TOOL) / 2;
-            return mouseX >= x - 2 && mouseX < x + TOOL + 2
-                    && mouseY >= railTrashY - 2 && mouseY < railTrashY + TOOL + 2;
-        }
-        return mouseX >= binZoneX() && mouseX < this.width
-                && mouseY >= binY() - 2 && mouseY < this.height;
+        int x = (RAIL_W - TOOL) / 2;
+        return mouseX >= x - 2 && mouseX < x + TOOL + 2
+                && mouseY >= railTrashY - 2 && mouseY < railTrashY + TOOL + 2;
     }
 
     private boolean overIconSlot(double mouseX, double mouseY) {
@@ -1524,10 +1449,6 @@ public class TabEditorScreen extends Screen {
     }
 
     private void renderIconSlot(GuiGraphics g, TabLayout tab, int mouseX, int mouseY) {
-        if (iconLabelX >= 0) {
-            Component label = Component.translatable("creativeretabbed.tabs.icon");
-            g.drawString(this.font, label, iconLabelX, iconSlotY + 5, 0xFFFFFFFF, true);
-        }
         boolean hot = iconHot || (!dragging && overIconSlot(mouseX, mouseY));
         drawCell(g, iconSlotX, iconSlotY, hot);
         SafeIcon.render(g, currentIconStack(tab), iconSlotX + 1, iconSlotY + 1);
@@ -2658,7 +2579,6 @@ public class TabEditorScreen extends Screen {
             case BIN -> switch (mode) {
                 case TOP_BAR -> new MenuTour.Rect(libX, libY, libW, libH);
                 case SIDE_BAR -> new MenuTour.Rect((RAIL_W - TOOL) / 2, railTrashY, TOOL, TOOL);
-                default -> new MenuTour.Rect(binZoneX(), binY(), this.width - binZoneX(), this.height - binY());
             };
         };
     }
@@ -2730,17 +2650,6 @@ public class TabEditorScreen extends Screen {
     }
 
     // Seams and splitter drawing
-    private void renderContentSeams(GuiGraphics g) {
-        RenderType overlay = RenderType.guiOverlay();
-        int topY = contentsY - 4;
-        g.fill(overlay, 0, topY, this.width, topY + 1, SEAM_LINE);
-        g.fillGradient(overlay, 0, topY + 1, this.width, topY + 1 + EDGE_FADE, 0x90000000, 0x00000000, 0);
-
-        int botY = contentsY + contentsH + 3;
-        g.fillGradient(overlay, 0, botY - EDGE_FADE, this.width, botY, 0x00000000, 0x90000000, 0);
-        g.fill(overlay, 0, botY, this.width, botY + 1, SEAM_LINE);
-    }
-
     private void renderSplitter(GuiGraphics g) {
         int x = splitX();
         int top = splitTop();
@@ -2821,7 +2730,7 @@ public class TabEditorScreen extends Screen {
         if (!demo) {
             super.renderBackground(g, mouseX, mouseY, partialTick);
         }
-        if (!resetting && mode != Mode.CLASSIC && tab() != null) {
+        if (!resetting && tab() != null) {
             renderFrame(g);
         }
     }
@@ -2955,9 +2864,7 @@ public class TabEditorScreen extends Screen {
         g.disableScissor();
 
         g.drawManaged(() -> renderChrome(g));
-        if (mode == Mode.CLASSIC) {
-            renderTrashButton(g, mouseX, mouseY);
-        } else if (mode == Mode.SIDE_BAR) {
+        if (mode == Mode.SIDE_BAR) {
             renderRailTrash(g);
         }
         renderIconSlot(g, tab, mouseX, mouseY);
@@ -2980,11 +2887,6 @@ public class TabEditorScreen extends Screen {
         switch (mode) {
             case TOP_BAR -> statusLeft = frameRight;
             case SIDE_BAR -> renderRailStatus(g, tab);
-            default -> {
-                if (!demo) {
-                    renderClassicStatus(g, tab);
-                }
-            }
         }
 
         tipHovered = !dragging && overTip(mouseX, mouseY);
@@ -3102,33 +3004,6 @@ public class TabEditorScreen extends Screen {
         g.pose().popPose();
     }
 
-    private void renderClassicStatus(GuiGraphics g, TabLayout tab) {
-        Component meta = rowMeta(tab);
-        String target = activeSectionTitle();
-        Component editing = target == null
-                ? Component.translatable("creativeretabbed.tabs.editingNone")
-                : Component.translatable("creativeretabbed.tabs.editing", target);
-        int metaX = redoButton == null ? contentsX + 82 : redoButton.getX() + redoButton.getWidth() + 8;
-        int available = binX() - 8 - metaX;
-        int metaY = this.height - 18;
-        Component inline = Notice.inlineMessage();
-        Component shown = inline == null ? meta : inline;
-        int shownW = this.font.width(shown);
-        int editingX = metaX;
-        boolean roomForBoth = shownW + 10 + this.font.width(editing) <= available;
-        if (inline != null) {
-            Notice.drawInline(g, this.font, metaX, metaY);
-            editingX = metaX + shownW + 10;
-        } else if (roomForBoth) {
-            g.drawString(this.font, meta, metaX, metaY, 0xFFAAAAAA);
-            editingX = metaX + shownW + 10;
-        }
-        if (inline == null || roomForBoth) {
-            g.drawString(this.font, editing, editingX, metaY,
-                    target == null ? MenuSkin.tint(0xFF6A737B) : accent());
-        }
-    }
-
     // Control tips
     private void renderControlTip(GuiGraphics g) {
         // Find the free space
@@ -3136,48 +3011,36 @@ public class TabEditorScreen extends Screen {
         tipRight = 0;
         int left;
         int right;
-        boolean oneShot = mode != Mode.CLASSIC;
-        if (oneShot) {
-            if (nameBox == null) {
-                return;
-            }
-            left = nameBox.getX() + nameBox.getWidth() + 10;
-            right = (mode == Mode.TOP_BAR
-                    ? (undoButton == null ? frameRight : undoButton.getX())
-                    : statusLeft) - 10;
-        } else if (iconSlotX > 0 && addSectionButton != null) {
-            left = iconSlotX + CELL + 8;
-            right = (musicButton != null && musicButton.visible ? musicButton.getX() : addSectionButton.getX()) - 8;
-        } else {
+        if (nameBox == null) {
             return;
         }
+        left = nameBox.getX() + nameBox.getWidth() + 10;
+        right = (mode == Mode.TOP_BAR
+                ? (undoButton == null ? frameRight : undoButton.getX())
+                : statusLeft) - 10;
         if (right - left < 40) {
             return;
         }
 
-        if (oneShot) {
-            Component inline = Notice.inlineMessage();
-            if (inline != null) {
-                int w = this.font.width(inline);
-                if (w <= right - left) {
-                    Notice.drawInline(g, this.font, (left + right) / 2 - w / 2, tipY);
-                }
-                return;
+        Component inline = Notice.inlineMessage();
+        if (inline != null) {
+            int w = this.font.width(inline);
+            if (w <= right - left) {
+                Notice.drawInline(g, this.font, (left + right) / 2 - w / 2, tipY);
             }
-            if (!Config.tabEditorTips()) {
-                return;
-            }
+            return;
+        }
+        if (!Config.tabEditorTips()) {
+            return;
         }
 
         long now = System.currentTimeMillis();
         float fade = 1f;
         boolean animate = Config.animOn(Config.ANIM_CONTROL_TIPS);
-        if (animate || oneShot) {
-            while (now - tipStart >= TIP_STEP_MS) {
-                tipStart += TIP_STEP_MS;
-                if (!advanceTip()) {
-                    return;
-                }
+        while (now - tipStart >= TIP_STEP_MS) {
+            tipStart += TIP_STEP_MS;
+            if (!advanceTip()) {
+                return;
             }
         }
         if (animate) {
@@ -3187,8 +3050,6 @@ public class TabEditorScreen extends Screen {
             } else if (phase > TIP_FADE_MS + TIP_HOLD_MS) {
                 fade = (TIP_STEP_MS - phase) / (float) TIP_FADE_MS;
             }
-        } else if (!oneShot) {
-            tipStart = now;
         }
 
         Component tip = Component.translatable(TIP_KEYS[tipIndex]);
@@ -3229,9 +3090,6 @@ public class TabEditorScreen extends Screen {
             return true;
         }
         tipIndex = 0;
-        if (mode == Mode.CLASSIC) {
-            return true;
-        }
         Config.setTabEditorTips(false);
         return false;
     }
@@ -3380,10 +3238,6 @@ public class TabEditorScreen extends Screen {
         activeSection = header.section();
         ResourceLocation id = tab.sectionIdFor(header);
         Component title = Component.literal(sectionTitle(header));
-        if (Config.classicOrganizerLayout()) {
-            BannerEditor.open(this, id, title, false);
-            return;
-        }
         ModContainer container = ModList.get().getModContainerById(ReTabbed.MODID).orElseThrow();
         ScreenNav.push(this, () -> new SectionColorsScreen(this, container).editOnly(tabId, id, title));
     }
@@ -3413,9 +3267,6 @@ public class TabEditorScreen extends Screen {
             Scrollbar.paint(g, trackX, contentsY, 6, contentsH, thumbY, thumbH, contentsScrollbarActive);
         }
 
-        if (mode == Mode.CLASSIC) {
-            renderContentSeams(g);
-        }
         renderSplitter(g);
     }
 
@@ -3473,7 +3324,7 @@ public class TabEditorScreen extends Screen {
         ItemStack stack = ItemLibrary.stackOf(p.entry().item());
         float scale = popScale(p.entry());
         if (scale >= 0.999f) {
-            if (!IconAtlas.queue(stack, x + 1, y + 1, Config.IconSurface.TAB_STUDIO)) {
+            if (!IconAtlas.queue(stack, x + 1, y + 1)) {
                 SafeIcon.batched(g, stack, x + 1, y + 1);
             }
         } else {
@@ -3493,21 +3344,6 @@ public class TabEditorScreen extends Screen {
     }
 
     // Trash and drag drawing
-    private void renderTrashButton(GuiGraphics g, int mouseX, int mouseY) {
-        int x = binX();
-        int y = this.height - 22;
-        int w = TRASH_W;
-        int h = 18;
-        boolean hot = dragging && binHot;
-        if (!dragging) {
-            GlassSkin.disabledBox(g, x, y, w, h, 1f);
-        } else {
-            GlassSkin.widgetBox(g, x, y, w, h, hot);
-        }
-        int color = hot ? GlassSkin.DANGER_LIT : dragging ? 0xFFFFFFFF : GlassSkin.disabledTextColor();
-        ToolGlyph.TRASH.drawCentered(g, x, y, w, h, color, GlassSkin.shadow());
-    }
-
     private void renderCarried(GuiGraphics g, int mouseX, int mouseY) {
         if (!dragging || carried.isEmpty()) {
             return;

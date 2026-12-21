@@ -10,7 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.GuardLog;
 
 final class ToolButtonArt {
@@ -34,7 +33,6 @@ final class ToolButtonArt {
     private final int sheetH;
     private final int cellW;
     private final Cell[] cells;
-    private final ToolButtonArt alternate;
 
     // Build state
     private boolean resolved;
@@ -43,15 +41,9 @@ final class ToolButtonArt {
     private boolean ready;
     private boolean failed;
     private int readyFor;
-    private Boolean present;
 
     // Construction
     ToolButtonArt(ResourceLocation own, String dynamicPath, int sheetW, int sheetH, int cellW, Cell... cells) {
-        this(own, dynamicPath, sheetW, sheetH, cellW, true, cells);
-    }
-
-    private ToolButtonArt(ResourceLocation own, String dynamicPath, int sheetW, int sheetH, int cellW,
-            boolean withAlternate, Cell... cells) {
         this.own = own;
         this.built = ResourceLocation.fromNamespaceAndPath(own.getNamespace(), dynamicPath + "_pack");
         this.recolored = new RecoloredSprite(own, dynamicPath, sheetW, sheetH);
@@ -59,30 +51,10 @@ final class ToolButtonArt {
         this.sheetH = sheetH;
         this.cellW = cellW;
         this.cells = cells;
-        this.alternate = withAlternate ? new ToolButtonArt(alternatePath(own), dynamicPath + "_alternate", sheetW,
-                sheetH, cellW, false, cells) : null;
-    }
-
-    // Paths
-    private static ResourceLocation alternatePath(ResourceLocation own) {
-        String path = own.getPath();
-        int slash = path.lastIndexOf('/') + 1;
-        return ResourceLocation.fromNamespaceAndPath(own.getNamespace(),
-                path.substring(0, slash) + "alternate/" + path.substring(slash));
-    }
-
-    private boolean present() {
-        if (present == null) {
-            present = Minecraft.getInstance().getResourceManager().getResource(own).isPresent();
-        }
-        return present;
     }
 
     // Texture lookup
     ResourceLocation texture(int fieldFill) {
-        if (alternate != null && Config.creativeToolsLook() == Config.ToolsLook.ALTERNATE && alternate.present()) {
-            return alternate.texture(fieldFill);
-        }
         if (!resolved) {
             resolved = true;
             ownFromPack = PackArt.fromPack(own);
@@ -109,11 +81,7 @@ final class ToolButtonArt {
         resolved = false;
         ready = false;
         failed = false;
-        present = null;
         recolored.invalidate();
-        if (alternate != null) {
-            alternate.invalidate();
-        }
         Minecraft.getInstance().getTextureManager().release(built);
     }
 

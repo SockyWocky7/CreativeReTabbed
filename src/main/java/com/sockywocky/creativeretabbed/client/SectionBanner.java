@@ -124,9 +124,6 @@ public final class SectionBanner {
 
     // Grid bridge
     public static void drawGridBridge(GuiGraphics g, int topLeftX, int topLeftY) {
-        if (!Config.gridBridge()) {
-            return;
-        }
         int x1 = topLeftX + 1;
         int x2 = x1 + WIDTH;
         g.fill(x1 - 1, topLeftY, x2, topLeftY + 1, MenuPixels.shadow());

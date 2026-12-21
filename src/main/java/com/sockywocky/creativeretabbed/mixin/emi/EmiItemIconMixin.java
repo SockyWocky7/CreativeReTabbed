@@ -5,7 +5,6 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
 
 import dev.emi.emi.api.stack.ItemEmiStack;
@@ -21,7 +20,7 @@ public class EmiItemIconMixin {
                     target = "Lnet/minecraft/client/gui/GuiGraphics;renderFakeItem(Lnet/minecraft/world/item/ItemStack;II)V"))
     private void creativeretabbed$cachedIcon(GuiGraphics graphics, ItemStack stack, int x, int y,
             Operation<Void> original) {
-        if (!IconAtlas.draw(graphics, stack, x, y, Config.IconSurface.EMI)) {
+        if (!IconAtlas.draw(graphics, stack, x, y)) {
             original.call(graphics, stack, x, y);
         }
     }

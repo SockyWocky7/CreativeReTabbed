@@ -228,7 +228,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         searchWidth = searchW;
         addWidget(searchBox);
 
-        sidebar.tidy(!Config.classicSectionListStyle());
         sidebar.rows().clear();
         for (int i = 0; i < categories.size(); i++) {
             int index = i;
@@ -286,12 +285,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 () -> Util.getPlatform().openUri(Links.DISCORD)).external();
         GlassSidebar.Row github = GlassSidebar.Row.of(Component.translatable("creativeretabbed.settings.github"),
                 () -> Util.getPlatform().openUri(Links.GITHUB)).external();
-        if (Config.classicSectionListStyle()) {
-            sidebar.rows().add(discord);
-            sidebar.rows().add(github);
-        } else {
-            sidebar.rows().add(discord.beside(github));
-        }
+        sidebar.rows().add(discord.beside(github));
         sidebar.setBounds(sidebarX, panelY, sidebarW, panelH);
 
         musicButton = null;
@@ -505,7 +499,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 case HEADER -> row.height = GROUP_H;
                 case CARD -> {
                     int controlW = controlWidth(row.option);
-                    int textW = Math.max(40, width - cardIndent(row) - CARD_PAD_X * 2 - controlW - 10);
+                    int textW = Math.max(40, width - CARD_PAD_X * 2 - controlW - 10);
                     row.title = wrap(row.option.title(), textW);
                     row.emptyTitleKey = editing && row.title.isEmpty() ? langKey(row.option.title()) : null;
                     List<FormattedCharSequence> wrapped = wrap(row.option.description(), textW);
@@ -786,10 +780,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private void renderCard(GuiGraphics g, Row row, int x, int y, int width, int mouseX, int mouseY,
             boolean hovered, float delta) {
         SettingsCatalog.Option option = row.option;
-        int indent = cardIndent(row);
-        x += indent;
-        width -= indent;
-        boolean dormant = SettingsCatalog.parentOff(option);
+        boolean dormant = SettingsCatalog.dormant(option);
         int titleColor = dormant ? MUTED_TEXT : titleTextColor();
         int bodyColor = dormant ? MUTED_TEXT : bodyTextColor();
 
@@ -834,10 +825,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         row.controlRight = right;
         row.controlMiddle = middle;
         renderControl(g, row, option, right, middle, mouseX, mouseY, delta);
-    }
-
-    private static int cardIndent(Row row) {
-        return row.option != null && SettingsCatalog.isChild(row.option) ? AUTO_INDENT : 0;
     }
 
     private static int autoIndent(Row row) {
@@ -922,8 +909,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 int x = right - TOGGLE_W;
                 int y = middle - TOGGLE_H / 2;
                 boolean on = Boolean.TRUE.equals(option.current());
+                boolean live = !SettingsCatalog.dormant(option);
                 toggle(g, x, y, advanceToggle(option.key(), on, delta),
-                        inside(mouseX, mouseY, x, y, TOGGLE_W, TOGGLE_H));
+                        live && inside(mouseX, mouseY, x, y, TOGGLE_W, TOGGLE_H), live ? 1f : 0.45f);
             }
 
             case CHOICE -> {
@@ -1114,8 +1102,8 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         return current;
     }
 
-    private void toggle(GuiGraphics g, int x, int y, float progress, boolean hovered) {
-        GlassToggle.drawTrack(g, x, y, progress * progress * (3f - 2f * progress), hovered, 1f);
+    private void toggle(GuiGraphics g, int x, int y, float progress, boolean hovered, float alpha) {
+        GlassToggle.drawTrack(g, x, y, progress * progress * (3f - 2f * progress), hovered, alpha);
     }
 
     private void slider(GuiGraphics g, int x, int y, double fraction, boolean hovered) {
@@ -1332,6 +1320,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     private boolean clickControl(Row row, double mouseX, double mouseY) {
         SettingsCatalog.Option option = row.option;
+        if (SettingsCatalog.dormant(option)) {
+            return false;
+        }
         int right = row.controlRight;
         int middle = row.controlMiddle;
         switch (option.kind()) {

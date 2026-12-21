@@ -14,8 +14,6 @@ import net.mcexpanded.fancytabsections.Section.Section;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -41,22 +39,16 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Intro animation timing
     private static final long FADE_MS = 300;
-    private static final long TITLE_SLIDE_MS = 500;
     private static final long SUB_DELAY_MS = 260;
     private static final long ROWS_DELAY_MS = 340;
     private static final long ROW_STAGGER_MS = 45;
     private static final int ROW_STAGGER_CAP = 8;
-    private static final long[] WIDGET_DELAYS = {300, 420, 540, 660, 780};
     private static final long ANIM_TOTAL_MS = 1400;
 
     // Layout sizes
-    private static final int OUTER = 6;
-    private static final int PANEL_GAP = 6;
     private static final int SIDE_GUTTER = 26;
     private static final int SEARCH_H = 18;
-    private static final int LIST_PAD = 8;
     private static final int ROW_H = 24;
-    private static final int FULL_COLOR = 0xFFFFAA55;
 
     private static boolean introShown;
 
@@ -81,8 +73,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private final Screen returnTo;
     private TabList list;
     private EditBox filterBox;
-    private Button newTabButton;
-    private Button arrangerButton;
     private final MenuTour tour;
     private final MenuPopup popup = new MenuPopup();
     private ResourceLocation hintRow;
@@ -97,10 +87,8 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private boolean primeWorkDone;
 
     // Layout mode and sidebar
-    private boolean classic;
     private GlassSidebar sidebar;
-    private boolean tidy;
-    private int listPad = LIST_PAD;
+    private int listPad = GlassSidebar.TIDY_PAD;
     private GlassSidebar.Row newTabRow;
     private GlassSidebar.Row arrangerRow;
     private final Map<Group, Integer> groupStarts = new EnumMap<>(Group.class);
@@ -130,7 +118,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Animation and tour state
     private long openedMillis = System.currentTimeMillis();
-    private final List<AbstractWidget> fadingWidgets = new ArrayList<>();
     private final boolean playIntro;
     private final GlassArrow backArrow = new GlassArrow();
     private long frameNanos;
@@ -187,16 +174,10 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Tour target rectangles
     private MenuTour.Rect arrangerRect() {
-        if (classic) {
-            return MenuTour.Rect.of(arrangerButton);
-        }
         return sidebar == null || arrangerRow == null ? null : MenuTour.Rect.of(sidebar.rowBounds(arrangerRow));
     }
 
     private MenuTour.Rect newTabRect() {
-        if (classic) {
-            return MenuTour.Rect.of(newTabButton);
-        }
         return sidebar == null || newTabRow == null ? null : MenuTour.Rect.of(sidebar.rowBounds(newTabRow));
     }
 
@@ -241,75 +222,31 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             listScroll = list.getScrollAmount();
         }
 
-        fadingWidgets.clear();
-        newTabButton = null;
-        arrangerButton = null;
         musicButton = null;
-        classic = Config.classicOrganizerLayout();
-        if (classic || !MusicNotificationSupport.showButton()) {
+        if (!MusicNotificationSupport.showButton()) {
             musicOpen = false;
         }
-        if (classic) {
-            initClassic();
-        } else {
-            initPanels();
-        }
-    }
-
-    // Classic layout
-    private void initClassic() {
-        listW = Math.min(400, this.width - 60);
-        listX = (this.width - listW) / 2;
-        listTop = 62;
-        listBottom = this.height - 54;
-
-        filterBox = new EditBox(this.font, listX, 40, listW, 18,
-                Component.translatable("creativeretabbed.tabs.filter"));
-        setUpFilter();
-        addRenderableWidget(filterBox);
-        fadingWidgets.add(filterBox);
-
-        buildList(listW - 12);
-
-        int fy = this.height - 48;
-        int gap = 4;
-        int each = (listW - gap) / 2;
-
-        newTabButton = addRenderableWidget(GlassButton.of(
-                        Component.translatable("creativeretabbed.tabs.newTab"), b -> createTab())
-                .bounds(listX, fy, each, 20).build());
-        fadingWidgets.add(newTabButton);
-        arrangerButton = addRenderableWidget(GlassButton.of(
-                        Component.translatable("creativeretabbed.tabs.arranger"), b -> openArranger())
-                .bounds(listX + listW - each, fy, each, 20).build());
-        fadingWidgets.add(arrangerButton);
-
-        fadingWidgets.add(addRenderableWidget(GlassButton.of(Component.translatable("gui.done"), b -> onClose()).accent()
-                .bounds(listX, fy + 24, listW, 20).build()));
+        initPanels();
     }
 
     // Panel layout
     private void initPanels() {
         sidebarW = GlassSidebar.widthFor(this.width);
         boolean sidebarRight = Config.colorsSidebarSide() == Config.SidebarSide.RIGHT;
-        tidy = !Config.classicSectionListStyle();
-        int outer = tidy ? MenuLayout.SPACE_WIDE : OUTER;
-        int gap = tidy ? MenuLayout.SPACE_WIDE : PANEL_GAP;
-        listPad = tidy ? GlassSidebar.TIDY_PAD : LIST_PAD;
-        panelTop = outer;
-        panelBottom = this.height - outer;
-        contentW = this.width - sidebarW - gap - SIDE_GUTTER * 2;
+        panelTop = MenuLayout.SPACE_WIDE;
+        panelBottom = this.height - MenuLayout.SPACE_WIDE;
+        contentW = this.width - sidebarW - MenuLayout.SPACE_WIDE - SIDE_GUTTER * 2;
         sidebarX = sidebarRight ? this.width - SIDE_GUTTER - sidebarW : SIDE_GUTTER;
-        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + gap;
+        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + MenuLayout.SPACE_WIDE;
 
         listX = contentX + 1;
         listW = contentW - 2;
-        listTop = panelTop + (tidy ? GlassSidebar.TIDY_HEADER_H + 2 : SEARCH_H + 12);
+        listTop = panelTop + GlassSidebar.TIDY_HEADER_H + 2;
         listBottom = panelBottom - 4;
         searchX = contentX + listPad;
-        searchY = panelTop + (tidy ? MenuLayout.SPACE_WIDE : 6);
+        searchY = panelTop + MenuLayout.SPACE_WIDE;
         boolean music = !demo && MusicNotificationSupport.showButton();
-        int headerRight = contentX + contentW - (tidy ? MenuLayout.SPACE_WIDE * 2 : LIST_PAD);
+        int headerRight = contentX + contentW - MenuLayout.SPACE_WIDE * 2;
         searchW = headerRight - searchX - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0);
 
         filterBox = new EditBox(this.font, searchX + 18, searchY + (SEARCH_H - 8) / 2, searchW - 24, SEARCH_H,
@@ -368,7 +305,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
                     .shine(true)
                     .onUpdate(popup::openUpdate);
         }
-        sidebar.tidy(tidy);
         List<GlassSidebar.Row> rows = sidebar.rows();
         rows.clear();
         for (Group group : Group.values()) {
@@ -451,7 +387,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     // Panels held during menu switches
     @Override
     public List<SwooshPanels.Panel> swooshPanels() {
-        if (classic || priming) {
+        if (priming) {
             return List.of();
         }
         return List.of(new Panel(sidebarX, panelTop, sidebarW, panelBottom - panelTop),
@@ -557,7 +493,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             }
             if (!flat) {
                 groupStarts.put(entry.getKey(), list.children().size());
-                list.addEntry(new HeaderRow(entry.getKey().title(), entry.getValue().size()));
+                list.addEntry(new HeaderRow(entry.getKey().title()));
             }
             for (Row row : entry.getValue()) {
                 list.addEntry(row);
@@ -622,7 +558,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Input
     private boolean panels() {
-        return !classic && sidebar != null;
+        return sidebar != null;
     }
 
     @Override
@@ -725,7 +661,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         if (!demo) {
             super.renderBackground(g, mouseX, mouseY, partialTick);
         }
-        if (!classic && !priming) {
+        if (!priming) {
             GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
         }
     }
@@ -751,39 +687,21 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         float delta = frameNanos == 0 ? 0f : Math.min(0.25f, (now - frameNanos) / 1_000_000_000f);
         frameNanos = now;
 
-        int free = TabLayoutStore.freeSlotCount();
-        Component sub = free > 0
-                ? Component.translatable("creativeretabbed.tabs.count",
-                        rowCount, TabLayoutStore.usedSlotCount(), free)
-                : Component.translatable("creativeretabbed.tabs.full");
-        if (classic) {
-            newTabButton.active = free > 0;
-            if (!animationDone()) {
-                for (int i = 0; i < fadingWidgets.size(); i++) {
-                    long delay = WIDGET_DELAYS[Math.min(i, WIDGET_DELAYS.length - 1)];
-                    fadingWidgets.get(i).setAlpha(Math.max(animProgress(delay, FADE_MS), 0.04f));
-                }
-            }
-        }
         super.render(g, mouseX, mouseY, partialTick);
 
-        if (classic) {
-            renderClassicHeading(g, sub, free);
-        } else {
-            sidebar.layout();
-            sidebar.render(g, this.font, mouseX, mouseY);
-            renderContentChrome(g, mouseX, mouseY);
-            if (musicOpen) {
-                musicPane.render(g, mouseX, mouseY, partialTick);
-                if (musicPane.hoverTip() != null) {
-                    hoverTip = musicPane.hoverTip();
-                }
+        sidebar.layout();
+        sidebar.render(g, this.font, mouseX, mouseY);
+        renderContentChrome(g, mouseX, mouseY);
+        if (musicOpen) {
+            musicPane.render(g, mouseX, mouseY, partialTick);
+            if (musicPane.hoverTip() != null) {
+                hoverTip = musicPane.hoverTip();
             }
         }
 
         if (rowCount == 0 && !musicOpen) {
-            int centerX = classic ? this.width / 2 : contentX + contentW / 2;
-            int centerY = classic ? this.height / 2 - 4 : listTop + (listBottom - listTop) / 2 - 4;
+            int centerX = contentX + contentW / 2;
+            int centerY = listTop + (listBottom - listTop) / 2 - 4;
             int alpha = Math.round(255 * animProgress(SUB_DELAY_MS, FADE_MS));
             if (alpha >= 8) {
                 g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.empty"),
@@ -816,11 +734,9 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     // Loading screen
     private void renderPriming(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        int spinX = classic ? listX : 0;
-        int spinW = classic ? listW : this.width;
-        g.drawCenteredString(this.font, this.title, this.width / 2, classic ? 12 : 16, 0xFFFFFFFF);
+        g.drawCenteredString(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
         long elapsed = System.currentTimeMillis() - primeStart;
-        LoadingSpinner.renderCentered(g, spinX, listTop, spinW, listBottom - listTop, elapsed);
+        LoadingSpinner.renderCentered(g, 0, listTop, this.width, listBottom - listTop, elapsed);
         g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
                 this.width / 2, listTop + (listBottom - listTop) / 2 + LoadingSpinner.labelOffset(),
                 0xFF8A9AA8);
@@ -834,22 +750,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         }
     }
 
-    // Heading and search bar
-    private void renderClassicHeading(GuiGraphics g, Component sub, int free) {
-        float slide = animProgress(0, TITLE_SLIDE_MS);
-        int titleY = Math.round(-20 + (12 - -20) * slide);
-        int titleAlpha = Math.round(255 * slide);
-        if (titleAlpha >= 8) {
-            g.drawCenteredString(this.font, this.title, this.width / 2, titleY,
-                    (titleAlpha << 24) | 0x00FFFFFF);
-        }
-        int subAlpha = Math.round(255 * animProgress(SUB_DELAY_MS, FADE_MS));
-        if (subAlpha >= 8) {
-            g.drawCenteredString(this.font, sub, this.width / 2, 26,
-                    mulAlpha(free > 0 ? 0xFFAAAAAA : FULL_COLOR, subAlpha / 255f));
-        }
-    }
-
+    // Search bar
     private void renderContentChrome(GuiGraphics g, int mouseX, int mouseY) {
         GlassSkin.textField(g, searchX, searchY, searchW, SEARCH_H, filterBox.isFocused());
         GlassSidebar.magnifier(g, searchX + 6, searchY + 6, GlassSkin.bodyTextColor());
@@ -877,11 +778,9 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private class HeaderRow extends Line {
 
         private final Component label;
-        private final int count;
 
-        HeaderRow(Component label, int count) {
+        HeaderRow(Component label) {
             this.label = label;
-            this.count = count;
         }
 
         @Override
@@ -891,19 +790,8 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             if (alpha <= 0.03f) {
                 return;
             }
-            if (!classic) {
-                GlassSkin.header(g, TabStudioScreen.this.font, label, left, top + (rowHeight - 8) / 2,
-                        rowWidth, alpha);
-                return;
-            }
-            g.fill(left, top + rowHeight - 1, left + rowWidth, top + rowHeight,
-                    mulAlpha(MenuSkin.accent(0x30FFFFFF), alpha));
-            g.drawString(TabStudioScreen.this.font, label, left + 2, top + rowHeight - 11,
-                    mulAlpha(MenuSkin.accent(0xFF8A9AA8), alpha));
-            String n = String.valueOf(count);
-            int w = TabStudioScreen.this.font.width(n);
-            g.drawString(TabStudioScreen.this.font, n, left + rowWidth - w - 2, top + rowHeight - 11,
-                    mulAlpha(0xFF5C656F, alpha));
+            GlassSkin.header(g, TabStudioScreen.this.font, label, left, top + (rowHeight - 8) / 2,
+                    rowWidth, alpha);
         }
     }
 

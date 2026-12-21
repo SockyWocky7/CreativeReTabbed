@@ -7,28 +7,12 @@ import com.sockywocky.creativeretabbed.TabLayoutStore;
 
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 public final class BannerEditor {
 
     // Construction
     private BannerEditor() {}
-
-    // Opening editors
-    public static void open(Screen parent, ResourceLocation sectionId, Component title, boolean isMainTab) {
-        if (sectionId == null) {
-            return;
-        }
-        ScreenNav.push(parent, () -> ColorEditorScreen.open(sectionId, title, isMainTab));
-    }
-
-    public static void openHighlight(Screen parent, ResourceLocation tabId, Component title) {
-        if (tabId == null) {
-            return;
-        }
-        ScreenNav.push(parent, () -> new ColorPickerScreen(tabId, title, true, true));
-    }
 
     // Owner lookup
     public static ResourceLocation ownerTabOf(ResourceLocation sectionId) {

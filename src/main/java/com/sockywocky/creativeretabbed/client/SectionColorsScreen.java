@@ -51,7 +51,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.fml.ModContainer;
@@ -60,10 +59,7 @@ import net.neoforged.fml.loading.FMLPaths;
 public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Layout constants
-    private static final int OUTER = 6;
-    private static final int PANEL_GAP = 6;
     private static final int SEARCH_H = 18;
-    private static final int SEARCH_MAX_W = 260;
     private static final int TRAY_SIZE = 12;
     private static final int LIST_PAD = 8;
     private static final int INFO_PAD = 8;
@@ -85,30 +81,14 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private static final float HEADER_TONE = 0.28f;
 
     // Hint tip text
-    private static final String[] TIP_KEYS = {
-            "creativeretabbed.colors.tip.select",
-            "creativeretabbed.colors.tip.restyle",
-            "creativeretabbed.colors.tip.reorder",
-            "creativeretabbed.colors.tip.rename",
-            "creativeretabbed.colors.tip.delete",
-    };
-    private static final int TIP_BASE = 0xFF8A9AA8;
-    private static final long TIP_FADE_MS = 450;
-    private static final long TIP_HOLD_MS = 3200;
-    private static final long TIP_STEP_MS = TIP_FADE_MS * 2 + TIP_HOLD_MS;
 
     // Banner popup size
     private static final int POPUP_PAD = 4;
     private static final int POPUP_W = BannerTextures.WIDTH + POPUP_PAD * 2;
     private static final int POPUP_H = BannerTextures.HEIGHT + POPUP_PAD * 2;
 
-    // Click and classic layout
+    // Clicks
     private static final long DOUBLE_CLICK_MS = 300;
-    private static final int CLASSIC_LIST_PADDING = 16;
-    private static final int CLASSIC_PANEL_W = 400;
-    private static final int CLASSIC_ROW_1 = 64;
-    private static final int CLASSIC_BUTTON_H = 18;
-    private static final int CLASSIC_GAP = 4;
 
     // Empty state text
     private static final String UNDERTALE_LINE = "But Nobody Came.";
@@ -167,13 +147,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private static double lastScroll;
     private static ResourceLocation lastSelectedId;
     private static String lastSearch = "";
-    private boolean classic;
-    private boolean tidy;
-    // Classic title and layout
-    private final long openedAt = System.currentTimeMillis();
-    private final FormerName classicFormerName = new FormerName();
-    private Component classicTitle;
-    private int classicTitleVersion = -1;
     private int listRowWidth = 320;
     private int listCenterX;
     // Search and music
@@ -191,11 +164,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private long hintSince;
 
     // Hint tip state
-    private int tipIndex;
-    private long tipStart = System.currentTimeMillis();
-    private int tipLeft;
-    private int tipRight;
-    // Panels and sidebar
     private GlassSidebar sidebar;
     private final InfoPane infoPane = new InfoPane(this);
     private final PanelSlide slide = new PanelSlide();
@@ -226,8 +194,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     // Sidebar rows
     private GlassSidebar.Row presetsRow;
     private GlassSidebar.Row addSectionRow;
-    private Button classicPresets;
-    private Button classicAddSection;
     // Frame and popup state
     private long frameNanos;
     private SectionCatalog.Entry popupEntry;
@@ -251,8 +217,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 .add(MenuTour.page("menu.clicks", MenuTour.Kind.PLAIN)
                         .pic(MenuTour.Pic.CLICKS, this::tourListSample)
                         .target(this::listRect)
-                        .anchor(() -> list == null ? null : list.rowRect(2))
-                        .when(() -> !classic))
+                        .anchor(() -> list == null ? null : list.rowRect(2)))
                 .add(MenuTour.page("menu.shortcuts", MenuTour.Kind.PLAIN)
                         .target(this::shortcutsRect)
                         .anchor(this::presetsRect))
@@ -323,22 +288,15 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private MenuTour.Rect presetsRect() {
-        if (classic) {
-            return MenuTour.Rect.of(classicPresets);
-        }
         return sidebar == null || presetsRow == null ? null : MenuTour.Rect.of(sidebar.rowBounds(presetsRow));
     }
 
     private MenuTour.Rect addSectionRect() {
-        if (classic) {
-            return MenuTour.Rect.of(classicAddSection);
-        }
         return sidebar == null || addSectionRow == null ? null : MenuTour.Rect.of(sidebar.rowBounds(addSectionRow));
     }
 
     private MenuTour.Rect shortcutsRect() {
-        return classic ? MenuTour.Rect.of(classicPresets)
-                : new MenuTour.Rect(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
+        return new MenuTour.Rect(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
     }
 
     private MenuTour.Rect arrowRect(boolean right) {
@@ -361,14 +319,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
         searchBox = null;
         devTray = null;
-        classic = Config.classicOrganizerLayout();
-        tidy = !classic && !Config.classicSectionListStyle();
-        if (classic) {
-            infoPage = null;
-            pane = null;
-        }
         musicButton = null;
-        if (classic || pane != null || editor != null || infoPage != null
+        if (pane != null || editor != null || infoPage != null
                 || !MusicNotificationSupport.showButton()) {
             musicOpen = false;
         }
@@ -383,155 +335,78 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         }
 
         if (editor != null) {
-            if (classic) {
-                editor = null;
-            } else {
-                layoutPanels();
-                if (!borrowed) {
-                    buildSidebar();
-                }
-                editor.embedInto(contentX, panelTop, contentW, panelBottom - panelTop, this::closeEditor);
-                editor.init(this.minecraft, this.width, this.height);
-                return;
+            layoutPanels();
+            if (!borrowed) {
+                buildSidebar();
             }
+            editor.embedInto(contentX, panelTop, contentW, panelBottom - panelTop, this::closeEditor);
+            editor.init(this.minecraft, this.width, this.height);
+            return;
         }
 
         double restoreScroll = list != null ? list.getScrollAmount() : lastScroll;
 
-        int listTop;
-        int listBottom;
+        // Panel layout
+        layoutPanels();
 
-        // Classic header buttons
-        if (classic) {
-            int panelW = Math.min(CLASSIC_PANEL_W, this.width - 60);
-            int panelX = (this.width - panelW) / 2;
-            int quarter = (panelW - CLASSIC_GAP * 3) / 4;
-            listRowWidth = panelW - CLASSIC_LIST_PADDING * 2;
-            listCenterX = this.width / 2;
+        int listTop = panelTop + GlassSidebar.TIDY_HEADER_H + 2;
+        int listBottom = panelBottom - 4;
 
-            classicAddSection = addRenderableWidget(Button.builder(
-                            Component.translatable("creativeretabbed.colors.addSection"),
-                            b -> {
-                                MenuTour.used(MenuTour.Spot.ADD_SECTION);
-                                ScreenNav.push(this, () -> new AddSectionScreen());
-                            })
-                    .bounds(panelX, CLASSIC_ROW_1, quarter, CLASSIC_BUTTON_H).build());
-            classicPresets = addRenderableWidget(Button.builder(
-                            Component.translatable("creativeretabbed.colors.presets"),
-                            b -> ScreenSwoosh.drill(() -> new PresetsScreen(this)))
-                    .bounds(panelX + quarter + CLASSIC_GAP, CLASSIC_ROW_1, quarter, CLASSIC_BUTTON_H).build());
-            addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.resetOrder"),
-                            b -> resetOrder())
-                    .bounds(panelX + (quarter + CLASSIC_GAP) * 2, CLASSIC_ROW_1, quarter, CLASSIC_BUTTON_H).build());
-            addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.resetAll"),
-                            b -> confirmResetAll())
-                    .bounds(panelX + panelW - quarter, CLASSIC_ROW_1, quarter, CLASSIC_BUTTON_H).build());
-            listTop = CLASSIC_ROW_1 + CLASSIC_BUTTON_H + 4;
-            if (PackDefaults.isActive()) {
-                addRenderableWidget(Button.builder(
-                                Component.translatable("creativeretabbed.colors.resetPack"),
-                                b -> confirmResetToPack())
-                        .bounds(panelX, listTop, panelW, CLASSIC_BUTTON_H)
-                        .tooltip(Tooltip.create(Component.translatable("creativeretabbed.colors.resetPack.tooltip")))
-                        .build());
-                listTop += CLASSIC_BUTTON_H + 4;
+        if (infoPage == null) {
+            // Search box, music button and dev tray
+            if (musicPane == null) {
+                musicPane = new MusicPane(this, this.font, false, false);
             }
-            staleSections = Config.staleSectionIds();
-            Button purge = addRenderableWidget(Button.builder(
-                            Component.translatable("creativeretabbed.colors.stale", staleSections.size()),
-                            b -> confirmPurgeStale())
-                    .bounds(panelX, listTop, panelW, CLASSIC_BUTTON_H)
-                    .tooltip(Tooltip.create(Component.translatable(staleSections.isEmpty()
-                            ? "creativeretabbed.colors.stale.none"
-                            : "creativeretabbed.colors.stale.tooltip")))
-                    .build());
-            purge.active = !staleSections.isEmpty();
-            listTop += CLASSIC_BUTTON_H + 4;
+            boolean music = MusicNotificationSupport.showButton();
+            searchX = contentX + GlassSidebar.TIDY_PAD;
+            searchY = panelTop + 8;
+            headerRight = contentX + contentW - TIDY_ROW_END;
+            int discX = headerRight - SEARCH_H;
+            int searchRight = headerRight
+                    - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0)
+                    - (DevMode.showsTools() ? TRAY_SIZE + MenuLayout.SPACE_WIDE : 0);
+            searchW = Math.max(60, searchRight - searchX);
+            buildSearchBox(searchX, searchY, searchW, SEARCH_H);
+            if (music) {
+                musicButton = addRenderableWidget(MusicPane.discButton(discX, searchY, SEARCH_H,
+                        this::musicShowing, b -> toggleMusic()));
+            }
             if (DevMode.showsTools()) {
-                addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.assignBanners"),
-                                b -> ScreenNav.push(this, BannerAssignmentScreen::new))
-                        .bounds(panelX, listTop, panelW, CLASSIC_BUTTON_H).build());
-                listTop += CLASSIC_BUTTON_H + 4;
+                devTray = new DevTray("organizer")
+                        .add(Component.translatable("creativeretabbed.banner.screenshot"),
+                                () -> screenshotSelected(false),
+                                () -> selectedEntry != null)
+                        .add(Component.translatable("creativeretabbed.banner.screenshot.text"),
+                                () -> screenshotSelected(true),
+                                () -> selectedEntry != null)
+                        .add(Component.translatable("creativeretabbed.banner.style.copy"),
+                                () -> ColorPickerScreen.copyStyleFrom(selectedEntry.id()),
+                                () -> selectedEntry != null)
+                        .add(Component.translatable("creativeretabbed.banner.style.paste"),
+                                () -> ColorPickerScreen.pasteStyleOnto(selectedEntry.id()),
+                                () -> selectedEntry != null
+                                        && ColorPickerScreen.hasCopiedStyle()
+                                        && ColorPickerScreen.styleEditable(selectedEntry.id()))
+                        .add(Component.translatable("creativeretabbed.devmode.previewWelcome"),
+                                popup::openWelcome);
+                devTray.layout(this.font, musicButton != null ? musicButton.getX() - 4 : headerRight,
+                        searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
             }
-            buildSearchBox(panelX, listTop, panelW, CLASSIC_BUTTON_H);
-            listTop += CLASSIC_BUTTON_H + 4;
-            listBottom = this.height - CLASSIC_BUTTON_H * 2 - 14;
         } else {
-            // Panel layout
-            layoutPanels();
-
-            listTop = panelTop + (tidy ? GlassSidebar.TIDY_HEADER_H + 2 : SEARCH_H + 12);
-            listBottom = panelBottom - 4;
-
-            if (infoPage == null) {
-                // Search box, music button and dev tray
-                if (musicPane == null) {
-                    musicPane = new MusicPane(this, this.font, false, false);
-                }
-                boolean music = MusicNotificationSupport.showButton();
-                searchX = contentX + listPad();
-                searchY = panelTop + (tidy ? 8 : 6);
-                headerRight = contentX + contentW - (tidy ? TIDY_ROW_END : LIST_PAD);
-                int discX = headerRight - SEARCH_H;
-                if (tidy) {
-                    int searchRight = headerRight
-                            - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0)
-                            - (DevMode.showsTools() ? TRAY_SIZE + MenuLayout.SPACE_WIDE : 0);
-                    searchW = Math.max(60, searchRight - searchX);
-                } else {
-                    searchW = Math.max(60, Math.min(SEARCH_MAX_W,
-                            contentW - LIST_PAD * 3 - 60 - (music ? SEARCH_H : 0)));
-                }
-                buildSearchBox(searchX, searchY, searchW, SEARCH_H);
-                if (music) {
-                    musicButton = addRenderableWidget(MusicPane.discButton(discX, searchY, SEARCH_H,
-                            this::musicShowing, b -> toggleMusic()));
-                }
-                if (DevMode.showsTools()) {
-                    devTray = new DevTray("organizer")
-                            .add(Component.translatable("creativeretabbed.banner.screenshot"),
-                                    () -> screenshotSelected(false),
-                                    () -> selectedEntry != null)
-                            .add(Component.translatable("creativeretabbed.banner.screenshot.text"),
-                                    () -> screenshotSelected(true),
-                                    () -> selectedEntry != null)
-                            .add(Component.translatable("creativeretabbed.banner.style.copy"),
-                                    () -> ColorPickerScreen.copyStyleFrom(selectedEntry.id()),
-                                    () -> selectedEntry != null)
-                            .add(Component.translatable("creativeretabbed.banner.style.paste"),
-                                    () -> ColorPickerScreen.pasteStyleOnto(selectedEntry.id()),
-                                    () -> selectedEntry != null
-                                            && ColorPickerScreen.hasCopiedStyle()
-                                            && ColorPickerScreen.styleEditable(selectedEntry.id()))
-                            .add(Component.translatable("creativeretabbed.devmode.previewWelcome"),
-                                    popup::openWelcome);
-                    devTray.layout(this.font, musicButton != null ? musicButton.getX() - 4 : headerRight,
-                            searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
-                }
-            } else {
-                // Info page contents
-                int infoTop = panelTop + MenuLayout.HEADER_TEXT - 7;
-                infoPane.setBounds(contentX, infoTop, contentW, panelBottom - INFO_PAD - infoTop);
-                infoPane.titleInset(backArrowX() - contentX + GlassArrow.W + 8);
-                infoPane.build(infoPage, this.font);
-            }
-
-            buildSidebar();
+            // Info page contents
+            int infoTop = panelTop + MenuLayout.HEADER_TEXT - 7;
+            infoPane.setBounds(contentX, infoTop, contentW, panelBottom - INFO_PAD - infoTop);
+            infoPane.titleInset(backArrowX() - contentX + GlassArrow.W + 8);
+            infoPane.build(infoPage, this.font);
         }
+
+        buildSidebar();
 
         listAreaTop = listTop;
         listAreaBottom = listBottom;
 
-        if (classic) {
-            int listW = Math.min(this.width, listRowWidth + CLASSIC_LIST_PADDING * 2);
-            list = new ColorList(this.minecraft, listW, listBottom - listTop, listTop, 24);
-            list.setX((this.width - listW) / 2);
-        } else {
-            int listW = contentW - 2;
-            list = new ColorList(this.minecraft, listW, listBottom - listTop, listTop,
-                    tidy ? TIDY_ROW_PITCH : 24);
-            list.setX(contentX + 1);
-        }
+        list = new ColorList(this.minecraft, contentW - 2, listBottom - listTop, listTop, TIDY_ROW_PITCH);
+        list.setX(contentX + 1);
 
         allEntries = new ArrayList<>(SectionCatalog.colorables());
         noSections = allEntries.isEmpty();
@@ -539,7 +414,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage == null && !musicShowing()) {
             addRenderableWidget(list);
         }
-        if (!classic && infoPage == null && musicPane != null) {
+        if (infoPage == null && musicPane != null) {
             musicPane.setBounds(contentX, listTop, contentW, listBottom - listTop, LIST_PAD);
         }
         list.setScrollAmount(restoreScroll);
@@ -560,29 +435,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (focusTab != null && !priming) {
             applyFocusTab();
         }
-
-        // Classic footer buttons
-        if (classic) {
-            int panelW = Math.min(CLASSIC_PANEL_W, this.width - 60);
-            int panelX = (this.width - panelW) / 2;
-            int styleX = panelX + (CLASSIC_BUTTON_H + CLASSIC_GAP) * 2;
-            int footerY = this.height - CLASSIC_BUTTON_H * 2 - 8;
-            addRenderableWidget(new ToolIconButton(panelX, footerY, CLASSIC_BUTTON_H, ToolGlyph.HEART,
-                    Component.translatable("creativeretabbed.colors.credits"),
-                    b -> ScreenNav.push(this, () -> new CreditsScreen()))
-                    .tint(GlassSidebar.HEART_TINT).badge(BannerNotices::total)
-                    .tooltip(Component.translatable("creativeretabbed.colors.credits")));
-            addRenderableWidget(new ToolIconButton(panelX + CLASSIC_BUTTON_H + CLASSIC_GAP, footerY,
-                    CLASSIC_BUTTON_H, ToolGlyph.BUG, Component.translatable("creativeretabbed.colors.bugReport"),
-                    b -> ScreenNav.push(this, () -> new BugReportScreen()))
-                    .tooltip(Component.translatable("creativeretabbed.colors.bugReport")));
-            addRenderableWidget(Button.builder(Component.translatable("creativeretabbed.colors.style"),
-                            b -> ScreenNav.push(this, () -> new AccentColorScreen()))
-                    .bounds(styleX, footerY, panelX + panelW - styleX, CLASSIC_BUTTON_H).build());
-            addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                    .bounds(panelX, this.height - CLASSIC_BUTTON_H - 4, panelW, CLASSIC_BUTTON_H).build());
-        }
-
     }
 
     // Search box
@@ -605,30 +457,20 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             lastSearch = s;
             refreshListEntries(0);
         });
-        if (classic) {
-            addRenderableWidget(searchBox);
-        } else {
-            searchBox.setBordered(false);
-            addWidget(searchBox);
-        }
+        searchBox.setBordered(false);
+        addWidget(searchBox);
     }
 
     // Panel layout
-    private int listPad() {
-        return tidy ? GlassSidebar.TIDY_PAD : LIST_PAD;
-    }
-
     private void layoutPanels() {
-        int outer = tidy ? TIDY_OUTER : OUTER;
-        int gap = tidy ? TIDY_OUTER : PANEL_GAP;
         sidebarW = GlassSidebar.widthFor(this.width);
         boolean sidebarRight = Config.colorsSidebarSide() == Config.SidebarSide.RIGHT;
-        panelTop = outer;
-        panelBottom = this.height - outer;
-        contentW = this.width - sidebarW - gap - SIDE_GUTTER * 2;
+        panelTop = TIDY_OUTER;
+        panelBottom = this.height - TIDY_OUTER;
+        contentW = this.width - sidebarW - TIDY_OUTER - SIDE_GUTTER * 2;
         sidebarX = sidebarRight ? this.width - SIDE_GUTTER - sidebarW : SIDE_GUTTER;
-        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + gap;
-        listRowWidth = tidy ? contentW - listPad() - TIDY_ROW_END : contentW - LIST_PAD * 2 - 2;
+        contentX = sidebarRight ? SIDE_GUTTER : SIDE_GUTTER + sidebarW + TIDY_OUTER;
+        listRowWidth = contentW - GlassSidebar.TIDY_PAD - TIDY_ROW_END;
         if (borrowed) {
             contentX = (this.width - contentW) / 2;
         }
@@ -637,7 +479,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Music pane
     private boolean musicShowing() {
-        return !classic && musicOpen && musicPane != null && pane == null && editor == null && infoPage == null;
+        return musicOpen && musicPane != null && pane == null && editor == null && infoPage == null;
     }
 
     private void toggleMusic() {
@@ -684,10 +526,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private void openEmbedded(Supplier<ColorEditorScreen> next) {
-        if (classic) {
-            ScreenSwoosh.drill(next::get);
-            return;
-        }
         if (editor != null) {
             editor.leaveEmbedded();
             editor = null;
@@ -723,7 +561,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private ResourceLocation sidebarHub() {
-        if (classic || editor != null || musicShowing() || list == null || !searchQuery.trim().isEmpty()) {
+        if (editor != null || musicShowing() || list == null || !searchQuery.trim().isEmpty()) {
             return selectedId;
         }
         return list.hubInView();
@@ -779,12 +617,12 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Pane state helpers
     private boolean devTrayLive() {
-        return devTray != null && !classic && !priming && pane == null && editor == null && infoPage == null
+        return devTray != null && !priming && pane == null && editor == null && infoPage == null
                 && !musicShowing();
     }
 
     private boolean paneOpen() {
-        return !classic && (pane != null || editor != null || infoPage != null);
+        return pane != null || editor != null || infoPage != null;
     }
 
     private int backArrowX() {
@@ -862,8 +700,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                             Component.translatable("creativeretabbed.settings.openFolder"));
         }
-
-        sidebar.tidy(tidy);
 
         List<GlassSidebar.Row> jump = sidebar.jumpRows();
         jump.clear();
@@ -998,20 +834,12 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private void openEditor(SectionCatalog.Entry entry) {
-        MenuTour.used(MenuTour.Spot.EDIT_BANNER, classic);
-        if (classic) {
-            BannerEditor.open(this, entry.id(), entry.name(), entry.parent());
-            return;
-        }
+        MenuTour.used(MenuTour.Spot.EDIT_BANNER);
         openEmbedded(() -> ColorEditorScreen.open(entry.id(), entry.name(), entry.parent()));
     }
 
     private void openHighlightEditor(ResourceLocation tabId, Component title) {
-        if (classic) {
-            BannerEditor.openHighlight(this, tabId, title);
-            return;
-        }
-        openEmbedded(() -> new ColorPickerScreen(tabId, title, true, true));
+        openEmbedded(() -> new ColorPickerScreen(tabId));
     }
 
     private void clearSearch() {
@@ -1060,7 +888,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
-        if (!classic && !priming) {
+        if (!priming) {
             GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
         }
     }
@@ -1137,24 +965,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return;
         }
 
-        if (classic) {
-            if (classicTitle == null || classicTitleVersion != TitleThemes.version()) {
-                classicTitleVersion = TitleThemes.version();
-                classicTitle = TitleThemes.apply("creative",
-                        Component.literal(container.getModInfo().getDisplayName()));
-            }
-            FormattedCharSequence titleText = classicTitle.getVisualOrderText();
-            int nameW = this.font.width(titleText);
-            int nameX = this.width / 2 - nameW / 2;
-            g.drawString(this.font, titleText, nameX, 16, 0xFFE4E4E4, true);
-            TitleShine.glint(g, this.font, titleText, nameX, 16, 0xFFE4E4E4,
-                    System.currentTimeMillis() - openedAt);
-            classicFormerName.update(GlassSidebar.inside(mouseX, mouseY, nameX - 2, 14,
-                    nameW + 4, 12 + classicFormerName.extraHeight()));
-            classicFormerName.draw(g, this.font, nameX, 27, nameX + nameW, true, true);
-            g.drawCenteredString(this.font, Component.translatable("creativeretabbed.colors.hint"),
-                    this.width / 2, 38, 0xFFAAAAAA);
-        } else if (infoPage != null) {
+        if (infoPage != null) {
             sidebar.layout();
             sidebar.render(g, this.font, mouseX, mouseY);
             slide.begin(g);
@@ -1203,7 +1014,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return;
         }
         Component tip = hoverPreviewTooltip;
-        if (tip == null && !classic && sidebar != null) {
+        if (tip == null && sidebar != null) {
             tip = sidebar.hoverTip();
         }
         if (tip != null) {
@@ -1218,7 +1029,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         });
     }
 
-    // Content chrome and hint tip
+    // Content chrome
     private void renderContentChrome(GuiGraphics g, int mouseX, int mouseY) {
         if (searchBox != null) {
             GlassSkin.textField(g, searchX, searchY, searchW, SEARCH_H, searchBox.isFocused());
@@ -1228,87 +1039,12 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             searchBox.setWidth(searchW - 24);
             searchBox.render(g, mouseX, mouseY, 0f);
         }
-
-        int textY = searchY + (SEARCH_H - 8) / 2;
-        if (!noSections && !musicShowing() && !tidy) {
-            renderTip(g, mouseX, mouseY, textY);
-        } else {
-            tipLeft = 0;
-            tipRight = 0;
-        }
-    }
-
-    private void renderTip(GuiGraphics g, int mouseX, int mouseY, int textY) {
-        int left = searchX + searchW + 8;
-        boolean toolsRight = devTray != null || (musicButton != null && musicButton.visible);
-        int right = (devTray != null ? devTray.left()
-                : toolsRight ? musicButton.getX() : headerRight) - (!tidy ? 6 : toolsRight ? 10 : 0);
-        if (right - left < 40) {
-            tipLeft = 0;
-            tipRight = 0;
-            return;
-        }
-
-        long now = System.currentTimeMillis();
-        float fade = 1f;
-        if (Config.animOn(Config.ANIM_CONTROL_TIPS)) {
-            while (now - tipStart >= TIP_STEP_MS) {
-                tipStart += TIP_STEP_MS;
-                tipIndex = (tipIndex + 1) % TIP_KEYS.length;
-            }
-            long phase = now - tipStart;
-            if (phase < TIP_FADE_MS) {
-                fade = phase / (float) TIP_FADE_MS;
-            } else if (phase > TIP_FADE_MS + TIP_HOLD_MS) {
-                fade = (TIP_STEP_MS - phase) / (float) TIP_FADE_MS;
-            }
-        } else {
-            tipStart = now;
-        }
-
-        Component tip = Component.translatable(TIP_KEYS[tipIndex]);
-        int width = this.font.width(tip);
-        if (width > right - left) {
-            tipLeft = 0;
-            tipRight = 0;
-            return;
-        }
-        int centerX = tidy ? right - width / 2 : (left + right) / 2;
-        tipLeft = centerX - width / 2 - 4;
-        tipRight = centerX + width / 2 + 4;
-
-        boolean hovered = overTip(mouseX, mouseY);
-        int alpha = Math.round((hovered ? 0xFF : 0xC0) * Mth.clamp(fade, 0f, 1f));
-        if (alpha < 8) {
-            return;
-        }
-        int color = MenuSkin.mixColor(MenuSkin.tint(TIP_BASE), GlassSkin.accent(), hovered ? 0.85f : 0.55f);
-        g.drawCenteredString(this.font, tip, centerX, textY, (alpha << 24) | (color & 0x00FFFFFF));
-    }
-
-    static void drawTourTip(GuiGraphics g, Font font, int left, int right, int y) {
-        Component tip = Component.translatable(TIP_KEYS[0]);
-        if (font.width(tip) > right - left) {
-            return;
-        }
-        int color = MenuSkin.mixColor(MenuSkin.tint(TIP_BASE), GlassSkin.accent(), 0.55f);
-        g.drawCenteredString(font, tip, (left + right) / 2, y, (0xC0 << 24) | (color & 0x00FFFFFF));
-    }
-
-    private boolean overTip(double mouseX, double mouseY) {
-        return tipRight > tipLeft && mouseX >= tipLeft && mouseX < tipRight
-                && mouseY >= searchY && mouseY < searchY + SEARCH_H;
-    }
-
-    private void nextTip() {
-        tipIndex = (tipIndex + 1) % TIP_KEYS.length;
-        tipStart = System.currentTimeMillis();
     }
 
     // Panels held during menu switches
     @Override
     public List<SwooshPanels.Panel> swooshPanels() {
-        if (classic || priming) {
+        if (priming) {
             return List.of();
         }
         if (borrowed) {
@@ -1429,7 +1165,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Empty state
     private void renderEmptyState(GuiGraphics g) {
-        int centerX = tidy ? listCenterX : this.width / 2;
+        int centerX = listCenterX;
         int y = listAreaTop + (listAreaBottom - listAreaTop) / 2 - 4;
         if (konamiTriggeredMillis != 0) {
             if (System.currentTimeMillis() - konamiTriggeredMillis >= KONAMI_CLOSE_DELAY_MS) {
@@ -1556,7 +1292,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (popup.mouseDragged(mouseY)
-                || (!classic && sidebar != null && sidebar.mouseDragged(mouseY))) {
+                || (sidebar != null && sidebar.mouseDragged(mouseY))) {
             return true;
         }
         if (pane != null) {
@@ -1611,7 +1347,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return editor.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
                     || (sidebar != null && sidebar.mouseScrolled(mouseX, mouseY, scrollY));
         }
-        if (!classic && !priming && sidebar != null && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
+        if (!priming && sidebar != null && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
             return true;
         }
         if (infoPage != null) {
@@ -1647,7 +1383,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             closeOpenPane();
             return true;
         }
-        if (button == 0 && !classic && !borrowed && sideArrowClicked(mouseX, mouseY)) {
+        if (button == 0 && !borrowed && sideArrowClicked(mouseX, mouseY)) {
             return true;
         }
 
@@ -1676,27 +1412,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             }
             cancelRename();
         }
-        if (button == 0 && classic && sideArrowClicked(mouseX, mouseY)) {
-            return true;
-        }
-
-        // Title theme toggle
-        if (button == 0 && classic && classicTitle != null && TitleThemes.hasLook("creative")) {
-            int nameW = this.font.width(classicTitle);
-            if (GlassSidebar.inside(mouseX, mouseY, this.width / 2 - nameW / 2 - 2, 14, nameW + 4, 12)) {
-                Feedback.click();
-                TitleThemes.toggle();
-                return true;
-            }
-        }
-
-        // Sidebar and hint tip
-        if (!classic && button == 0 && sidebar != null && sidebar.mouseClicked(mouseX, mouseY)) {
-            return true;
-        }
-        if (!classic && button == 0 && infoPage == null && pane == null && editor == null
-                && overTip(mouseX, mouseY)) {
-            nextTip();
+        // Sidebar
+        if (button == 0 && sidebar != null && sidebar.mouseClicked(mouseX, mouseY)) {
             return true;
         }
 
@@ -1716,10 +1433,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             MenuTour.used(MenuTour.Spot.SETTINGS_ARROW);
             ScreenSwoosh.pull(() -> {
                 leaveEditor();
-                return classic
-                        ? new ClassicSettingsScreen(this, container)
-                        : new AllSettingsScreen(this, container);
-            }, !classic);
+                return new AllSettingsScreen(this, container);
+            }, true);
             return true;
         }
         if (GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height)) {
@@ -1728,7 +1443,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             ScreenSwoosh.push(() -> {
                 leaveEditor();
                 return new TabStudioScreen(this);
-            }, !classic);
+            }, true);
             return true;
         }
         return false;
@@ -1752,17 +1467,14 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private int rowButtonH() {
-        return tidy ? TIDY_BUTTON_H : 20;
+        return TIDY_BUTTON_H;
     }
 
     private int rowButtonGap() {
-        return tidy ? TIDY_BUTTON_GAP : 2;
+        return TIDY_BUTTON_GAP;
     }
 
     private Button rowButton(Component label, int width, Button.OnPress press) {
-        if (classic) {
-            return Button.builder(label, press).size(width, 20).build();
-        }
         return GlassButton.of(label, press).size(width, rowButtonH()).build();
     }
 
@@ -2156,14 +1868,13 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         private static final int GHOST_BG = 0xB0101016;
         private static final int GHOST_BORDER = 0x60FFFFFF;
         private static final int SUB_INDENT = 14;
-        private static final int SUB_LINE_X = 6;
         private static final int SUB_LINE_FADE = 10;
         static final int PREVIEW_W = 48;
         private static final int SLIVER_LINE_OVERLAP = 3;
         private static final int PACK_TAG_COLOR = 0xFFB79CF0;
 
         private int subLineX() {
-            return SectionColorsScreen.this.tidy ? 2 : SUB_LINE_X;
+            return 2;
         }
 
         // Construction
@@ -2305,8 +2016,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
         @Override
         public int getRowLeft() {
-            return SectionColorsScreen.this.tidy
-                    ? SectionColorsScreen.this.contentX + listPad() : super.getRowLeft();
+            return SectionColorsScreen.this.contentX + GlassSidebar.TIDY_PAD;
         }
 
         @Override
@@ -2552,11 +2262,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     this.edit = SectionColorsScreen.this.rowButton(editLabel, 44,
                             b -> SectionColorsScreen.this.openEditor(data));
                 }
-                this.tab = sliver && !SectionColorsScreen.this.classic
-                        && BannerEditor.isEditableInTabCreator(entry.id())
+                this.tab = sliver && BannerEditor.isEditableInTabCreator(entry.id())
                                 ? SectionColorsScreen.this.rowButton(
                                         Component.translatable("creativeretabbed.colors.panel.tabCreator"),
-                                        SectionColorsScreen.this.tidy ? 44 : 34,
+                                        44,
                                         b -> BannerEditor.openInTabCreator(SectionColorsScreen.this, data.id()))
                                 : null;
             }
@@ -2574,8 +2283,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             // Sliver rendering
             private void renderSliver(GuiGraphics g, int left, int rowTop, int rowWidth, int rowHeight,
                     int mouseX, int mouseY, float alpha, boolean hovered) {
-                boolean tidy = SectionColorsScreen.this.tidy;
-                int top = tidy && !ColorList.this.renderingGhost ? rowTop + TIDY_GROUP_DROP : rowTop;
+                int top = !ColorList.this.renderingGhost ? rowTop + TIDY_GROUP_DROP : rowTop;
                 Integer highlight = Config.highlightColorFor(data.id());
                 int accent = highlight != null ? (0xFF000000 | (highlight & 0x00FFFFFF)) : GlassSkin.accent();
 
@@ -2592,23 +2300,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     actionX = tab.getX();
                 }
 
-                if (SectionColorsScreen.this.classic) {
-                    int band = highlight != null ? (0x2A << 24) | (highlight & 0x00FFFFFF)
-                            : MenuSkin.accent(0x2AFFFFFF);
-                    int divider = highlight != null ? (0x60 << 24) | (highlight & 0x00FFFFFF)
-                            : MenuSkin.accent(0x60FFFFFF);
-                    g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(band, alpha));
-                    g.fill(left, top, left + rowWidth, top + 1, mulAlpha(divider, alpha));
-                    int bandTextY = top + (rowHeight - 8) / 2;
-                    int bandNameX = left + PREVIEW_W + 8;
-                    g.drawString(font, boldFitting(tabTitle().getString(), actionX - 10 - bandNameX), bandNameX,
-                            bandTextY, mulAlpha(0xFFFFFFFF, alpha), false);
-                } else {
-                    Component label = boldFitting(tabTitle().getString(), Math.max(0, actionX - 10 - left));
-                    TwoToneText.draw(g, font, label, left, tidy ? top + (rowHeight - 8) / 2 : top + rowHeight - 14, mulAlpha(accent, alpha),
-                            mulAlpha(MenuSkin.mixColor(accent, 0xFF000000, HEADER_TONE), alpha),
-                            5f / 9f, GlassSkin.shadow());
-                }
+                Component label = boldFitting(tabTitle().getString(), Math.max(0, actionX - 10 - left));
+                TwoToneText.draw(g, font, label, left, top + (rowHeight - 8) / 2, mulAlpha(accent, alpha),
+                        mulAlpha(MenuSkin.mixColor(accent, 0xFF000000, HEADER_TONE), alpha),
+                        5f / 9f, GlassSkin.shadow());
 
                 if (!ColorList.this.renderingGhost) {
                     int lineColor = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF)
@@ -2630,7 +2325,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 if (Screen.hasShiftDown() && hovered && !ColorList.this.renderingGhost) {
                     g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(0x80AA2E24, alpha));
                 }
-                if (tidy && hovered && mouseX < actionX - SectionColorsScreen.this.rowButtonGap()) {
+                if (hovered && mouseX < actionX - SectionColorsScreen.this.rowButtonGap()) {
                     hoverRowHint();
                 }
             }
@@ -2802,7 +2497,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 if (super.mouseClicked(mouseX, mouseY, button)) {
                     return true;
                 }
-                if (button == 0 && !SectionColorsScreen.this.classic && !Screen.hasShiftDown() && !Screen.hasControlDown()) {
+                if (button == 0 && !Screen.hasShiftDown() && !Screen.hasControlDown()) {
                     boolean sameRow = data.id().equals(SectionColorsScreen.this.lastClickId)
                             && System.currentTimeMillis() - SectionColorsScreen.this.lastClickMillis < DOUBLE_CLICK_MS;
                     SectionColorsScreen.this.lastClickId = data.id();
@@ -2949,10 +2644,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     return;
                 }
 
-                if (!ColorList.this.renderingGhost && !SectionColorsScreen.this.classic
+                if (!ColorList.this.renderingGhost
                         && data.id().equals(SectionColorsScreen.this.selectedId)) {
                     int selAccent = GlassSkin.accent();
-                    int selLeft = SectionColorsScreen.this.tidy ? left - TIDY_SELECT_INSET : left;
+                    int selLeft = left - TIDY_SELECT_INSET;
                     g.fill(selLeft, top, left + rowWidth, top + rowHeight, MenuSkin.fade(selAccent, 0.14f));
                     g.fill(selLeft, top, selLeft + 2, top + rowHeight, selAccent);
                 }
@@ -3012,13 +2707,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                         }
                     }
                 } else {
-                    int previewW = SectionColorsScreen.this.tidy
-                            ? Mth.clamp(rowWidth - SUB_INDENT - 44 - 10 - 8 - TIDY_NAME_ROOM,
-                                    PREVIEW_W, BannerTextures.WIDTH)
-                            : PREVIEW_W;
+                    int previewW = Mth.clamp(rowWidth - SUB_INDENT - 44 - 10 - 8 - TIDY_NAME_ROOM,
+                            PREVIEW_W, BannerTextures.WIDTH);
                     int th = BannerTextures.HEIGHT;
                     int ty = top + (rowHeight - th) / 2;
-                    String previewTooltip;
                     int previewX1;
                     int previewY1;
                     int previewX2;
@@ -3037,12 +2729,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                                     BannerAnimation.sheetHeight(tex));
                             g.setColor(1f, 1f, 1f, 1f);
                         }
-                        previewTooltip = Component.translatable("creativeretabbed.banner.mode.image").getString();
                     } else {
                         ColorSpec bannerSpec = opaqueSpec(Config.bannerColorFor(data.id()));
                         g.fill(contentLeft - 1, ty - 1, contentLeft + previewW + 1, ty + th + 1, mulAlpha(0xFF000000, alpha));
                         BannerFill.draw(g, contentLeft, ty, contentLeft + previewW, ty + th, mulAlphaSpec(bannerSpec, alpha));
-                        previewTooltip = Config.formatColorSpec(bannerSpec, true);
                     }
                     previewX1 = contentLeft - 1;
                     previewY1 = ty - 1;
@@ -3051,9 +2741,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
                     if (!ColorList.this.renderingGhost && mouseX >= previewX1 && mouseX < previewX2
                             && mouseY >= previewY1 && mouseY < previewY2) {
-                        if (SectionColorsScreen.this.classic) {
-                            SectionColorsScreen.this.hoverPreviewTooltip = Component.literal(previewTooltip);
-                        } else if (previewW < BannerTextures.WIDTH) {
+                        if (previewW < BannerTextures.WIDTH) {
                             SectionColorsScreen.this.popupEntry = data;
                         }
                     }
@@ -3090,7 +2778,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 if (Screen.hasShiftDown() && hovered && !data.tabOwned()) {
                     g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(0x80AA2E24, alpha));
                 }
-                if (SectionColorsScreen.this.tidy && hovered && popupEntry != data
+                if (hovered && popupEntry != data
                         && mouseX >= contentLeft && mouseX < actionX - SectionColorsScreen.this.rowButtonGap()) {
                     hoverRowHint();
                 }

@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
 import com.sockywocky.creativeretabbed.client.SlotHighlight;
 import com.sockywocky.creativeretabbed.client.SmoothGrid;
@@ -64,7 +63,7 @@ public class AbstractContainerScreenMixin {
             require = 0)
     private void creativeretabbed$cachedSlotIcon(GuiGraphics guiGraphics, ItemStack stack, int x, int y, int seed,
             Operation<Void> original) {
-        if (!((Object) this instanceof CreativeModeInventoryScreen) || !IconAtlas.draw(guiGraphics, stack, x, y, Config.IconSurface.CREATIVE_GRID)) {
+        if (!((Object) this instanceof CreativeModeInventoryScreen) || !IconAtlas.draw(guiGraphics, stack, x, y)) {
             original.call(guiGraphics, stack, x, y, seed);
         }
     }

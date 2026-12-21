@@ -1,6 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
 
-import com.sockywocky.creativeretabbed.Config;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,9 +18,6 @@ public abstract class ColorEditorScreen extends Screen {
 
     // Factory
     public static ColorEditorScreen open(ResourceLocation id, Component sectionName, boolean isMainTab) {
-        if (Config.classicColorEditor()) {
-            return new ColorPickerScreen(id, sectionName, isMainTab);
-        }
         return new LayerEditorScreen(id, sectionName, isMainTab);
     }
 

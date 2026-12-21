@@ -17,7 +17,6 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.sockywocky.creativeretabbed.AtomicFiles;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphics;
@@ -35,17 +34,6 @@ public final class BannerScreenshot {
     // Folder access
     private static Path folder(Minecraft mc) {
         return mc.gameDirectory.toPath().resolve("screenshots").resolve("banner screenshots");
-    }
-
-    public static void openFolder() {
-        try {
-            Path dir = folder(Minecraft.getInstance());
-            Files.createDirectories(dir);
-            Util.getPlatform().openPath(dir);
-        } catch (IOException e) {
-            ReTabbed.LOGGER.warn("[CRT] failed to open banner screenshots folder", e);
-            Feedback.error(Component.translatable("creativeretabbed.banner.screenshot.folderFailed"));
-        }
     }
 
     // Crop region

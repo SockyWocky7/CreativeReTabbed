@@ -245,15 +245,9 @@ public class Config {
     public static final ModConfigSpec.EnumValue<IndexPanelStyle> INDEX_PANEL_STYLE = BUILDER
             .comment("Where the creative menu lists a tab's sections: INTEGRATED (default) swaps the scrollbar",
                     "for the section list, opened from a title bar button; CLASSIC opens the 1.5 sidebar on",
-                    "the left of the menu from a button in its top-left corner. Always matches",
-                    "classicSectionSidebar. Takes effect the next time the creative menu opens.")
+                    "the left of the menu from a button in its top-left corner. Takes effect the next",
+                    "time the creative menu opens.")
             .defineEnum("indexPanelStyle", IndexPanelStyle.INTEGRATED);
-
-    public static final ModConfigSpec.BooleanValue GRID_BRIDGE = BUILDER
-            .comment("Draw the one-pixel lines that bridge the gaps the item grid leaves along the top and",
-                    "bottom of a section banner. Their colors are taken from the creative menu's own",
-                    "texture, so they follow a resource pack; turn this off to leave the grid untouched.")
-            .define("gridBridge", true);
 
     public static final ModConfigSpec.BooleanValue SHOW_COLLAPSE_TOGGLE = BUILDER
             .comment("Show Fancy Tab Sections' collapse/expand button on each banner. Off by default.")
@@ -283,14 +277,6 @@ public class Config {
                     "menu opens.")
             .define("fabricPageArrows", true);
 
-    public enum ToolsLook { NORMAL, ALTERNATE }
-
-    public static final ModConfigSpec.EnumValue<ToolsLook> CREATIVE_TOOLS_LOOK = BUILDER
-            .comment("Icon set of the creative menu's search, edit and section list buttons: NORMAL (default) or",
-                    "ALTERNATE. Both follow the resource pack: buttons come from its Fabric page arrows and the",
-                    "search box from its tab_item_search.png, otherwise they are recolored from the menu palette.")
-            .defineEnum("creativeToolsLook", ToolsLook.NORMAL);
-
     public static final ModConfigSpec.BooleanValue SMOOTH_CREATIVE_GRID = BUILDER
             .comment("Glide the creative item grid and its section banners between rows when scrolling, like the",
                     "section sidebar. Off snaps a whole row per wheel notch, as vanilla does. Follows the Smooth",
@@ -301,12 +287,6 @@ public class Config {
             .comment("Scroll EMI's item lists by rows with a glide instead of flipping whole pages. Off gives EMI its",
                     "own paging back. Follows the Smooth Scrolling animation toggle too.")
             .define("recipeViewerSmoothScroll", true);
-
-    public static final ModConfigSpec.BooleanValue CLASSIC_SECTION_SIDEBAR = BUILDER
-            .comment("Use the 1.5 section sidebar on the left of the creative menu instead of the section rail,",
-                    "which widens the scrollbar and swaps it for the section list on button press.",
-                    "Always matches indexPanelStyle. Takes effect the next time the creative menu opens.")
-            .define("classicSectionSidebar", false);
 
     public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_COLOR = BUILDER
             .comment("Color of the highlight on a hovered slot in the creative menu and in JEI, EMI and REI, as",
@@ -319,26 +299,6 @@ public class Config {
         BUILDER.comment("This mod's own screens: the section list, tab studio, arranger and editors.")
                 .push("menus");
     }
-
-    public static final ModConfigSpec.BooleanValue CLASSIC_ORGANIZER_LAYOUT = BUILDER
-            .comment("Use the classic (pre-1.3) organizer menu: centered column, per-row Edit button, no search or sidebar.")
-            .define("classicOrganizerLayout", false);
-
-    public static final ModConfigSpec.BooleanValue CLASSIC_SECTION_LIST_STYLE = BUILDER
-            .comment("Use the older, tighter spacing in the section list menu.",
-                    "Ignored by the classic organizer layout.")
-            .define("classicSectionListStyle", false);
-
-    public static final ModConfigSpec.BooleanValue CLASSIC_COLOR_EDITOR = BUILDER
-            .comment("Use the classic banner color editor (two-stop gradients, cycle buttons) instead of the",
-                    "layered editor. Layered gradients saved by the new editor are kept but shown as their",
-                    "nearest classic equivalent while this is on.")
-            .define("classicColorEditor", false);
-
-    public static final ModConfigSpec.BooleanValue CLASSIC_TAB_EDITOR = BUILDER
-            .comment("Use the classic tab editor (header and footer rows) instead of the top bar or side bar",
-                    "layouts.")
-            .define("classicTabEditor", false);
 
     public enum TabEditorLayout { TOP_BAR, SIDE_BAR }
 
@@ -387,11 +347,6 @@ public class Config {
                     "replaces menuAccentHue and menuAccentSaturationDefault. -1 means no color is picked.")
             .defineInRange("menuAccentColor", -1, -1, 0xFFFFFF);
 
-    public static final ModConfigSpec.BooleanValue BANNER_EDITOR_PREVIEW_TOP = BUILDER
-            .comment("Where the banner preview sits in the editor: true = under the title, false = above",
-                    "the OK/Cancel buttons.")
-            .define("bannerEditorPreviewTop", false);
-
     public static final ModConfigSpec.BooleanValue ORGANIZER_BANNER_ROWS = BUILDER
             .comment("Show each section in the section list as its full banner, the way it looks in the",
                     "creative menu, instead of a small preview with the name beside it.")
@@ -401,11 +356,6 @@ public class Config {
             .comment("Holiday and event colors on the menu titles, set from the mod's GitHub. Clicking any",
                     "menu title also turns this on or off.")
             .define("seasonalTitles", true);
-
-    public static final ModConfigSpec.IntValue GRADIENT_CELL_SIZE = BUILDER
-            .comment("Pixel chunkiness of the hue/saturation/value gradients in the banner editor. 1 =",
-                    "smooth, higher = blockier.")
-            .defineInRange("gradientCellSize", 5, 1, 20);
 
     // Config group: performance
     static {
@@ -418,30 +368,6 @@ public class Config {
             .comment("Render each item icon once into a cached texture instead of rebuilding its model every",
                     "frame. Large item grids get much faster. Turn this off if icons look wrong.")
             .define("cacheItemIcons", true);
-
-    public static final ModConfigSpec.BooleanValue CACHE_ICONS_CREATIVE = BUILDER
-            .comment("Use the icon cache for the item grid in the creative menu.")
-            .define("cacheIconsCreative", true);
-
-    public static final ModConfigSpec.BooleanValue CACHE_ICONS_TABS = BUILDER
-            .comment("Use the icon cache for the tab icons in the creative menu.")
-            .define("cacheIconsTabs", true);
-
-    public static final ModConfigSpec.BooleanValue CACHE_ICONS_STUDIO = BUILDER
-            .comment("Use the icon cache for the item library and section contents in Tab Studio.")
-            .define("cacheIconsStudio", true);
-
-    public static final ModConfigSpec.BooleanValue CACHE_ICONS_JEI = BUILDER
-            .comment("Use the icon cache for item icons in Just Enough Items.")
-            .define("cacheIconsJei", true);
-
-    public static final ModConfigSpec.BooleanValue CACHE_ICONS_EMI = BUILDER
-            .comment("Use the icon cache for item icons in EMI.")
-            .define("cacheIconsEmi", true);
-
-    public static final ModConfigSpec.BooleanValue CACHE_ICONS_REI = BUILDER
-            .comment("Use the icon cache for item icons in Roughly Enough Items.")
-            .define("cacheIconsRei", true);
 
     // Config group: online
     static {
@@ -505,26 +431,6 @@ public class Config {
     public static final ModConfigSpec.BooleanValue SFX_ENABLED = BUILDER
             .comment("Master switch for every sound below. Off keeps this mod's menus silent.")
             .define("allSounds", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_SLIDERS = BUILDER
-            .comment("A soft tick as a slider or color picker moves.")
-            .define("sliderSounds", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_DRAG = BUILDER
-            .comment("Clicks when you pick something up to drag, move it past each slot, and drop it.")
-            .define("dragSounds", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_SNAP = BUILDER
-            .comment("A click when the tab editor's split bar settles on a column, or an item enters the bin.")
-            .define("snapSounds", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_PICKUP = BUILDER
-            .comment("A pop for each item you add or sweep up in the tab editor, rising in pitch.")
-            .define("pickupSounds", true);
-
-    public static final ModConfigSpec.BooleanValue SFX_DELETE = BUILDER
-            .comment("A thunk when you delete a page in the Tab Arranger or bin something in the tab editor.")
-            .define("deleteSounds", true);
 
     static {
         BUILDER.pop();
@@ -593,14 +499,6 @@ public class Config {
                     "mouse leaves.",
                     "Off snaps it on and off as vanilla does.")
             .define("itemHighlightFade", true);
-
-    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_FADE_IN_MS = BUILDER
-            .comment("How long the slot highlight takes to fade in, in milliseconds.")
-            .defineInRange("itemHighlightFadeInMs", 70, 0, 10000);
-
-    public static final ModConfigSpec.IntValue ITEM_HIGHLIGHT_FADE_OUT_MS = BUILDER
-            .comment("How long the slot highlight takes to fade out, in milliseconds.")
-            .defineInRange("itemHighlightFadeOutMs", 180, 0, 10000);
 
     static {
         BUILDER.pop();
@@ -745,15 +643,6 @@ public class Config {
             .defineListAllowEmpty("tabOrder", List.of(), () -> "somemod:main", Config::isValidTabId);
 
     // Saved flags and hints
-    public static final ModConfigSpec.BooleanValue BANNER_DRAW_DIAGNOSTICS = BUILDER
-            .comment("Logs one line per section the first time its banner is drawn: which texture was bound,",
-                    "how many frames it has, and the colors in play. For chasing a banner that will not show.")
-            .define("bannerDrawDiagnostics", false);
-
-    public static final ModConfigSpec.BooleanValue EDITOR_HINT_SEEN = BUILDER
-            .comment("Set once the banner editor's preview hint is dismissed. Turn off to show it again.")
-            .define("editorHintSeen", false);
-
     public static final ModConfigSpec.BooleanValue TAB_GROUPS_MIGRATED = BUILDER
             .comment("Set once each tab has its own section on top.")
             .define("tabGroupsMigrated", false);
@@ -861,6 +750,11 @@ public class Config {
             .comment("Load community banners, pools and text boxes from the project folder instead of",
                     "the downloaded cache. Only works when the game runs from source.")
             .define("localTesting", false);
+
+    public static final ModConfigSpec.BooleanValue BANNER_DRAW_DIAGNOSTICS = BUILDER
+            .comment("Logs one line per section the first time its banner is drawn: which texture was bound,",
+                    "how many frames it has, and the colors in play. For chasing a banner that will not show.")
+            .define("bannerDrawDiagnostics", false);
 
     public static final ModConfigSpec.BooleanValue DEV_UNLOCKED = BUILDER
             .comment("Remembers that dev mode was unlocked, so it stays on after a restart.")
@@ -1700,7 +1594,7 @@ public class Config {
     }
 
     public static boolean bannerDrawDiagnostics() {
-        return BANNER_DRAW_DIAGNOSTICS.get();
+        return DEV_UNLOCKED.get() && BANNER_DRAW_DIAGNOSTICS.get();
     }
 
     private static List<? extends String> effectiveSectionOrder() {
@@ -1805,10 +1699,6 @@ public class Config {
         return lookupValue(BANNERS.get(), id) != null;
     }
 
-    public static boolean hasBanner(ResourceLocation id) {
-        return bannerRefFor(id) != null;
-    }
-
     // Tinted text boxes
     public static boolean tintedTextBoxFor(ResourceLocation id) {
         Boolean override = lookupBoolean(TEXT_BOX_SECTIONS.get(), id);
@@ -1847,38 +1737,14 @@ public class Config {
         return SHOW_COLLAPSE_TOGGLE.get();
     }
 
-    public static boolean gridBridge() {
-        return GRID_BRIDGE.get();
-    }
-
     public static boolean stickySectionBanners() {
         return STICKY_SECTION_BANNERS.get();
     }
 
     // Icon cache
-    public enum IconSurface { CREATIVE_GRID, CREATIVE_TABS, TAB_STUDIO, JEI, EMI, REI }
-
     public static boolean cacheItemIcons() {
         try {
             return !SPEC.isLoaded() || CACHE_ITEM_ICONS.get();
-        } catch (Throwable t) {
-            return true;
-        }
-    }
-
-    public static boolean cacheIcons(IconSurface surface) {
-        try {
-            if (!SPEC.isLoaded()) {
-                return true;
-            }
-            return CACHE_ITEM_ICONS.get() && switch (surface) {
-                case CREATIVE_GRID -> CACHE_ICONS_CREATIVE.get();
-                case CREATIVE_TABS -> CACHE_ICONS_TABS.get();
-                case TAB_STUDIO -> CACHE_ICONS_STUDIO.get();
-                case JEI -> CACHE_ICONS_JEI.get();
-                case EMI -> CACHE_ICONS_EMI.get();
-                case REI -> CACHE_ICONS_REI.get();
-            };
         } catch (Throwable t) {
             return true;
         }
@@ -1905,31 +1771,11 @@ public class Config {
     }
 
     // Menu toggles
-    public static boolean classicOrganizerLayout() {
-        return CLASSIC_ORGANIZER_LAYOUT.get();
-    }
-
-    public static boolean classicSectionListStyle() {
-        return CLASSIC_SECTION_LIST_STYLE.get();
-    }
-
-    public static boolean classicColorEditor() {
-        return CLASSIC_COLOR_EDITOR.get();
-    }
-
     public static TabEditorLayout tabEditorLayout() {
         try {
             return SPEC.isLoaded() ? TAB_EDITOR_LAYOUT.get() : TabEditorLayout.TOP_BAR;
         } catch (Throwable t) {
             return TabEditorLayout.TOP_BAR;
-        }
-    }
-
-    public static boolean classicTabEditor() {
-        try {
-            return SPEC.isLoaded() && CLASSIC_TAB_EDITOR.get();
-        } catch (Throwable t) {
-            return false;
         }
     }
 
@@ -2026,15 +1872,6 @@ public class Config {
         save();
     }
 
-    // Mirrored settings
-    public static void mirror(ModConfigSpec.ConfigValue<?> changed) {
-        if (changed == INDEX_PANEL_STYLE) {
-            CLASSIC_SECTION_SIDEBAR.set(INDEX_PANEL_STYLE.get() == IndexPanelStyle.CLASSIC);
-        } else if (changed == CLASSIC_SECTION_SIDEBAR) {
-            INDEX_PANEL_STYLE.set(CLASSIC_SECTION_SIDEBAR.get() ? IndexPanelStyle.CLASSIC : IndexPanelStyle.INTEGRATED);
-        }
-    }
-
     // Sidebar side
     public static SidebarSide colorsSidebarSide() {
         return COLORS_SIDEBAR_SIDE.get();
@@ -2092,10 +1929,6 @@ public class Config {
     }
 
     // Sound and animation switches
-    public static boolean sfxOn(ModConfigSpec.BooleanValue toggle) {
-        return SFX_ENABLED.get() && toggle.get();
-    }
-
     public static boolean animOn(ModConfigSpec.BooleanValue toggle) {
         return ANIM_ENABLED.get() && toggle.get();
     }
@@ -2171,15 +2004,6 @@ public class Config {
     }
 
     // Hint flags
-    public static boolean editorHintSeen() {
-        return EDITOR_HINT_SEEN.get();
-    }
-
-    public static void setEditorHintSeen(boolean value) {
-        EDITOR_HINT_SEEN.set(value);
-        save();
-    }
-
     public static boolean tabHintSeen() {
         return TAB_HINT_SEEN.get();
     }
@@ -2199,10 +2023,6 @@ public class Config {
     }
 
     // Simple toggles
-    public static boolean bannerEditorPreviewTop() {
-        return BANNER_EDITOR_PREVIEW_TOP.get();
-    }
-
     public static boolean creativeSearchButton() {
         return CREATIVE_SEARCH_BUTTON.get();
     }
@@ -2231,12 +2051,8 @@ public class Config {
         return FABRIC_PAGE_ARROWS.get();
     }
 
-    public static ToolsLook creativeToolsLook() {
-        return CREATIVE_TOOLS_LOOK.get();
-    }
-
     public static boolean classicSectionSidebar() {
-        return CLASSIC_SECTION_SIDEBAR.get();
+        return INDEX_PANEL_STYLE.get() == IndexPanelStyle.CLASSIC;
     }
 
     public static int itemHighlightColor() {
@@ -2249,18 +2065,6 @@ public class Config {
 
     public static boolean seasonalTitles() {
         return SEASONAL_TITLES.get();
-    }
-
-    public static int gradientCellSize() {
-        return GRADIENT_CELL_SIZE.get();
-    }
-
-    public static float itemHighlightFadeInMs() {
-        return ITEM_HIGHLIGHT_FADE_IN_MS.get();
-    }
-
-    public static float itemHighlightFadeOutMs() {
-        return ITEM_HIGHLIGHT_FADE_OUT_MS.get();
     }
 
     // Secondary text color
@@ -2497,13 +2301,6 @@ public class Config {
     public static Integer textShadowColorBaseline(ResourceLocation id) {
         DeclaredLook declared = DeclaredLooks.of(id);
         return declared != null ? declared.textShadowColor() : null;
-    }
-
-    public static void setTextShadowColor(ResourceLocation id, int argb) {
-        List<String> updated = withoutEntry(TEXT_SHADOW_COLORS.get(), id);
-        updated.add(id + " = " + formatHex(argb));
-        TEXT_SHADOW_COLORS.set(updated);
-        save();
     }
 
     public static void clearTextShadowColor(ResourceLocation id) {

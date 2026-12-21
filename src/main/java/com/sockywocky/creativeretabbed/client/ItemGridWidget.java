@@ -241,7 +241,7 @@ public class ItemGridWidget extends AbstractWidget {
                 int x = this.getX() + inset() + (index - r.from()) * CELL;
                 TabEditorScreen.drawCell(g, x, y);
                 ItemStack stack = entries.get(index).stack();
-                if (!IconAtlas.queue(stack, x + 1, y + 1, Config.IconSurface.TAB_STUDIO)) {
+                if (!IconAtlas.queue(stack, x + 1, y + 1)) {
                     SafeIcon.batched(g, stack, x + 1, y + 1);
                 }
             }

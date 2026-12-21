@@ -32,6 +32,8 @@ import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 
 final class LayerWidgets {
+
+    private static final int GRADIENT_CELL = 5;
     // Construction
     private LayerWidgets() {}
 
@@ -408,7 +410,7 @@ final class LayerWidgets {
             int w = getWidth();
             int h = getHeight();
             int fullH = Math.round(h / (1 - minValue));
-            ResourceLocation tex = (TourMirror.active() ? TOUR_SV : SV_TEXTURE).ensure(w, fullH, hsv.h, Config.gradientCellSize(), false);
+            ResourceLocation tex = (TourMirror.active() ? TOUR_SV : SV_TEXTURE).ensure(w, fullH, hsv.h, GRADIENT_CELL, false);
             g.blit(tex, x, y, 0f, 0f, w, h, w, fullH);
             frame(g, x, y, w, h);
             int mx = x + Math.round(hsv.s * w);
@@ -461,7 +463,7 @@ final class LayerWidgets {
             g.blitSprite(hot ? SLIDER_HIGHLIGHTED : SLIDER, x, y, w, h);
             int iw = w - 4;
             int ih = h - 4;
-            ResourceLocation tex = (TourMirror.active() ? TOUR_HUE : HUE_TEXTURE).ensure(iw, ih, 0f, Config.gradientCellSize(), true);
+            ResourceLocation tex = (TourMirror.active() ? TOUR_HUE : HUE_TEXTURE).ensure(iw, ih, 0f, GRADIENT_CELL, true);
             g.blit(tex, x + 2, y + 2, 0f, 0f, iw, ih, iw, ih);
             int kx = x + (int) Math.round(hsv.h * (w - HANDLE_W));
             g.blitSprite(hot ? SLIDER_HANDLE_HIGHLIGHTED : SLIDER_HANDLE, kx, y - 2, HANDLE_W, h + 4);
