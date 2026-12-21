@@ -77,9 +77,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private static final int TIDY_NAME_ROOM = 150;
     private static final long ROW_HINT_DELAY_MS = 800;
 
-    // Header color
-    private static final float HEADER_TONE = 0.28f;
-
     // Hint tip text
 
     // Banner popup size
@@ -302,6 +299,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private MenuTour.Rect arrowRect(boolean right) {
         return new MenuTour.Rect(right ? GlassArrow.rightX(this.width) : GlassArrow.leftX(),
                 GlassArrow.top(this.height), GlassArrow.W, GlassArrow.H);
+    }
+
+    boolean editingBanner() {
+        return editor != null;
     }
 
     // Layout and widgets
@@ -1870,7 +1871,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         private static final int SUB_INDENT = 14;
         private static final int SUB_LINE_FADE = 10;
         static final int PREVIEW_W = 48;
-        private static final int SLIVER_LINE_OVERLAP = 3;
         private static final int PACK_TAG_COLOR = 0xFFB79CF0;
 
         private int subLineX() {
@@ -2045,6 +2045,29 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
         private boolean isLastInGroup(int index) {
             return index + 1 >= children().size() || startsGroup(index + 1);
+        }
+
+        private int headerIndex(int index) {
+            for (int i = Math.min(index, children().size() - 1); i >= 0; i--) {
+                if (children().get(i).sliver) {
+                    return i;
+                }
+            }
+            return 0;
+        }
+
+        private int lineStart(int rowHeight) {
+            return TIDY_GROUP_DROP + (rowHeight - 8) / 2 + TabTitleArt.LINE_DROP;
+        }
+
+        private int lineLength(int header, int rowHeight) {
+            int last = header;
+            while (!isLastInGroup(last)) {
+                last++;
+            }
+            int rows = last - header;
+            return rows == 0 ? this.rowHeight - lineStart(rowHeight)
+                    : rows * this.rowHeight + rowHeight - lineStart(rowHeight);
         }
 
         private int minInsertIndex(ResourceLocation parent) {
@@ -2301,17 +2324,15 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 }
 
                 Component label = boldFitting(tabTitle().getString(), Math.max(0, actionX - 10 - left));
-                TwoToneText.draw(g, font, label, left, top + (rowHeight - 8) / 2, mulAlpha(accent, alpha),
-                        mulAlpha(MenuSkin.mixColor(accent, 0xFF000000, HEADER_TONE), alpha),
-                        5f / 9f, GlassSkin.shadow());
+                int textY = top + (rowHeight - 8) / 2;
+                TabTitleArt.title(g, font, label, left, textY, accent, alpha);
 
                 if (!ColorList.this.renderingGhost) {
-                    int lineColor = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF)
-                            : GlassSkin.accent(0x90);
                     int lineX = left + ColorList.this.subLineX();
-                    int lineTop = rowTop + rowHeight - SLIVER_LINE_OVERLAP;
-                    int gapToNext = ColorList.this.rowHeight - rowHeight;
-                    g.fill(lineX, lineTop, lineX + 2, rowTop + rowHeight + gapToNext, mulAlpha(lineColor, alpha));
+                    int lineTop = textY + TabTitleArt.LINE_DROP;
+                    int index = ColorList.this.children().indexOf(this);
+                    TabTitleArt.line(g, lineX, lineTop, rowTop + ColorList.this.rowHeight, accent, 0,
+                            ColorList.this.lineLength(index, rowHeight), alpha);
                 }
 
                 if (tab != null && !ColorList.this.renderingGhost) {
@@ -2655,21 +2676,18 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 if (!ColorList.this.renderingGhost) {
                     ResourceLocation groupParent = ColorList.this.parentIdAt(index);
                     Integer highlight = groupParent != null ? Config.highlightColorFor(groupParent) : null;
-                    int lineColor = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF)
-                            : GlassSkin.accent(0x90);
+                    int lineAccent = highlight != null ? 0xFF000000 | (highlight & 0x00FFFFFF)
+                            : GlassSkin.accent();
                     int lineX = left + ColorList.this.subLineX();
-                    int lineBottom = top + rowHeight;
-                    int gapToNext = ColorList.this.rowHeight - rowHeight;
+                    int head = ColorList.this.headerIndex(index);
+                    int from = (index - head) * ColorList.this.rowHeight - ColorList.this.lineStart(rowHeight);
+                    int length = ColorList.this.lineLength(head, rowHeight);
                     if (ColorList.this.isLastInGroup(index)) {
-                        int fadeLen = Math.min(SUB_LINE_FADE, rowHeight);
-                        int fadeStart = lineBottom - fadeLen;
-                        if (fadeStart > top) {
-                            g.fill(lineX, top, lineX + 2, fadeStart, mulAlpha(lineColor, alpha));
-                        }
-                        g.fillGradient(lineX, fadeStart, lineX + 2, lineBottom,
-                                mulAlpha(lineColor, alpha), mulAlpha(lineColor, 0f));
+                        TabTitleArt.lineEnd(g, lineX, top, top + rowHeight, SUB_LINE_FADE, lineAccent, from,
+                                length, alpha);
                     } else {
-                        g.fill(lineX, top, lineX + 2, lineBottom + gapToNext, mulAlpha(lineColor, alpha));
+                        TabTitleArt.line(g, lineX, top, top + ColorList.this.rowHeight, lineAccent, from,
+                                length, alpha);
                     }
                 }
 

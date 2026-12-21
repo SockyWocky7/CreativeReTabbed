@@ -22,7 +22,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
-final class MenuTour {
+public final class MenuTour {
 
     // Page kinds
     enum Kind { ASK, PLAIN, LAST, TRY }
@@ -147,7 +147,9 @@ final class MenuTour {
         }
     }
 
-    private record Layout(Rect box, Rect target, int tailX, boolean tailUp, boolean modal, Rect skip,
+    private enum Side { BELOW, ABOVE, RIGHT, LEFT }
+
+    private record Layout(Rect box, Rect target, Side side, int tail, boolean modal, Rect skip,
             List<FormattedCharSequence> heading, String count, List<FormattedCharSequence> lines,
             List<List<String>> keys,
             int textX, int textTop, Pic pic, int picW, int picH, boolean tryLine, float alpha) {
@@ -157,21 +159,31 @@ final class MenuTour {
             if (modal || box.contains(px, py)) {
                 return true;
             }
-            if (tailX < 0) {
+            if (side == null) {
                 return false;
             }
-            int top = tailUp ? box.y() - TAIL_H : box.y() + box.h();
-            return px >= tailX - TAIL_HALF && px < tailX + TAIL_HALF && py >= top && py < top + TAIL_H;
+            boolean vertical = side == Side.BELOW || side == Side.ABOVE;
+            double along = vertical ? px : py;
+            double across = vertical ? py : px;
+            int start = switch (side) {
+                case BELOW -> box.y() - TAIL_H;
+                case ABOVE -> box.y() + box.h();
+                case RIGHT -> box.x() - TAIL_H;
+                case LEFT -> box.x() + box.w();
+            };
+            return along >= tail - TAIL_HALF && along < tail + TAIL_HALF && across >= start && across < start + TAIL_H;
         }
     }
 
     // Constants
     private static final String KEY = ReTabbed.MODID + ".tour.";
+    private static final long DRAWN_WINDOW_MS = 250;
+    private static long drawnAt;
     private static final float Z = 360f;
     private static final int W = 168;
     private static final int W_MODAL = 210;
     private static final int W_PIC = 220;
-    private static final int W_SCREEN = 336;
+    private static final int W_SCREEN = 228;
     private static final int PAD = 7;
     private static final int TOP = 6;
     private static final int BOTTOM = 6;
@@ -188,7 +200,6 @@ final class MenuTour {
     private static final int TAIL_HALF = 4;
     private static final int DIM = 0x80000000;
     private static final int TAIL_FILL = 0xFF101010;
-    private static final WhiteTooltip.Palette EDGE = new WhiteTooltip.Palette(0xFF4C4C4C, 0xFF383838);
     private static final long SLIDE_MS = 320;
     private static final int SLIDE_PX = 10;
     private static final long ADVANCE_MS = 650;
@@ -506,6 +517,12 @@ final class MenuTour {
         return true;
     }
 
+    public static void scrolled(double amount) {
+        if (System.currentTimeMillis() - drawnAt < DRAWN_WINDOW_MS) {
+            GlassDropdown.pushSweep(amount);
+        }
+    }
+
     // Rendering
     void render(GuiGraphics g, Font font, int screenW, int screenH, int mouseX, int mouseY) {
         maybeStart();
@@ -521,6 +538,7 @@ final class MenuTour {
         }
         layout = layout(font, screenW, screenH);
         Layout l = layout;
+        drawnAt = System.currentTimeMillis();
         g.pose().pushPose();
         g.pose().translate(0f, 0f, Z);
         g.setColor(1f, 1f, 1f, l.alpha());
@@ -529,7 +547,7 @@ final class MenuTour {
         }
         if (l.target() != null) {
             Rect t = l.target();
-            GlassSkin.outline(g, t.x() - 1, t.y() - 1, t.w() + 2, t.h() + 2, WhiteTooltip.BORDER_TOP);
+            GlassDropdown.outline(g, t.x() - 1, t.y() - 1, t.w() + 2, t.h() + 2, TourAccent.outline(tour));
         }
         Rect b = l.box();
         if (l.modal()) {
@@ -537,7 +555,7 @@ final class MenuTour {
         } else {
             TextProbe.occlude(b.x(), b.y(), b.w(), b.h(), g.pose().last().pose());
         }
-        frame(g, b.x(), b.y(), b.w(), b.h(), l.tailX(), l.tailUp());
+        frame(g, b.x(), b.y(), b.w(), b.h(), l.side(), l.tail(), TourAccent.edge(tour));
         if (l.pic() != Pic.NONE) {
             TourPics.draw(g, font, l.pic(), pages.get(page).picData.get(), b.x() + (b.w() - l.picW()) / 2,
                     b.y() + TOP, l.picW(), l.picH(), System.currentTimeMillis() - enteredAt);
@@ -566,7 +584,7 @@ final class MenuTour {
         if (l.tryLine()) {
             y += TRY_GAP;
             for (int i = 0; i < 3; i++) {
-                g.fill(textX + i, y + 1 + i, textX + i + 1, y + 6 - i, GlassSkin.accent());
+                g.fill(textX + i, y + 1 + i, textX + i + 1, y + 6 - i, TourAccent.text(tour));
             }
             g.drawString(font, Component.translatable(KEY + pages.get(page).key + ".try"), textX + 6, y,
                     GlassSkin.bodyTextColor(), GlassSkin.shadow());
@@ -622,7 +640,7 @@ final class MenuTour {
             pieces.add(fill(Language.getInstance().getOrDefault(key), p, arg));
         }
         String text = String.join(" ", pieces);
-        List<FormattedCharSequence> lines = font.split(styled(text), textW);
+        List<FormattedCharSequence> lines = font.split(styled(text, TourAccent.text(tour)), textW);
         List<List<String>> lineKeys = attribute(lines, pieces, pieceKeys);
         int first = firstContent();
         int total = 0;
@@ -651,29 +669,33 @@ final class MenuTour {
         if (anchor == null) {
             anchor = target;
         }
-        Boolean side = null;
-        int besideX = -1;
+        Side side = null;
         int picCap = 0;
         if (anchor != null) {
-            boolean[] order = p.above ? new boolean[] {true, false} : new boolean[] {false, true};
-            for (boolean above : order) {
-                int cap = room(anchor, above, screenH) - fixed;
+            Side[] order = p.above ? new Side[] {Side.ABOVE, Side.BELOW} : new Side[] {Side.BELOW, Side.ABOVE};
+            for (Side edge : order) {
+                int cap = room(anchor, edge == Side.ABOVE, screenH) - fixed;
                 if (cap >= fullPicH * 3 / 4) {
-                    side = above;
+                    side = edge;
                     picCap = cap;
                     break;
                 }
             }
-            if (side == null && hasPic) {
-                int right = anchor.x() + anchor.w() + TAIL_H;
-                int left = anchor.x() - TAIL_H - w;
-                besideX = right + w <= screenW - 2 ? right : left >= 2 ? left : -1;
+            int tall = screenH - 4 - fixed;
+            if (side == null && tall >= fullPicH * 3 / 4) {
+                if (anchor.x() + anchor.w() + TAIL_H + w <= screenW - 2) {
+                    side = Side.RIGHT;
+                } else if (anchor.x() - TAIL_H - w >= 2) {
+                    side = Side.LEFT;
+                }
+                picCap = tall;
             }
-            if (side == null && hasPic && besideX < 0) {
-                for (boolean above : order) {
-                    int cap = room(anchor, above, screenH) - fixed;
+            if (side == null && hasPic) {
+                picCap = 0;
+                for (Side edge : order) {
+                    int cap = room(anchor, edge == Side.ABOVE, screenH) - fixed;
                     if (cap >= Math.max(PIC_H, fullPicH / 2) && cap > picCap) {
-                        side = above;
+                        side = edge;
                         picCap = cap;
                     }
                 }
@@ -692,27 +714,28 @@ final class MenuTour {
 
         int x = (screenW - w) / 2;
         int y = Math.max(2, (screenH - h) / 2);
-        int tailX = -1;
-        boolean tailUp = false;
-        if (besideX >= 0) {
-            x = besideX;
-            y = Mth.clamp(anchor.y() + anchor.h() / 2 - h / 2, 2, Math.max(2, screenH - h - 2));
-        }
-        if (side != null) {
-            boolean above = side;
-            int tipY = above ? anchor.y() - 1 : anchor.y() + anchor.h();
-            int ta = anchor.x() + Math.min(anchor.w() / 2, 60);
-            x = Mth.clamp(ta - w / 2, 2, Math.max(2, screenW - w - 2));
-            y = above ? tipY - TAIL_H - h + 1 : tipY + TAIL_H;
-            tailX = Mth.clamp(ta, x + TAIL_HALF + 3, x + w - TAIL_HALF - 4);
-            tailUp = !above;
+        int tail = 0;
+        if (side == Side.BELOW || side == Side.ABOVE) {
+            int aim = anchor.x() + Math.min(anchor.w() / 2, 60);
+            x = Mth.clamp(aim - w / 2, 2, Math.max(2, screenW - w - 2));
+            y = side == Side.ABOVE ? anchor.y() - TAIL_H - h : anchor.y() + anchor.h() + TAIL_H;
+            tail = Mth.clamp(aim, x + TAIL_HALF + 3, x + w - TAIL_HALF - 4);
+        } else if (side != null) {
+            int aim = anchor.y() + anchor.h() / 2;
+            x = side == Side.RIGHT ? anchor.x() + anchor.w() + TAIL_H : anchor.x() - TAIL_H - w;
+            y = Mth.clamp(aim - h / 2, 2, Math.max(2, screenH - h - 2));
+            tail = Mth.clamp(aim, y + TAIL_HALF + 3, y + h - TAIL_HALF - 4);
         }
         float alpha = 1f;
         if (Config.ANIM_ENABLED.get()) {
             float f = Mth.clamp((System.currentTimeMillis() - enteredAt) / (float) SLIDE_MS, 0f, 1f);
             float eased = 1f - (1f - f) * (1f - f) * (1f - f);
-            int dir = tailX >= 0 && !tailUp ? -1 : 1;
-            y += Math.round((1f - eased) * SLIDE_PX) * dir;
+            int slide = Math.round((1f - eased) * SLIDE_PX);
+            if (side == Side.RIGHT || side == Side.LEFT) {
+                x += side == Side.RIGHT ? slide : -slide;
+            } else {
+                y += side == Side.ABOVE ? -slide : slide;
+            }
             alpha = Math.min(1f, f * 1.6f);
         }
         Rect box = new Rect(x, y, w, h);
@@ -723,7 +746,7 @@ final class MenuTour {
             int footY = y + h - BOTTOM - BUTTON_H;
             skip = new Rect(skipX - 2, footY, font.width(Component.translatable(KEY + "skip")) + 4, BUTTON_H);
         }
-        return new Layout(box, target, tailX, tailUp, modal, skip, heading, count, lines, lineKeys, textX, textTop,
+        return new Layout(box, target, side, tail, modal, skip, heading, count, lines, lineKeys, textX, textTop,
                 p.pic, picW, picH, tryLine, alpha);
     }
 
@@ -841,10 +864,9 @@ final class MenuTour {
         return out;
     }
 
-    private static Component styled(String text) {
+    private static Component styled(String text, int accent) {
         MutableComponent out = Component.empty();
         int body = GlassSkin.titleTextColor();
-        int accent = GlassSkin.accent();
         int i = 0;
         while (i < text.length()) {
             int open = text.indexOf('{', i);
@@ -867,25 +889,36 @@ final class MenuTour {
         WhiteTooltip.background(g, x + 4, y + 4, w - 8, h - 8, 0, edge);
     }
 
-    private static void frame(GuiGraphics g, int x, int y, int w, int h, int tailX, boolean tailUp) {
-        box(g, x, y, w, h, EDGE);
-        if (tailX < 0) {
+    private static void frame(GuiGraphics g, int x, int y, int w, int h, Side side, int tail,
+            GlassDropdown.Palette edge) {
+        GlassDropdown.panel(g, x + 1, y + 1, w - 2, h - 2, edge);
+        if (side == null) {
             return;
         }
-        int edgeY = tailUp ? y + 1 : y + h - 2;
-        int dir = tailUp ? -1 : 1;
-        int border = tailUp ? EDGE.top() : EDGE.bottom();
+        boolean vertical = side == Side.BELOW || side == Side.ABOVE;
+        int base = switch (side) {
+            case BELOW -> y + 1;
+            case ABOVE -> y + h - 2;
+            case RIGHT -> x + 1;
+            case LEFT -> x + w - 2;
+        };
+        int dir = side == Side.BELOW || side == Side.RIGHT ? -1 : 1;
         for (int i = 0; i < TAIL_HALF * 2; i++) {
             int tip = GlassDropdown.pointerDepth(i, TAIL_HALF);
-            int px = tailX - TAIL_HALF + i;
+            int along = tail - TAIL_HALF + i;
             for (int k = 0; k <= tip; k++) {
-                int py = edgeY + k * dir;
-                g.fill(px, py, px + 1, py + 1, TAIL_FILL);
+                tailPixel(g, vertical, along, base + k * dir, TAIL_FILL);
             }
-            int py = edgeY + tip * dir;
-            g.fill(px, py, px + 1, py + 1, border);
-            int halo = edgeY + (tip + 1) * dir;
-            g.fill(px, halo, px + 1, halo + 1, WhiteTooltip.BACKGROUND);
+            int px = vertical ? along : base + tip * dir;
+            int py = vertical ? base : along;
+            tailPixel(g, vertical, along, base + tip * dir, edge.colorAt(px, py, x + 1, y + 1, w - 2, h - 2));
+            tailPixel(g, vertical, along, base + (tip + 1) * dir, WhiteTooltip.BACKGROUND);
         }
+    }
+
+    private static void tailPixel(GuiGraphics g, boolean vertical, int along, int across, int color) {
+        int px = vertical ? along : across;
+        int py = vertical ? across : along;
+        g.fill(px, py, px + 1, py + 1, color);
     }
 }

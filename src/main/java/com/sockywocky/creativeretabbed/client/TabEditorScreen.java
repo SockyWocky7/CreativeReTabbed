@@ -64,12 +64,9 @@ public class TabEditorScreen extends Screen {
             "creativeretabbed.tabs.tip.history",
             "creativeretabbed.tabs.tip.divider",
             "creativeretabbed.tabs.tip.trash",
-            "creativeretabbed.tabs.tip.banner",
             "creativeretabbed.tabs.tip.cut",
             "creativeretabbed.tabs.tip.sort",
     };
-
-    private static final int BANNER_BADGE_W = 16;
 
     private static final int AUTO_SCROLL_EDGE = 26;
     private static final int AUTO_SCROLL_REACH = 40;
@@ -236,17 +233,14 @@ public class TabEditorScreen extends Screen {
             .add(MenuTour.page("editor.arrange", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.ARRANGE)
                     .when(() -> mode == Mode.TOP_BAR)
-                    .target(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, contentsH))
-                    .anchor(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, ItemGridWidget.CELL)))
+                    .target(() -> tourEntry(false)))
             .add(MenuTour.page("editor.arrangeBin", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.ARRANGE)
                     .when(() -> mode != Mode.TOP_BAR)
-                    .target(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, contentsH))
-                    .anchor(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, ItemGridWidget.CELL)))
+                    .target(() -> tourEntry(false)))
             .add(MenuTour.page("editor.move", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.MOVE)
-                    .target(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, contentsH))
-                    .anchor(() -> new MenuTour.Rect(contentsX, contentsY, contentsW, ItemGridWidget.CELL)))
+                    .target(() -> tourEntry(true)))
             .add(MenuTour.page("editor.name", MenuTour.Kind.PLAIN)
                     .pic(MenuTour.Pic.NAME)
                     .target(this::nameRect))
@@ -1826,10 +1820,6 @@ public class TabEditorScreen extends Screen {
                     beginRename(p);
                     return true;
                 }
-                if (overHeaderBadge(p, mouseX, mouseY)) {
-                    openSectionAppearance(p.entry());
-                    return true;
-                }
                 setCarried(p.header() ? sectionBlock(p.entry()) : List.of(p.entry()));
                 carriedFromLibrary = false;
                 dropTarget = TabLayout.indexOfSame(tab().safeEntries(), p.entry());
@@ -2335,6 +2325,16 @@ public class TabEditorScreen extends Screen {
     private MenuTour.Rect firstLibraryCell() {
         int[] cell = library == null ? null : library.firstItemCell();
         return cell == null ? null : new MenuTour.Rect(cell[0], cell[1], ItemGridWidget.CELL, ItemGridWidget.CELL);
+    }
+
+    private MenuTour.Rect tourEntry(boolean header) {
+        MenuTour.Rect entry;
+        for (int i = 0; (entry = demoEntry(header, i)) != null; i++) {
+            if (entry.y() >= contentsY && entry.y() + entry.h() <= contentsY + contentsH) {
+                return entry;
+            }
+        }
+        return new MenuTour.Rect(contentsX, contentsY, contentsW, ItemGridWidget.CELL);
     }
 
     private MenuTour.Rect nameRect() {
@@ -2913,10 +2913,6 @@ public class TabEditorScreen extends Screen {
                         Component.translatable("creativeretabbed.tabs.dropRemove"),
                         Component.translatable("creativeretabbed.tabs.trash.tooltip")
                                 .withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
-            } else if (carried.isEmpty() && inContents(mouseX, mouseY)
-                    && overHeaderBadge(placedAt(mouseX, mouseY), mouseX, mouseY)) {
-                g.renderTooltip(this.font, Component.translatable("creativeretabbed.tabs.editBanner"),
-                        mouseX, mouseY);
             } else {
                 renderContentsTooltip(g, mouseX, mouseY);
             }
@@ -3215,21 +3211,6 @@ public class TabEditorScreen extends Screen {
         return dragging && dragButton == 1 && carriedSet.contains(p.entry());
     }
 
-    // Section header badges
-    private int headerBadgeX() {
-        return contentsX + INSET + Math.max(CELL, gridW) - BANNER_BADGE_W - 2;
-    }
-
-    private boolean overHeaderBadge(Placed p, double mouseX, double mouseY) {
-        if (p == null || !p.header() || dragging) {
-            return false;
-        }
-        int badgeX = headerBadgeX();
-        int top = contentsY + p.y() - contentsScroll;
-        return mouseX >= badgeX && mouseX < badgeX + BANNER_BADGE_W
-                && mouseY >= top && mouseY < top + HEADER_H;
-    }
-
     private void openSectionAppearance(TabLayout.Entry header) {
         TabLayout tab = tab();
         if (tab == null || demo) {
@@ -3295,26 +3276,6 @@ public class TabEditorScreen extends Screen {
         if (active) {
             outline(g, x, y, rowEnd, y + HEADER_H, accent());
         }
-        renderBannerBadge(g, p, y, mouseX, mouseY);
-    }
-
-    private void renderBannerBadge(GuiGraphics g, Placed p, int y, int mouseX, int mouseY) {
-        if (dragging || resizing || settling || p.index() == renameEntry) {
-            return;
-        }
-        boolean rowHovered = mouseY >= y && mouseY < y + HEADER_H
-                && mouseX >= contentsX && mouseX < contentsX + contentsW;
-        if (!rowHovered) {
-            return;
-        }
-        int badgeX = headerBadgeX();
-        if (badgeX <= contentsX + INSET) {
-            return;
-        }
-        boolean hot = overHeaderBadge(p, mouseX, mouseY);
-        int badgeY = y + (HEADER_H - BANNER_BADGE_W) / 2;
-        ToolGlyph.PENCIL.drawDoubled(g, badgeX, badgeY, BANNER_BADGE_W, BANNER_BADGE_W,
-                hot ? accent() : 0xFFFFFFFF, true);
     }
 
     // Item cells

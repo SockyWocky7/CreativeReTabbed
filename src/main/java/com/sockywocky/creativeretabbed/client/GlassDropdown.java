@@ -5,6 +5,7 @@ import org.joml.Matrix4f;
 
 import com.sockywocky.creativeretabbed.Config;
 
+import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -26,11 +27,26 @@ final class GlassDropdown {
     private static final int HINT_SPAN = 96;
     private static final long HINT_TURN_MS = 14_000;
     private static final float HINT_MAX = 0.9f;
+    private static final long SWEEP_TURN_MS = 15_000;
+    private static final float SWEEP_SHARE = 1f / 3f;
+    private static final float SWEEP_HALF = 0.45f;
+    private static final float SWEEP_NOTCH = SWEEP_SHARE / 8f;
+    private static final float SWEEP_EASE_MS = 90f;
+    private static final float SWEEP_GAP_SPEED = 4f;
 
-    record Palette(int light, int dark, int fill, boolean rainbow, int hint) {
+    // Sweep state
+    private static float sweepTurn;
+    private static float sweepPush;
+    private static long sweepStamp;
+
+    record Palette(int light, int dark, int fill, boolean rainbow, int hint, boolean sweeping) {
 
         Palette(int light, int dark, int fill) {
             this(light, dark, fill, false, 0);
+        }
+
+        Palette(int light, int dark, int fill, boolean rainbow, int hint) {
+            this(light, dark, fill, rainbow, hint, false);
         }
 
         private boolean varied() {
@@ -45,7 +61,7 @@ final class GlassDropdown {
                 float at = (px - x + py - y) / (float) Math.max(1, width + height);
                 color = FastColor.ARGB32.lerp(Mth.clamp(at, 0f, 1f), light, dark);
                 if (hint != 0) {
-                    color = FastColor.ARGB32.lerp(patchAt(px, py), color, hint);
+                    color = FastColor.ARGB32.lerp(sweeping ? sweepAt(at) : patchAt(px, py), color, hint);
                 }
             }
             return color;
@@ -92,6 +108,10 @@ final class GlassDropdown {
         edge(g, x, y, width, height, palette);
     }
 
+    static void outline(GuiGraphics g, int x, int y, int width, int height, Palette palette) {
+        edge(g, x, y, width, height, palette);
+    }
+
     static void row(GuiGraphics g, int x, int y, int width, int height, boolean hovered) {
         if (hovered) {
             g.fill(x + 1, y, x + width - 1, y + height, HOVER);
@@ -130,6 +150,40 @@ final class GlassDropdown {
     private static float patchAt(int x, int y) {
         float wave = Math.max(0f, Mth.sin(((x + y) / (float) HINT_SPAN - drift(HINT_TURN_MS)) * Mth.TWO_PI));
         return wave * wave * wave * HINT_MAX;
+    }
+
+    private static float sweepAt(float at) {
+        float turn = Config.ANIM_ENABLED.get() ? sweepTurn() : SWEEP_SHARE / 2f;
+        if (turn >= SWEEP_SHARE) {
+            return 0f;
+        }
+        float center = Mth.lerp(turn / SWEEP_SHARE, -SWEEP_HALF, 1f + SWEEP_HALF);
+        float off = Math.abs(at - center) / SWEEP_HALF;
+        return off >= 1f ? 0f : 0.5f + 0.5f * Mth.cos(off * Mth.PI);
+    }
+
+    static void pushSweep(double notches) {
+        sweepPush = Mth.clamp(sweepPush + (float) notches * SWEEP_NOTCH, -SWEEP_SHARE, SWEEP_SHARE);
+    }
+
+    private static float sweepTurn() {
+        long now = Util.getMillis();
+        long passed = now - sweepStamp;
+        sweepStamp = now;
+        sweepTurn = Mth.frac(sweepTurn + (passed % SWEEP_TURN_MS) / (float) SWEEP_TURN_MS);
+        float step = sweepPush * (1f - (float) Math.exp(-passed / SWEEP_EASE_MS));
+        if (Math.abs(sweepPush) > 0.0005f) {
+            sweepTurn = scrolled(sweepTurn, step);
+            sweepPush -= step;
+        }
+        return sweepTurn;
+    }
+
+    private static float scrolled(float turn, float step) {
+        float length = SWEEP_SHARE + (1f - SWEEP_SHARE) / SWEEP_GAP_SPEED;
+        float at = turn <= SWEEP_SHARE ? turn : SWEEP_SHARE + (turn - SWEEP_SHARE) / SWEEP_GAP_SPEED;
+        at = Mth.positiveModulo(at + step, length);
+        return at <= SWEEP_SHARE ? at : SWEEP_SHARE + (at - SWEEP_SHARE) * SWEEP_GAP_SPEED;
     }
 
     private static int rainbowAt(int x, int y) {

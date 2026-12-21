@@ -46,7 +46,7 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
     // Construction
     public AccentColorScreen() {
         super(Component.translatable("creativeretabbed.style.accent"));
-        hsv.load(GlassSkin.accent(), this);
+        hsv.load(MenuSkin.accentSwatch(), this);
     }
 
     // Embedding into another pane
@@ -140,7 +140,7 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
     }
 
     private String hexText() {
-        return String.format(Locale.ROOT, "#%06X", GlassSkin.accent() & 0xFFFFFF);
+        return String.format(Locale.ROOT, "#%06X", MenuSkin.accentSwatch() & 0xFFFFFF);
     }
 
     private void refreshHex() {
@@ -155,7 +155,7 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
     private void reset() {
         unsaved = false;
         Config.resetMenuAccent();
-        hsv.load(GlassSkin.accent(), this);
+        hsv.load(MenuSkin.accentSwatch(), this);
         refreshHex();
     }
 

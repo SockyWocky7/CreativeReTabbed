@@ -29,6 +29,7 @@ public final class MenuSkin {
     private static int tintedSaturation = Integer.MIN_VALUE;
     private static int tintedColor = Integer.MIN_VALUE;
     private static final float[] BASE_HSV = ColorUtil.rgbToHsv(GlassSkin.DEFAULT_ACCENT);
+    private static final float[] SHOWN_HSV = ColorUtil.rgbToHsv(0xFF77BDEF);
 
     // Own screen state
     private static Screen cachedScreen;
@@ -38,8 +39,14 @@ public final class MenuSkin {
     // Construction
     private MenuSkin() {}
 
-    // Accent tinting
     public static int tint(int argb) {
+        int base = baseTint(argb);
+        MenuSection section = MenuSection.current();
+        return section == MenuSection.BLUE ? base
+                : regrade(base, section.hue, section.saturation, section.value);
+    }
+
+    private static int baseTint(int argb) {
         int hue = Config.menuAccentHue();
         int saturation = Config.menuAccentSaturation();
         int color = Config.menuAccentColor();
@@ -48,10 +55,6 @@ public final class MenuSkin {
             tintedHue = hue;
             tintedSaturation = saturation;
             tintedColor = color;
-        }
-        if (color == Config.MENU_ACCENT_UNSET && hue == BASE_HUE
-                && saturation == Config.MENU_SATURATION_DEFAULT) {
-            return argb;
         }
         Integer cached = TINT_CACHE.get(argb);
         if (cached != null) {
@@ -65,7 +68,8 @@ public final class MenuSkin {
         } else if (hue == Config.MENU_ACCENT_NEUTRAL) {
             shifted = desaturate(argb);
         } else {
-            shifted = regrade(argb, hue - BASE_HUE, saturation / 100f, 1f);
+            shifted = regrade(argb, hue - BASE_HUE, saturation / 100f * SHOWN_HSV[1] / BASE_HSV[1],
+                    SHOWN_HSV[2] / BASE_HSV[2]);
         }
         TINT_CACHE.put(argb, shifted);
         return shifted;
@@ -147,7 +151,7 @@ public final class MenuSkin {
     }
 
     public static int accentSwatch() {
-        return tint(GlassSkin.DEFAULT_ACCENT);
+        return baseTint(GlassSkin.DEFAULT_ACCENT);
     }
 
     public static int buttonTextColor(boolean enabled, boolean hovered) {

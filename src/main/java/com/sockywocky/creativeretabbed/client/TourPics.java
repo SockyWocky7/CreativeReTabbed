@@ -699,20 +699,21 @@ final class TourPics {
             int accent = GlassSkin.accent();
             Integer highlight = sample == null ? null : Config.highlightColorFor(sample.header());
             int group = highlight != null ? 0xFF000000 | (highlight & 0x00FFFFFF) : accent;
-            int rail = highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF) : GlassSkin.accent(0x90);
             boolean tab = sample != null && BannerEditor.isEditableInTabCreator(sample.header());
             int actionX = tab ? L_TAB : L_EDIT;
             String title = (sample != null ? sample.title() : EXAMPLE_TAB).getString();
-            clip(g, L_LEFT, L_HEAD, actionX - 10, L_HEAD + 20);
-            TwoToneText.draw(g, font, Component.literal(title).withStyle(Style.EMPTY.withBold(true)), L_LEFT,
-                    L_HEAD + 6, group, MenuSkin.mixColor(group, EDGE, 0.28f), 5f / 9f, GlassSkin.shadow());
+            clip(g, L_LEFT - 1, L_HEAD, actionX - 10, L_HEAD + 20);
+            TabTitleArt.title(g, font, Component.literal(title).withStyle(Style.EMPTY.withBold(true)), L_LEFT,
+                    L_HEAD + 6, group, 1f);
             g.disableScissor();
             if (tab) {
                 rowButton(g, font, L_TAB, 34, L_HEAD,
                         Component.translatable("creativeretabbed.colors.panel.tabCreator"), !active);
             }
             rowButton(g, font, L_EDIT, 44, L_HEAD, EDIT, !active);
-            g.fill(L_LEFT + 6, L_HEAD + 17, L_LEFT + 8, L_HEAD + 24, rail);
+            int lineTop = L_HEAD + 6 + TabTitleArt.LINE_DROP;
+            int lineLength = L_HEAD + 24 * 5 - 4 - lineTop;
+            TabTitleArt.line(g, L_LEFT + 6, lineTop, L_HEAD + 24, group, 0, lineLength, 1f);
             // Row list
             List<Integer> list = active ? preview : order;
             for (int id = 0; id < 4; id++) {
@@ -725,10 +726,9 @@ final class TourPics {
                     g.fill(L_LEFT, top, L_LEFT + 2, top + 20, accent);
                 }
                 if (list.get(list.size() - 1) == id) {
-                    g.fill(L_LEFT + 6, top, L_LEFT + 8, top + 10, rail);
-                    g.fillGradient(L_LEFT + 6, top + 10, L_LEFT + 8, top + 20, rail, rail & 0x00FFFFFF);
+                    TabTitleArt.lineEnd(g, L_LEFT + 6, top, top + 20, 10, group, top - lineTop, lineLength, 1f);
                 } else {
-                    g.fill(L_LEFT + 6, top, L_LEFT + 8, top + 24, rail);
+                    TabTitleArt.line(g, L_LEFT + 6, top, top + 24, group, top - lineTop, lineLength, 1f);
                 }
                 body(g, font, id, top, !active);
             }
@@ -861,35 +861,41 @@ final class TourPics {
             int tabX = ACTION - MenuLayout.SPACE - tabW;
             int room = (tab ? tabX : ACTION) - 10 - L_LEFT;
             String title = (sample != null ? sample.title() : EXAMPLE_TAB).getString();
-            clip(g, L_LEFT, top, L_LEFT + room, top + rowH);
-            TwoToneText.draw(g, font, Component.literal(title).withStyle(Style.EMPTY.withBold(true)), L_LEFT,
-                    top + (rowH - 8) / 2, color, MenuSkin.mixColor(color, EDGE, 0.28f),
-                    5f / 9f, GlassSkin.shadow());
+            clip(g, L_LEFT - 1, top, L_LEFT + room + 1, top + rowH);
+            TabTitleArt.title(g, font, Component.literal(title).withStyle(Style.EMPTY.withBold(true)), L_LEFT,
+                    top + (rowH - 8) / 2, color, 1f);
             g.disableScissor();
             if (tab) {
                 rowButton(g, font, tabX, tabW, top, Component.translatable("creativeretabbed.colors.panel.tabCreator"));
             }
             rowButton(g, font, ACTION, 44, top, EDIT);
-            g.fill(lineX(), HEAD + rowH - 3, lineX() + 2, HEAD + pitch, railColor());
+            TabTitleArt.line(g, lineX(), lineStart(), HEAD + pitch, groupColor(), 0, lineLength(), 1f);
         }
 
         private int lineX() {
             return L_LEFT + 2;
         }
 
-        private int railColor() {
+        private int groupColor() {
             Integer highlight = sample == null ? null : Config.highlightColorFor(sample.header());
-            return highlight != null ? (0x90 << 24) | (highlight & 0x00FFFFFF) : GlassSkin.accent(0x90);
+            return highlight != null ? 0xFF000000 | (highlight & 0x00FFFFFF) : GlassSkin.accent();
+        }
+
+        private int lineStart() {
+            return HEAD + MenuLayout.SPACE + (rowH - 8) / 2 + TabTitleArt.LINE_DROP;
+        }
+
+        private int lineLength() {
+            return rowY(3) + rowH - lineStart();
         }
 
         private void rail(GuiGraphics g, int top, boolean last) {
-            int color = railColor();
-            if (!last) {
-                g.fill(lineX(), top, lineX() + 2, top + pitch, color);
-                return;
+            if (last) {
+                TabTitleArt.lineEnd(g, lineX(), top, top + rowH, 10, groupColor(), top - lineStart(),
+                        lineLength(), 1f);
+            } else {
+                TabTitleArt.line(g, lineX(), top, top + pitch, groupColor(), top - lineStart(), lineLength(), 1f);
             }
-            g.fill(lineX(), top, lineX() + 2, top + rowH - 10, color);
-            g.fillGradient(lineX(), top + rowH - 10, lineX() + 2, top + rowH, color, color & 0x00FFFFFF);
         }
 
         private void rowButton(GuiGraphics g, Font font, int x, int w, int top, Component text) {

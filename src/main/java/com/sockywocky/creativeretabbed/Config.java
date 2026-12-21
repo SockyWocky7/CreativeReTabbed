@@ -338,8 +338,8 @@ public class Config {
             .defineInRange("menuAccentHue", 205, -1, 360);
 
     public static final ModConfigSpec.IntValue MENU_ACCENT_SATURATION_DEFAULT = BUILDER
-            .comment("Saturation of every accent, as a percentage of the accent color. 100 leaves it",
-                    "exactly as authored, 0 is grayscale and 200 doubles the intensity.")
+            .comment("Saturation of every accent, as a percentage of the standard look. 100 is the",
+                    "default, 0 is grayscale and 200 doubles the intensity.")
             .defineInRange("menuAccentSaturationDefault", MENU_SATURATION_DEFAULT, 0, MENU_SATURATION_MAX);
 
     public static final ModConfigSpec.IntValue MENU_ACCENT_COLOR = BUILDER

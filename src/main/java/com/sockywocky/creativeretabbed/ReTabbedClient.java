@@ -1,5 +1,6 @@
 package com.sockywocky.creativeretabbed;
 
+import com.sockywocky.creativeretabbed.client.MenuTour;
 import com.sockywocky.creativeretabbed.client.TourMirror;
 import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
@@ -201,6 +202,8 @@ public class ReTabbedClient {
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onHudRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenInit);
+        NeoForge.EVENT_BUS.addListener((ScreenEvent.MouseScrolled.Pre event) ->
+                MenuTour.scrolled(event.getScrollDeltaY()));
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Closing event) -> {
             CreativePageButton.releaseCursor();
             if (event.getScreen() instanceof SectionColorsScreen
