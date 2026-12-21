@@ -136,21 +136,53 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private long frameNanos;
     private Component hoverTip;
 
+    private final boolean demo;
+    private ResourceLocation demoPicked;
+
     // Construction
     public TabStudioScreen(Screen returnTo) {
+        this(returnTo, false);
+    }
+
+    private TabStudioScreen(Screen returnTo, boolean demo) {
         super(Component.translatable("creativeretabbed.tabs.title"));
         this.returnTo = returnTo;
-        this.playIntro = !introShown;
-        introShown = true;
+        this.demo = demo;
+        this.contentsPrimed = demo;
+        this.playIntro = !demo && !introShown;
+        introShown |= !demo;
         this.tour = new MenuTour(Config.Tour.STUDIO, () -> !priming && list != null && animationDone())
                 .add(MenuTour.page("studio.welcome", MenuTour.Kind.ASK))
                 .add(MenuTour.page("studio.arranger", MenuTour.Kind.PLAIN)
                         .above()
                         .target(this::arrangerRect))
                 .add(MenuTour.page("studio.edit", MenuTour.Kind.LAST)
+                        .pic(MenuTour.Pic.STUDIO_OPEN)
                         .target(this::firstUneditedRect)
                         .extra("studio.edit.unedited", "tab", this::firstUneditedName)
                         .onEnter(() -> list.reveal(firstUneditedIndex())));
+    }
+
+    // Demo hooks
+    static TabStudioScreen demo(int width, int height) {
+        TabStudioScreen screen = new TabStudioScreen(null, true);
+        screen.init(Minecraft.getInstance(), width, height);
+        screen.setFocused(null);
+        return screen;
+    }
+
+    MenuTour.Rect demoRow(int index) {
+        int seen = 0;
+        for (int i = 0; i < list.children().size(); i++) {
+            if (list.children().get(i) instanceof Row && seen++ == index) {
+                return list.rowRect(i);
+            }
+        }
+        return null;
+    }
+
+    ResourceLocation demoPicked() {
+        return demoPicked;
     }
 
     // Tour target rectangles
@@ -276,7 +308,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         listBottom = panelBottom - 4;
         searchX = contentX + listPad;
         searchY = panelTop + (tidy ? MenuLayout.SPACE_WIDE : 6);
-        boolean music = MusicNotificationSupport.showButton();
+        boolean music = !demo && MusicNotificationSupport.showButton();
         int headerRight = contentX + contentW - (tidy ? MenuLayout.SPACE_WIDE * 2 : LIST_PAD);
         searchW = headerRight - searchX - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0);
 
@@ -362,6 +394,9 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Navigation and group jumps
     private void openArranger() {
+        if (demo) {
+            return;
+        }
         MenuTour.used(MenuTour.Spot.ARRANGER);
         ScreenNav.push(this, () -> new TabArrangerScreen());
     }
@@ -384,6 +419,9 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     }
 
     private void toggleMusic() {
+        if (demo) {
+            return;
+        }
         musicOpen = !musicOpen;
         musicQuery = "";
         musicPane.setFilter("");
@@ -566,6 +604,9 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Creating tabs
     private void createTab() {
+        if (demo) {
+            return;
+        }
         TabLayout tab = TabLayoutStore.createCustom(defaultName(), "minecraft:chest");
         if (tab == null) {
             return;
@@ -672,13 +713,18 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public void onClose() {
+        if (demo) {
+            return;
+        }
         ScreenSwoosh.pull(() -> returnTo, returnTo instanceof SwooshPanels);
     }
 
     // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(g, mouseX, mouseY, partialTick);
+        if (!demo) {
+            super.renderBackground(g, mouseX, mouseY, partialTick);
+        }
         if (!classic && !priming) {
             GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
         }
@@ -686,7 +732,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
-        boolean covered = popup.isOpen() || tour.covers(realMouseX, realMouseY);
+        boolean covered = !demo && (popup.isOpen() || tour.covers(realMouseX, realMouseY));
         int mouseX = covered ? -1 : realMouseX;
         int mouseY = covered ? -1 : realMouseY;
         if (priming) {
@@ -752,10 +798,12 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         }
         ScreenSwoosh.inPanel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop, () ->
                 MenuTour.pulseOutline(g, arrangerRect(), MenuTour.hintPulse(MenuTour.Spot.ARRANGER)));
-        ScreenSwoosh.pinned(g, () -> {
-            tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
-            popup.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
-        });
+        if (!demo) {
+            ScreenSwoosh.pinned(g, () -> {
+                tour.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+                popup.render(g, this.font, this.width, this.height, realMouseX, realMouseY);
+            });
+        }
         Component tip = hoverTip;
         if (tip == null && panels()) {
             tip = sidebar.hoverTip();
@@ -879,6 +927,10 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             if (button != 0) {
                 return false;
             }
+            if (demo) {
+                demoPicked = id;
+                return true;
+            }
             MenuTour.used(MenuTour.Spot.STUDIO_TAB);
             TabEditorScreen.open(TabStudioScreen.this, id);
             return true;
@@ -926,8 +978,10 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
                         tab.getDisplayItems() == null ? 0 : tab.getDisplayItems().size());
             }
             int metaW = TabStudioScreen.this.font.width(meta);
-            g.drawString(TabStudioScreen.this.font, meta, left + rowWidth - metaW - 6,
-                    top + (rowHeight - 8) / 2, mulAlpha(layout != null ? 0xFFAAAAAA : 0xFF808080, alpha));
+            if (!demo || 26 + TabStudioScreen.this.font.width(label) + 8 < rowWidth - metaW - 6) {
+                g.drawString(TabStudioScreen.this.font, meta, left + rowWidth - metaW - 6,
+                        top + (rowHeight - 8) / 2, mulAlpha(layout != null ? 0xFFAAAAAA : 0xFF808080, alpha));
+            }
         }
 
     }

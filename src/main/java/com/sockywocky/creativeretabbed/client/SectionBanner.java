@@ -238,7 +238,7 @@ public final class SectionBanner {
     }
 
     // Hover check
-    private static boolean isHoveredNow(int x, int y) {
+    static boolean isHoveredNow(int x, int y) {
         Window window = Minecraft.getInstance().getWindow();
         double mouseX = Minecraft.getInstance().mouseHandler.xpos() / window.getGuiScale();
         double mouseY = Minecraft.getInstance().mouseHandler.ypos() / window.getGuiScale();

@@ -47,7 +47,8 @@ final class MenuTour {
     private record Hint(long start, EnumSet<Spot> left) {
     }
 
-    enum Pic { NONE, LIST, SECTION, ADD, ARRANGE, BOARD_MOVE, BOARD_PAGE, LOOKS, SWITCH, IMAGE, COLOR, RAMP, PICK, ADD_PICK, ADD_HUB, ADD_MODE, TOOLS, CLICKS }
+    enum Pic { NONE, LIST, SECTION, ADD, ARRANGE, BOARD_MOVE, BOARD_PAGE, LOOKS, SWITCH, IMAGE, COLOR, RAMP, PICK, ADD_PICK, ADD_HUB, ADD_MODE, TOOLS, CLICKS,
+            MOVE, NAME, STUDIO_OPEN }
 
     // Screen rectangle
     record Rect(int x, int y, int w, int h) {
@@ -170,6 +171,7 @@ final class MenuTour {
     private static final int W = 168;
     private static final int W_MODAL = 210;
     private static final int W_PIC = 220;
+    private static final int W_SCREEN = 336;
     private static final int PAD = 7;
     private static final int TOP = 6;
     private static final int BOTTOM = 6;
@@ -594,7 +596,10 @@ final class MenuTour {
         boolean centered = modalAt(page);
         boolean modal = centered;
         boolean hasPic = p.pic != Pic.NONE;
-        int base = centered ? W_MODAL : hasPic ? W_PIC : W;
+        int base = centered ? W_MODAL : !hasPic ? W : switch (p.pic) {
+            case SECTION, ADD, ARRANGE, MOVE, NAME, STUDIO_OPEN -> W_SCREEN;
+            default -> W_PIC;
+        };
         Object picData = hasPic ? p.picData.get() : null;
         int[] fullPic = hasPic
                 ? TourPics.fit(p.pic, picData, base - PAD * 2, screenW - 4 - PAD * 2, Integer.MAX_VALUE)

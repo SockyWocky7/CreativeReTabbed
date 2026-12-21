@@ -4,7 +4,8 @@
 - Full walkthrough and tutorials for using config menus inside of config menus.
 - New Enhanced banner Editor.
 - Tab Studio: edit any tab, create your own tabs, rename tabs, change the order of tabs, and move individual items between tabs.
-- Sections inside any tab. Drag a header to move a section, Ctrl+click to rename it.
+- Sections inside any tab. Drag a header to move the whole section, right-click drag it to move only the header and split a section between rows, Ctrl+click to rename it.
+- Right-click a section header to edit its text or banner, sort its items (A to Z, Z to A, tab order, by mod), move the section up or down by one or two, duplicate it, or remove the banner with or without its items.
 - Item library in the tab editor, searchable with `@mod` and `#tag`.
 - Undo / redo in the tab editor with Ctrl+Z and Ctrl+Y.
 - Two tab editor layouts: Top Bar (default) and Side Bar.

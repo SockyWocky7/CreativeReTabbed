@@ -428,6 +428,26 @@ public record TabLayout(String tab, String name, String icon, int nextSectionId,
         return rebuilt(name, icon, nextSectionId + 1, List.copyOf(updated), safeRemoved(), seeded);
     }
 
+    // Duplicating sections
+    public TabLayout withSectionDuplicated(Entry header, boolean withItems) {
+        List<Entry> src = safeEntries();
+        int start = indexOfSame(src, header);
+        if (start < 0 || !header.isSection()) {
+            return this;
+        }
+        List<Entry> copy = new ArrayList<>();
+        copy.add(Entry.section(nextSectionId, header.title()));
+        int end = start + 1;
+        for (; end < src.size() && !src.get(end).isSection(); end++) {
+            if (withItems && src.get(end).isItem()) {
+                copy.add(Entry.item(src.get(end).item()));
+            }
+        }
+        List<Entry> updated = new ArrayList<>(src);
+        updated.addAll(end, copy);
+        return rebuilt(name, icon, nextSectionId + 1, List.copyOf(updated), safeRemoved(), seeded);
+    }
+
     // Adding and inserting entries
     public TabLayout withSectionAdded(String title) {
         List<Entry> updated = new ArrayList<>(safeEntries());

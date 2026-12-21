@@ -15,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
@@ -175,6 +176,9 @@ final class TourPics {
             case SECTION -> new SectionScene();
             case ADD -> new AddScene();
             case ARRANGE -> new ArrangeScene();
+            case MOVE -> new MoveScene();
+            case NAME -> new NameScene();
+            case STUDIO_OPEN -> new StudioOpenScene();
             case BOARD_MOVE -> new BoardMoveScene(icons(data));
             case BOARD_PAGE -> new BoardPageScene(icons(data));
             case LOOKS -> new LooksScene();
@@ -412,7 +416,7 @@ final class TourPics {
     // Script types
     private enum Ease { IN_OUT, DRAG }
 
-    private enum Input { PRESS, RELEASE, SHIFT_ON, SHIFT_OFF, RIGHT }
+    private enum Input { PRESS, RELEASE, SHIFT_ON, SHIFT_OFF, RIGHT, RIGHT_PRESS }
 
     private record Leg(int t0, int t1, float x, float y, Ease ease, float bend, boolean pinned, float px, float py) {}
 
@@ -976,678 +980,312 @@ final class TourPics {
         }
     }
 
-    // Grid constants
+    // Sample tab for the editor scenes
     private static final int CELL = ItemGridWidget.CELL;
-    private static final int HEADER_H = 18;
-    private static final int SECTION_GAP = 3;
-    private static final int BADGE = 14;
-    private static final ResourceLocation TOUR_SECTION =
-            ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "tour_section");
+    private static final int T_W = 320;
+    private static final int T_H = Math.round(T_W * H / (float) W);
+    private static final ResourceLocation DEMO_TAB =
+            ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "tour_demo");
     private static final Component WOOD_NAME = Component.translatable("creativeretabbed.tour.example.wood");
     private static final Component GEMS_NAME = Component.translatable("creativeretabbed.tour.example.gems");
-    private static final int WOOD = 0xFF7A5230;
-    private static final int GEMS = 0xFF2E7480;
-    private static final int WOOD_ID = 0;
-    private static final int GEMS_ID = 10;
-    private static final int ENTS = 20;
-    private static final Item[] WOOD_ITEMS = {Items.OAK_LOG, Items.SPRUCE_LOG, Items.BIRCH_LOG, Items.JUNGLE_LOG,
-            Items.ACACIA_LOG, Items.DARK_OAK_LOG, Items.MANGROVE_LOG, Items.CHERRY_LOG, Items.BAMBOO_BLOCK};
-    private static final Item[] GEM_ITEMS = {Items.DIAMOND, Items.EMERALD, Items.AMETHYST_SHARD,
-            Items.LAPIS_LAZULI};
+    private static final Item[] WOOD_ITEMS = {Items.SPRUCE_LOG, Items.OAK_PLANKS, Items.BIRCH_LOG, Items.OAK_STAIRS,
+            Items.OAK_LOG, Items.OAK_SLAB, Items.OAK_DOOR, Items.BIRCH_PLANKS, Items.OAK_FENCE,
+            Items.SPRUCE_PLANKS, Items.OAK_SIGN, Items.OAK_TRAPDOOR};
+    private static final Item[] GEM_ITEMS = {Items.DIAMOND, Items.EMERALD, Items.AMETHYST_SHARD, Items.LAPIS_LAZULI};
 
-    // Grid entries
-    private record Ent(int id, Component title, int color, Item item) {
-        boolean header() {
-            return item == null;
-        }
+    private static TabLayout sample(int wood, int gems) {
+        TabLayout tab = TabLayout.empty(DEMO_TAB, EXAMPLE_TAB.getString(), "minecraft:oak_log");
+        Config.sampleColor(tab.sectionId(0), 0xFF7A5230);
+        Config.sampleColor(tab.sectionId(1), 0xFF2E7480);
+        tab = filled(tab, WOOD_NAME, WOOD_ITEMS, wood);
+        return gems > 0 ? filled(tab, GEMS_NAME, GEM_ITEMS, gems) : tab;
     }
 
-    // Grid helpers
-    private static List<Ent> woodTab(boolean gems, int gemCount) {
-        List<Ent> out = new ArrayList<>();
-        out.add(new Ent(WOOD_ID, WOOD_NAME, WOOD, null));
-        for (int i = 0; i < WOOD_ITEMS.length; i++) {
-            out.add(new Ent(WOOD_ID + 1 + i, null, 0, WOOD_ITEMS[i]));
+    private static TabLayout filled(TabLayout tab, Component section, Item[] items, int count) {
+        tab = tab.withSectionAdded(section.getString());
+        for (int i = 0; i < count; i++) {
+            tab = tab.withEntryInserted(
+                    TabLayout.Entry.item(BuiltInRegistries.ITEM.getKey(items[i]).toString()), -1);
         }
-        if (gems) {
-            out.add(new Ent(GEMS_ID, GEMS_NAME, GEMS, null));
-            for (int i = 0; i < gemCount; i++) {
-                out.add(new Ent(GEMS_ID + 1 + i, null, 0, GEM_ITEMS[i]));
-            }
-        }
-        return out;
+        return tab;
     }
 
-    private static int[][] place(List<Ent> list, int cols) {
-        int[][] out = new int[list.size()][];
-        int y = 0;
-        int col = 0;
-        for (int i = 0; i < list.size(); i++) {
-            Ent e = list.get(i);
-            if (e.header()) {
-                if (col != 0) {
-                    y += CELL;
-                    col = 0;
-                }
-                if (i > 0) {
-                    y += SECTION_GAP;
-                }
-                out[i] = new int[] {0, y};
-                y += HEADER_H + SECTION_GAP;
-            } else {
-                out[i] = new int[] {col * CELL, y};
-                col++;
-                if (col >= cols) {
-                    col = 0;
-                    y += CELL;
-                }
-            }
-        }
-        return out;
+    private static void tap(Screen screen, float x, float y, int button) {
+        screen.mouseClicked(x, y, button);
+        screen.mouseReleased(x, y, button);
     }
 
-    // Grid drawing
-    private static void sectionHeader(GuiGraphics g, Font font, Ent e, int x, int y, int gridW, boolean active) {
-        int rowEnd = x + Math.max(CELL, gridW);
-        int bannerEnd = x + SectionBanner.WIDTH + 1;
-        if (bannerEnd < rowEnd) {
-            g.fill(bannerEnd, y, rowEnd, y + SectionBanner.HEIGHT + 1, 0x40000000);
-        }
-        boolean clipped = bannerEnd > rowEnd;
-        if (clipped) {
-            clip(g, x, y, rowEnd, y + SectionBanner.HEIGHT + 2);
-        }
-        SectionBanner.drawRef(g, font, x, y, TOUR_SECTION, e.title(), null,
-                ColorSpec.solid(e.color()), Config.textColorFor(TOUR_SECTION), false);
-        if (clipped) {
-            g.disableScissor();
-            TabEditorScreen.fadeRightEdge(g, x, y + 1, rowEnd, y + 1 + SectionBanner.HEIGHT);
-        }
-        if (active) {
-            GlassSkin.outline(g, x, y, rowEnd - x, SectionBanner.HEIGHT + 2, GlassSkin.accent());
-        }
+    private static void haul(Screen screen, float x, float y, float toX, float toY, int button) {
+        screen.mouseClicked(x, y, button);
+        screen.mouseDragged(toX, toY, button, toX - x, toY - y);
+        screen.mouseReleased(toX, toY, button);
     }
 
-    private static void headerBadge(GuiGraphics g, int x, int y, boolean hot) {
-        int by = y + (HEADER_H - BADGE) / 2;
-        g.fill(x, by, x + BADGE, by + BADGE, MenuSkin.tint(hot ? 0xE0101418 : 0xA0101418));
-        GlassSkin.outline(g, x, by, BADGE, BADGE, hot ? GlassSkin.accent() : MenuSkin.fade(GlassSkin.accent(), 0.55f));
-        ToolGlyph.PENCIL.drawCentered(g, x, by, BADGE, BADGE, hot ? WHITE : 0xFFC8C8C8, false);
+    private static float midX(MenuTour.Rect r) {
+        return r.x() + r.w() / 2f;
     }
 
-    private static void paintContents(GuiGraphics g, Font font, List<Ent> list, int ox, int oy, int cols,
-            int activeId, int[] pops, int t) {
-        int[][] at = place(list, cols);
-        int section = -1;
-        for (int i = 0; i < list.size(); i++) {
-            Ent e = list.get(i);
-            int x = ox + at[i][0];
-            int y = oy + at[i][1];
-            if (e.header()) {
-                section = e.id();
-                sectionHeader(g, font, e, x, y, cols * CELL, section == activeId);
-                continue;
-            }
-            float f = pops == null ? 1f : progress(t, pops[e.id()], 170);
-            TabEditorScreen.drawCell(g, x, y, section == activeId);
-            icon(g, e.item(), x + 1, y + 1, 16, 0.4f + 0.6f * outCubic(f));
+    private static float midY(MenuTour.Rect r) {
+        return r.y() + r.h() / 2f;
+    }
+
+    private abstract static class TabScene extends MirrorScene<TabEditorScreen> {
+        TabScene(int period, int still) {
+            super(period, still, T_W, 0, 0);
         }
-    }
 
-    // Section scene constants
-    private static final int S_Y = 5;
-    private static final int S_UNDO = 103;
-    private static final int S_REDO = 125;
-    private static final int S_DIV = 149;
-    private static final int S_ADD = 154;
-    private static final int S_MORE = 232;
-    private static final Item[] S_LIB = {Items.IRON_INGOT, Items.GOLD_INGOT, Items.COPPER_INGOT, Items.REDSTONE,
-            Items.LAPIS_LAZULI, Items.DIAMOND, Items.EMERALD, Items.COAL, Items.QUARTZ, Items.AMETHYST_SHARD,
-            Items.SLIME_BALL, Items.FLINT};
+        abstract TabLayout tab();
 
-    // Section scene
-    private static final class SectionScene extends Scene {
-        private boolean added;
-
-        // Construction
-        SectionScene() {
-            super(3900, 2000, 260);
-            at(205, 150).go(400, 850, 191, 15, 10).on(950, Input.PRESS).go(2900, 3300, 205, 150, 10);
+        @Override
+        TabEditorScreen build() {
+            return TabEditorScreen.demo(DEMO_TAB, tab(), T_W, T_H);
         }
 
         @Override
-        void init() {
-            added = false;
-        }
-
-        private boolean over(int x, int w) {
-            return cx >= x && cx < x + w && cy >= S_Y && cy < S_Y + 20;
+        void backdrop(GuiGraphics g) {
+            GlassSkin.panel(g, 0, 0, T_W, T_H);
         }
 
         @Override
-        void input(Input input, int t) {
-            if (input == Input.PRESS && over(S_ADD, 74)) {
-                added = true;
-            }
+        void shift(boolean held) {
+            ed.demoShift(held);
         }
 
-        private void tool(GuiGraphics g, int x, boolean enabled, ToolGlyph glyph) {
-            if (enabled && over(x, 20)) {
-                button(g, x, S_Y, 20, 20, true);
-            }
-            glyph.drawCentered(g, x, S_Y, 20, 20, enabled ? WHITE : GlassSkin.disabledTextColor(), true);
+        MenuTour.Rect ring(int t) {
+            return null;
         }
 
         @Override
         void paint(GuiGraphics g, Font font, int t) {
-            GlassSkin.panel(g, 4, 2, 252, 26);
-            if (over(8, 20)) {
-                button(g, 8, S_Y, 20, 20, true);
-            }
-            ToolGlyph.BACK.drawCentered(g, 8, S_Y, 20, 20, WHITE, true);
-            TabEditorScreen.drawCell(g, 32, 6, false);
-            icon(g, Items.OAK_LOG, 33, 7, 16, 1f);
-            GlassSkin.textField(g, 54, 6, 46, 18, false);
-            clip(g, 55, 7, 99, 23);
-            g.drawString(font, WOOD_NAME, 58, 11, 0xFFE0E0E0, true);
-            g.disableScissor();
-            tool(g, S_UNDO, added, ToolGlyph.UNDO);
-            tool(g, S_REDO, false, ToolGlyph.REDO);
-            g.fill(S_DIV, S_Y + 3, S_DIV + 1, S_Y + 17, 0x60FFFFFF);
-            button(g, S_ADD, S_Y, 74, 20, over(S_ADD, 74));
-            centered(g, font, Component.translatable("creativeretabbed.tabs.addSection"), S_ADD, 74, S_Y + 6, WHITE);
-            if (over(S_MORE, 20)) {
-                button(g, S_MORE, S_Y, 20, 20, true);
-            }
-            ToolGlyph.MORE.drawCentered(g, S_MORE, S_Y, 20, 20, WHITE, true);
-            GlassSkin.panel(g, 4, 32, 178, 140);
-            GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.contents"), 10, 37, 166, 1f);
-            g.fill(185, 50, 186, realH, 0x30FFFFFF);
-            GlassSkin.panel(g, 189, 32, 80, 140);
-            GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.library"), 195, 37, 68, 1f);
-            librarySearch(g, font, 192, 50, 64, 16);
-            GlassSkin.header(g, font, Component.literal(ItemLibrary.modName("minecraft")), 193, 75, 54, 1f);
-            for (int i = 0; i < S_LIB.length; i++) {
-                int x = 193 + 18 * (i % 3);
-                int y = 88 + 18 * (i / 3);
-                TabEditorScreen.drawCell(g, x, y, false);
-                icon(g, S_LIB[i], x + 1, y + 1, 16, 1f);
-            }
-            clip(g, 7, 50, 182, realH);
-            paintContents(g, font, woodTab(added, 0), 8, 51, 9, added ? GEMS_ID : WOOD_ID, null, t);
-            g.disableScissor();
-        }
-    }
-
-    // Add scene constants
-    private static final Item[] A_LIB = {Items.IRON_INGOT, Items.GOLD_INGOT, Items.COPPER_INGOT,
-            Items.NETHERITE_INGOT, Items.REDSTONE, Items.LAPIS_LAZULI, Items.DIAMOND, Items.EMERALD, Items.COAL,
-            Items.QUARTZ, Items.AMETHYST_SHARD, Items.SLIME_BALL, Items.IRON_NUGGET, Items.GOLD_NUGGET,
-            Items.CLAY_BALL, Items.FLINT};
-    private static final int[] A_PICKS = {6, 7, 10, 5};
-
-    // Add scene layout
-    private static int aLibX(int s) {
-        return 144 + 18 * (s % 4);
-    }
-
-    private static int aLibY(int s) {
-        return 58 + 18 * (s / 4);
-    }
-
-    // Add items scene
-    private static final class AddScene extends Scene {
-        private final List<Ent> contents = new ArrayList<>();
-        private final int[] pops = new int[ENTS];
-        private final float[] hover = new float[A_LIB.length];
-        private int press;
-        private float px;
-        private float py;
-
-        // Construction
-        AddScene() {
-            super(5300, 3900, 240);
-            at(70, 140);
-            int t = 300;
-            float bend = 12;
-            for (int s : A_PICKS) {
-                go(t, t + 420, aLibX(s) + 9, aLibY(s) + 9, bend).on(t + 540, Input.PRESS).on(t + 620, Input.RELEASE);
-                t += 820;
-                bend = -bend;
-            }
-            go(3700, 4150, 70, 140, 14);
-        }
-
-        @Override
-        void init() {
-            contents.clear();
-            contents.addAll(woodTab(true, 0));
-            Arrays.fill(pops, Integer.MIN_VALUE / 2);
-            Arrays.fill(hover, 0f);
-            press = -1;
-        }
-
-        @Override
-        boolean pressed() {
-            return press >= 0;
-        }
-
-        private int libAt() {
-            for (int s = 0; s < A_LIB.length; s++) {
-                if (cx >= aLibX(s) && cx < aLibX(s) + 18 && cy >= aLibY(s) && cy < aLibY(s) + 18) {
-                    return s;
-                }
-            }
-            return -1;
-        }
-
-        @Override
-        void input(Input input, int t) {
-            if (input == Input.PRESS) {
-                press = libAt();
-                px = cx;
-                py = cy;
-            } else if (input == Input.RELEASE) {
-                int id = GEMS_ID + contents.size() - WOOD_ITEMS.length - 1;
-                if (press >= 0 && libAt() == press && Math.abs(cx - px) <= 3 && Math.abs(cy - py) <= 3
-                        && id < ENTS) {
-                    contents.add(new Ent(id, null, 0, A_LIB[press]));
-                    pops[id] = t;
-                }
-                press = -1;
-            }
-        }
-
-        @Override
-        void move(int t) {
-            int over = libAt();
-            for (int s = 0; s < hover.length; s++) {
-                hover[s] = Mth.clamp(hover[s] + (s == over ? STEP / 70f : -STEP / 180f), 0f, 1f);
-            }
-        }
-
-        @Override
-        void paint(GuiGraphics g, Font font, int t) {
-            GlassSkin.panel(g, 4, 2, 128, 170);
-            GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.contents"), 10, 7, 116, 1f);
-            clip(g, 7, 19, 131, realH);
-            paintContents(g, font, contents, 8, 20, 6, GEMS_ID, pops, t);
-            g.disableScissor();
-            g.fill(136, 20, 137, realH, 0x30FFFFFF);
-
-            GlassSkin.panel(g, 140, 2, 98, 170);
-            GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.library"), 146, 7, 86, 1f);
-            librarySearch(g, font, 143, 20, 92, 16);
-            GlassSkin.header(g, font, Component.literal(ItemLibrary.modName("minecraft")), 144, 45, 72, 1f);
-
-            for (int s = 0; s < A_LIB.length; s++) {
-                int x = aLibX(s);
-                int y = aLibY(s);
-                TabEditorScreen.drawCell(g, x, y, false);
-                icon(g, A_LIB[s], x + 1, y + 1, 16, 1f);
-                if (hover[s] > 0f) {
-                    g.pose().pushPose();
-                    g.pose().translate(0f, 0f, 200f);
-                    g.fill(x + 1, y + 1, x + 17, y + 17, MenuSkin.fade(MenuSkin.accent(ItemGridWidget.HOVER), hover[s]));
-                    g.pose().popPose();
-                }
-                int placed = 0;
-                for (Ent e : contents) {
-                    if (e.item() == A_LIB[s]) {
-                        placed++;
-                    }
-                }
-                if (placed > 0) {
-                    String count = String.valueOf(placed);
-                    g.pose().pushPose();
-                    g.pose().translate(0f, 0f, 300f);
-                    g.drawString(font, count, x + 18 - 1 - font.width(count), y + 18 - 9, GlassSkin.accentBright(), true);
-                    g.pose().popPose();
-                }
-            }
-
-            int over = libAt();
-            if (over >= 0) {
-                tooltip(g, font, stack(A_LIB[over]).getHoverName(), Math.round(cx), Math.round(cy), realW - 4);
-            }
-        }
-    }
-
-    // Arrange scene constants
-    private static final int R_COLS = 12;
-    private static final int R_X = 8;
-    private static final int R_Y = 20;
-    private static final int R_W = R_COLS * CELL;
-
-    // Arrange scene
-    private static final class ArrangeScene extends Scene {
-        private final List<Ent> order = new ArrayList<>();
-        private final List<Ent> carried = new ArrayList<>();
-        private List<Ent> preview = new ArrayList<>();
-        private final Glide[] glides = new Glide[ENTS];
-        private final float[] hover = new float[ENTS];
-        private boolean dragging;
-        private boolean shift;
-        private boolean frozen;
-        private int target;
-        private float px;
-        private float py;
-
-        // Construction
-        ArrangeScene() {
-            super(8800, 1750, 240);
-            at(200, 140).go(300, 650, 71, 92, 12).on(750, Input.PRESS).drag(850, 1550, 17, 92, 6)
-                    .on(1650, Input.RELEASE).go(1850, 2150, 53, 50, -6).on(2300, Input.SHIFT_ON)
-                    .on(2400, Input.PRESS).drag(2500, 3000, 89, 50, 4).on(3100, Input.SHIFT_OFF)
-                    .drag(3200, 3900, 161, 50, -6).on(4000, Input.RELEASE).go(4300, 4650, 120, 71, 8)
-                    .on(4750, Input.PRESS).drag(4850, 5650, 120, 29, -10).on(5750, Input.RELEASE)
-                    .on(6250, Input.PRESS).drag(6350, 7250, 120, 128, 10).on(7350, Input.RELEASE)
-                    .go(7650, 8050, 200, 140, -8);
-        }
-
-        @Override
-        void init() {
-            order.clear();
-            order.addAll(woodTab(true, GEM_ITEMS.length));
-            carried.clear();
-            int[][] at = place(order, R_COLS);
-            for (int i = 0; i < order.size(); i++) {
-                glides[order.get(i).id()] = new Glide(R_X + at[i][0], R_Y + at[i][1]);
-            }
-            Arrays.fill(hover, 0f);
-            dragging = false;
-            shift = false;
-            frozen = false;
-            preview = new ArrayList<>(order);
-            target = -1;
-        }
-
-        @Override
-        boolean pressed() {
-            return !carried.isEmpty();
-        }
-
-        // Layout helpers
-        private List<Ent> base() {
-            List<Ent> out = new ArrayList<>(order);
-            out.removeAll(carried);
-            return out;
-        }
-
-        private List<Ent> layout() {
-            return dragging ? preview : order;
-        }
-
-        private int entAt(List<Ent> list) {
-            int[][] at = place(list, R_COLS);
-            float lx = cx - R_X;
-            float ly = cy - R_Y;
-            for (int i = 0; i < list.size(); i++) {
-                boolean head = list.get(i).header();
-                int w = head ? R_W : CELL;
-                int h = head ? HEADER_H : CELL;
-                if (lx >= at[i][0] && lx < at[i][0] + w && ly >= at[i][1] && ly < at[i][1] + h) {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
-        private List<Ent> block(Ent header) {
-            List<Ent> out = new ArrayList<>();
-            int i = order.indexOf(header);
-            out.add(header);
-            for (int k = i + 1; k < order.size() && !order.get(k).header(); k++) {
-                out.add(order.get(k));
-            }
-            return out;
-        }
-
-        private void rebuild(int t) {
-            List<Ent> b = base();
-            target = Mth.clamp(target, 0, b.size());
-            List<Ent> next = new ArrayList<>(b.subList(0, target));
-            next.addAll(carried);
-            next.addAll(b.subList(target, b.size()));
-            preview = next;
-            int[][] at = place(next, R_COLS);
-            for (int i = 0; i < next.size(); i++) {
-                if (!carried.contains(next.get(i))) {
-                    glides[next.get(i).id()].to(t, R_X + at[i][0], R_Y + at[i][1]);
-                }
-            }
-        }
-
-        private int sectionTarget() {
-            List<Ent> b = base();
-            int hit = entAt(preview);
-            if (hit < 0) {
-                return b.size();
-            }
-            Ent e = preview.get(hit);
-            if (carried.contains(e)) {
-                return -1;
-            }
-            int index = b.indexOf(e);
-            while (index > 0 && !b.get(index).header()) {
-                index--;
-            }
-            return b.get(index).header() ? index : 0;
-        }
-
-        private int itemTarget() {
-            List<Ent> b = base();
-            int hit = entAt(preview);
-            Ent best = hit >= 0 ? preview.get(hit) : null;
-            boolean after = false;
-            if (best == null) {
-                int[][] at = place(preview, R_COLS);
-                int lx = Math.round(cx) - R_X;
-                int ly = Math.round(cy) - R_Y;
-                int bestScore = Integer.MAX_VALUE;
-                for (int i = 0; i < preview.size(); i++) {
-                    boolean head = preview.get(i).header();
-                    int w = head ? R_W : CELL;
-                    int h = head ? HEADER_H : CELL;
-                    int dy = ly < at[i][1] ? at[i][1] - ly : Math.max(0, ly - (at[i][1] + h - 1));
-                    int dx = lx < at[i][0] ? at[i][0] - lx : Math.max(0, lx - (at[i][0] + w - 1));
-                    int score = dy * 1000 + dx;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = preview.get(i);
-                        after = ly >= at[i][1] + h || lx >= at[i][0] + w / 2;
-                    }
-                }
-                if (best == null) {
-                    return b.size();
-                }
-            }
-            if (carried.contains(best)) {
-                return -1;
-            }
-            int index = b.indexOf(best);
-            return best.header() || after ? index + 1 : index;
-        }
-
-        private int dropTarget() {
-            return carried.get(0).header() ? sectionTarget() : itemTarget();
-        }
-
-        // Input
-        @Override
-        void input(Input input, int t) {
-            switch (input) {
-                case SHIFT_ON -> shift = true;
-                case SHIFT_OFF -> shift = false;
-
-                case PRESS -> {
-                    int hit = entAt(order);
-                    if (hit >= 0) {
-                        Ent e = order.get(hit);
-                        carried.clear();
-                        carried.addAll(e.header() ? block(e) : List.of(e));
-                        px = cx;
-                        py = cy;
-                        dragging = false;
-                    }
-                }
-
-                case RELEASE -> {
-                    if (dragging) {
-                        frozen = false;
-                        int next = dropTarget();
-                        if (next >= 0) {
-                            target = next;
-                        }
-                        rebuild(t);
-                        order.clear();
-                        order.addAll(preview);
-                        int[][] at = place(order, R_COLS);
-                        for (int i = 0; i < order.size(); i++) {
-                            Ent e = order.get(i);
-                            if (carried.contains(e)) {
-                                glides[e.id()].snap(R_X + at[i][0], R_Y + at[i][1]);
-                            }
-                        }
-                    }
-                    carried.clear();
-                    dragging = false;
-                }
-                default -> {
-                }
-            }
-        }
-
-        // Dragging
-        @Override
-        void move(int t) {
-            List<Ent> l = layout();
-            int hit = entAt(l);
-            int over = !dragging && carried.isEmpty() && hit >= 0 && !l.get(hit).header() ? l.get(hit).id() : -1;
-            for (int id = 0; id < hover.length; id++) {
-                hover[id] = Mth.clamp(hover[id] + (id == over ? STEP / 70f : -STEP / 180f), 0f, 1f);
-            }
-
-            if (carried.isEmpty()) {
-                return;
-            }
-            if (!dragging && (Math.abs(cx - px) > 3 || Math.abs(cy - py) > 3)) {
-                dragging = true;
-                target = order.indexOf(carried.get(0));
-                preview = new ArrayList<>(order);
-                Arrays.fill(hover, 0f);
-            }
-            if (!dragging) {
-                return;
-            }
-
-            // Collect items while shift is held
-            boolean section = carried.get(0).header();
-            boolean wasFrozen = frozen;
-            frozen = shift && !section;
-            if (frozen) {
-                hit = entAt(preview);
-                if (hit >= 0 && !preview.get(hit).header() && !carried.contains(preview.get(hit))) {
-                    carried.add(preview.get(hit));
-                }
-                return;
-            }
-
-            // Restore the drop target after shift
-            if (wasFrozen) {
-                int lead = preview.indexOf(carried.get(0));
-                int before = 0;
-                for (int i = 0; i < lead; i++) {
-                    if (!carried.contains(preview.get(i))) {
-                        before++;
-                    }
-                }
-                target = before;
-                rebuild(t);
-            }
-
-            int next = dropTarget();
-            if (next >= 0 && next != target) {
-                target = next;
-                rebuild(t);
-            }
-        }
-
-        @Override
-        void paint(GuiGraphics g, Font font, int t) {
-            GlassSkin.panel(g, 4, 2, 232, 170);
-            GlassSkin.header(g, font, Component.translatable("creativeretabbed.tabs.contents"), 10, 7, 220, 1f);
-            clip(g, 7, 19, 233, realH);
-            int section = -1;
-            // Grid cells
-            boolean idle = !dragging && carried.isEmpty();
-            for (Ent e : layout()) {
-                if (e.header()) {
-                    section = e.id();
-                }
-                if (dragging && carried.contains(e)) {
-                    continue;
-                }
-                int x = Math.round(glides[e.id()].x(t));
-                int y = Math.round(glides[e.id()].y(t));
-                if (e.header()) {
-                    sectionHeader(g, font, e, x, y, R_W, e.id() == GEMS_ID);
-                    if (idle && cy >= y && cy < y + HEADER_H && cx >= R_X && cx < R_X + R_W) {
-                        int bx = R_X + R_W - BADGE;
-                        headerBadge(g, bx, y, cx >= bx && cy >= y + 2 && cy < y + 2 + BADGE);
-                    }
-                    continue;
-                }
-                TabEditorScreen.drawCell(g, x, y, section == GEMS_ID);
-                icon(g, e.item(), x + 1, y + 1, 16, 1f);
-                if (hover[e.id()] > 0f) {
-                    g.pose().pushPose();
-                    g.pose().translate(0f, 0f, 200f);
-                    g.fill(x + 1, y + 1, x + 17, y + 17,
-                            MenuSkin.fade(MenuSkin.accent(ItemGridWidget.HOVER), hover[e.id()]));
-                    g.pose().popPose();
-                }
-            }
-            g.disableScissor();
-            if (!dragging) {
-                return;
-            }
-            // Drag ghost
-            int mx = Math.round(cx);
-            int my = Math.round(cy);
-            g.pose().pushPose();
-            g.pose().translate(0f, 0f, 200f);
-            Ent lead = carried.get(0);
-            int count;
-            if (lead.header()) {
-                count = carried.size() - 1;
-                int w = font.width(lead.title()) + 12;
-                g.fill(mx - 6, my - 9, mx - 6 + w, my + 9, MenuSkin.tint(0xD01E2A36));
-                GlassSkin.outline(g, mx - 6, my - 9, w, 18, GlassSkin.accent());
-                g.drawString(font, lead.title(), mx, my - 4, 0xFFF2E6CC);
-            } else {
-                count = carried.size();
-                for (int i = Math.min(3, carried.size() - 1); i >= 0; i--) {
-                    int x = mx - 8 + 3 * i;
-                    int y = my - 8 + 3 * i;
-                    if (i > 0) {
-                        g.fill(x, y, x + 16, y + 16, MenuSkin.tint(0xD0202428));
-                        GlassSkin.outline(g, x, y, 16, 16, 0x66FFFFFF);
-                    }
-                    icon(g, carried.get(i).item(), x, y, 16, 1f);
-                }
-            }
-            g.pose().popPose();
-            if (count > 1) {
-                String badge = "x" + count;
-                int bx = mx + 11;
-                int by = my - 14;
+            super.paint(g, font, t);
+            MenuTour.Rect r = ed == null ? null : ring(t);
+            if (r != null) {
                 g.pose().pushPose();
-                g.pose().translate(0f, 0f, 300f);
-                g.fill(bx - 2, by - 2, bx + font.width(badge) + 2, by + 10, GlassSkin.accent());
-                g.drawString(font, badge, bx, by, GlassSkin.accentInk(), false);
+                g.pose().translate(0f, 0f, 500f);
+                GlassSkin.outline(g, r.x() - 1, r.y() - 1, r.w() + 2, r.h() + 2, GlassSkin.accent());
                 g.pose().popPose();
             }
+        }
+    }
+
+    private static final class AddScene extends TabScene {
+        private static final String QUERY = "ingot";
+
+        AddScene() {
+            super(8000, 3000);
+        }
+
+        @Override
+        TabLayout tab() {
+            return sample(6, 2);
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect gems = ed.demoEntry(true, 1);
+            MenuTour.Rect search = ed.demoPart(TabEditorScreen.Part.SEARCH);
+            MenuTour.Rect slot = ed.demoEntry(false, 2);
+            TabEditorScreen probe = build();
+            probe.demoSearch(QUERY);
+            MenuTour.Rect first = probe.demoLibraryCell(0);
+            MenuTour.Rect second = probe.demoLibraryCell(1);
+            MenuTour.Rect third = probe.demoLibraryCell(2);
+            start(200, 170).walk(400, 900, gems, 0.3f, 0.5f).click(1050)
+                    .walk(1500, 2000, search, 0.5f, 0.5f).click(2100)
+                    .walk(3100, 3500, first, 0.5f, 0.5f).click(3650)
+                    .walk(4000, 4300, second, 0.5f, 0.5f).click(4450)
+                    .walk(4900, 5300, third, 0.5f, 0.5f).act(5450, Input.PRESS)
+                    .pull(5550, 6400, slot, 0.5f, 0.5f).act(6550, Input.RELEASE)
+                    .walk(7100, 7600, 200, 170);
+        }
+
+        @Override
+        void move(int t) {
+            super.move(t);
+            if (ed != null && t >= 2300) {
+                live(() -> ed.demoSearch(QUERY.substring(0, Math.min(QUERY.length(), (t - 2300) / 130 + 1))));
+            }
+        }
+
+        @Override
+        MenuTour.Rect ring(int t) {
+            return t >= 2100 && t < 3100 ? ed.demoPart(TabEditorScreen.Part.SEARCH) : null;
+        }
+    }
+
+    private static final class SectionScene extends TabScene {
+        SectionScene() {
+            super(8000, 4400);
+        }
+
+        @Override
+        TabLayout tab() {
+            return sample(8, 0);
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect add = ed.demoPart(TabEditorScreen.Part.ADD_SECTION);
+            TabEditorScreen probe = build();
+            tap(probe, midX(add), midY(add), 0);
+            MenuTour.Rect banner = probe.demoEntry(true, 0);
+            float bx = banner.x() + banner.w() * 0.3f;
+            float by = midY(banner);
+            tap(probe, bx, by, 1);
+            MenuTour.Rect sort = probe.demoMenuRow(false, 1);
+            if (sort != null) {
+                tap(probe, midX(sort), midY(sort), 0);
+            }
+            MenuTour.Rect az = probe.demoMenuRow(true, 0);
+            start(200, 170).walk(400, 1000, add, 0.5f, 0.5f).click(1150)
+                    .walk(2000, 2600, bx, by).act(2800, Input.RIGHT)
+                    .walk(3500, 4000, sort, 0.5f, 0.5f).click(4150)
+                    .walk(4700, 5200, az, 0.5f, 0.5f).click(5400)
+                    .walk(6800, 7400, 200, 170);
+        }
+
+        @Override
+        MenuTour.Rect ring(int t) {
+            return t < 1150 ? ed.demoPart(TabEditorScreen.Part.ADD_SECTION) : null;
+        }
+    }
+
+    private static final class ArrangeScene extends TabScene {
+        ArrangeScene() {
+            super(9400, 4100);
+        }
+
+        @Override
+        TabLayout tab() {
+            return sample(12, 4);
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect a = ed.demoEntry(false, 0);
+            MenuTour.Rect b = ed.demoEntry(false, 4);
+            MenuTour.Rect c = ed.demoEntry(false, 3);
+            MenuTour.Rect d = ed.demoEntry(false, 7);
+            MenuTour.Rect bin = ed.demoPart(TabEditorScreen.Part.BIN);
+            start(200, 170).walk(300, 800, a, 0.5f, 0.5f).act(900, Input.PRESS)
+                    .pull(1000, 1800, b, 0.5f, 0.5f).act(1900, Input.RELEASE)
+                    .walk(2400, 2800, a, 0.5f, 0.5f).act(2900, Input.SHIFT_ON).act(3000, Input.PRESS)
+                    .pull(3100, 4100, c, 0.5f, 0.5f).act(4200, Input.SHIFT_OFF)
+                    .pull(4300, 5200, d, 0.5f, 0.5f).act(5300, Input.RELEASE)
+                    .walk(6000, 6400, b, 0.5f, 0.5f).act(6500, Input.PRESS)
+                    .pull(6600, 7600, bin, 0.5f, 0.6f).act(7900, Input.RELEASE)
+                    .walk(8400, 9000, 200, 170);
+        }
+
+        @Override
+        MenuTour.Rect ring(int t) {
+            return t >= 6600 && t < 7900 ? ed.demoPart(TabEditorScreen.Part.BIN) : null;
+        }
+    }
+
+    private static final class MoveScene extends TabScene {
+        MoveScene() {
+            super(8000, 2000);
+        }
+
+        @Override
+        TabLayout tab() {
+            return sample(12, 4);
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect wood = ed.demoEntry(true, 0);
+            MenuTour.Rect gems = ed.demoEntry(true, 1);
+            float gx = gems.x() + gems.w() * 0.3f;
+            float gy = midY(gems);
+            float toY = wood.y() + 3;
+            TabEditorScreen probe = build();
+            haul(probe, gx, gy, gx, toY, 0);
+            MenuTour.Rect moved = probe.demoEntry(true, 1);
+            float my = midY(moved);
+            start(200, 170).walk(400, 1000, gx, gy).act(1100, Input.PRESS)
+                    .pull(1200, 2400, gx, toY).act(2500, Input.RELEASE)
+                    .walk(3300, 3900, gx, my).act(4100, Input.RIGHT_PRESS)
+                    .pull(4200, 5400, gx, my + CELL).act(5600, Input.RELEASE)
+                    .walk(6600, 7300, 200, 170);
+        }
+    }
+
+    private static final class NameScene extends TabScene {
+        private static final String NAME = "My Woods";
+
+        NameScene() {
+            super(7200, 5000);
+        }
+
+        @Override
+        TabLayout tab() {
+            return sample(8, 0);
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect name = ed.demoPart(TabEditorScreen.Part.NAME);
+            MenuTour.Rect icon = ed.demoPart(TabEditorScreen.Part.ICON);
+            MenuTour.Rect item = ed.demoEntry(false, 3);
+            start(200, 170).walk(400, 1000, name, 0.7f, 0.5f).click(1150)
+                    .walk(3200, 3700, item, 0.5f, 0.5f).act(3850, Input.PRESS)
+                    .pull(3950, 4900, icon, 0.5f, 0.5f).act(5200, Input.RELEASE)
+                    .walk(5300, 6000, 200, 170);
+        }
+
+        @Override
+        void move(int t) {
+            super.move(t);
+            if (ed != null && t >= 1400 && t < 3000) {
+                int typed = Math.min(NAME.length(), (t - 1400) / 140);
+                live(() -> ed.demoName(NAME.substring(0, typed)));
+            }
+        }
+
+        @Override
+        MenuTour.Rect ring(int t) {
+            return t >= 3950 && t < 5200 ? ed.demoPart(TabEditorScreen.Part.ICON) : null;
+        }
+    }
+
+    private static final class StudioOpenScene extends MirrorScene<TabStudioScreen> {
+        private static final int S_H = 260;
+        private TabEditorScreen opened;
+
+        StudioOpenScene() {
+            super(5600, 1200, T_W, 0, 0);
+        }
+
+        @Override
+        TabStudioScreen build() {
+            opened = null;
+            return TabStudioScreen.demo(T_W, S_H);
+        }
+
+        @Override
+        void plan() {
+            MenuTour.Rect row = ed.demoRow(1) != null ? ed.demoRow(1) : ed.demoRow(0);
+            start(260, 170).walk(500, 1300, row, 0.3f, 0.5f).click(1600);
+        }
+
+        @Override
+        void backdrop(GuiGraphics g) {
+            GlassSkin.panel(g, 0, 0, T_W, S_H);
+        }
+
+        @Override
+        void move(int t) {
+            super.move(t);
+            if (opened == null && ed != null && ed.demoPicked() != null) {
+                live(() -> opened = TabEditorScreen.demo(ed.demoPicked(), null, T_W, T_H));
+            }
+        }
+
+        @Override
+        Screen shown(int t) {
+            return opened != null ? opened : ed;
         }
     }
 
@@ -2362,6 +2000,7 @@ final class TourPics {
         int now;
         int pressAt = -10000;
         boolean down;
+        private int button;
         float lastX;
         float lastY;
 
@@ -2402,6 +2041,17 @@ final class TourPics {
         void backdrop(GuiGraphics g) {}
 
         void plan() {}
+
+        void shift(boolean held) {}
+
+        final void live(Runnable action) {
+            TourMirror.begin();
+            try {
+                action.run();
+            } finally {
+                TourMirror.end();
+            }
+        }
 
         // Script helpers
         MirrorScene<S> start(float x, float y) {
@@ -2461,21 +2111,23 @@ final class TourPics {
             TourMirror.begin();
             try {
                 switch (input) {
-                    case PRESS -> {
+                    case PRESS, RIGHT_PRESS -> {
                         pressAt = t;
                         down = true;
-                        ed.mouseClicked(ex(), ey(), 0);
+                        button = input == Input.PRESS ? 0 : 1;
+                        ed.mouseClicked(ex(), ey(), button);
                     }
                     case RELEASE -> {
                         down = false;
-                        ed.mouseReleased(ex(), ey(), 0);
+                        ed.mouseReleased(ex(), ey(), button);
                     }
+                    case SHIFT_ON -> shift(true);
+                    case SHIFT_OFF -> shift(false);
                     case RIGHT -> {
                         pressAt = t;
                         ed.mouseClicked(ex(), ey(), 1);
                         ed.mouseReleased(ex(), ey(), 1);
                     }
-                    default -> { }
                 }
             } finally {
                 TourMirror.end();
@@ -2491,7 +2143,7 @@ final class TourPics {
             if (down && ed != null && (x != lastX || y != lastY)) {
                 TourMirror.begin();
                 try {
-                    ed.mouseDragged(x, y, 0, x - lastX, y - lastY);
+                    ed.mouseDragged(x, y, button, x - lastX, y - lastY);
                 } finally {
                     TourMirror.end();
                 }
@@ -2505,7 +2157,7 @@ final class TourPics {
             return down || (now >= pressAt && now - pressAt < 140);
         }
 
-        S shown(int t) {
+        Screen shown(int t) {
             return ed;
         }
 
@@ -2513,7 +2165,7 @@ final class TourPics {
         @Override
         void paint(GuiGraphics g, Font font, int t) {
             now = t;
-            S view = shown(t);
+            Screen view = shown(t);
             if (view == null) {
                 return;
             }
@@ -2525,7 +2177,7 @@ final class TourPics {
             TourMirror.takeTooltip();
             TourMirror.begin();
             try {
-                clock(view, t);
+                clock(ed, t);
                 view.render(g, mx, my, 0f);
             } finally {
                 TourMirror.end();

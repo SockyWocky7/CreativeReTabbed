@@ -591,7 +591,7 @@ public final class BannerTextures {
         return CLEANED.containsKey(isNativeRef(ref) ? NATIVE_REGISTERED.get(ref) : SHIPPED_REGISTERED.get(ref));
     }
 
-    private static int argb(int abgr) {
+    static int argb(int abgr) {
         return Integer.reverseBytes(abgr << 8 | abgr >>> 24);
     }
 

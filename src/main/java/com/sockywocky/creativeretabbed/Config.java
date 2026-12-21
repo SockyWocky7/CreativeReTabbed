@@ -1717,7 +1717,17 @@ public class Config {
     }
 
     // Banner colors
+    private static final Map<ResourceLocation, ColorSpec> SAMPLE_COLORS = new HashMap<>();
+
+    public static void sampleColor(ResourceLocation id, int argb) {
+        SAMPLE_COLORS.put(id, ColorSpec.solid(argb));
+    }
+
     public static ColorSpec bannerColorFor(ResourceLocation id) {
+        ColorSpec sample = SAMPLE_COLORS.get(id);
+        if (sample != null) {
+            return sample;
+        }
         ColorSpec override = lookupColorSpec(SECTION_COLORS.get(), id, true);
         return override != null ? override : bannerColorBaseline(id);
     }

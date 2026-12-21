@@ -87,7 +87,7 @@ public final class WhiteTooltip {
                 withAlpha(shade(sample(bottom, 1f), SECTION_SHADE), SECTION_BOTTOM_ALPHA));
     }
 
-    private static int sample(ColorSpec spec, float ny) {
+    static int sample(ColorSpec spec, float ny) {
         if (spec == null) {
             return 0xFFFFFFFF;
         }

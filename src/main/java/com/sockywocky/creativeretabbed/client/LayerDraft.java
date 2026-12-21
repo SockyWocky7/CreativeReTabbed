@@ -564,6 +564,12 @@ final class LayerDraft {
         }
     }
 
+    static void duplicate(ResourceLocation from, ResourceLocation to) {
+        LayerDraft d = load(to, false);
+        d.take(load(from, false), false);
+        d.write();
+    }
+
     static void pasteOnto(ResourceLocation target) {
         if (clip == null) {
             return;

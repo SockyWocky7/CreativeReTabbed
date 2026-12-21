@@ -306,6 +306,14 @@ enum ToolGlyph {
         draw(g, x + (w - width) / 2, y + (h - rows.length) / 2, argb, shadow);
     }
 
+    void drawDoubled(GuiGraphics g, int x, int y, int w, int h, int argb, boolean shadow) {
+        g.pose().pushPose();
+        g.pose().translate(x + (w - width * 2) / 2, y + (h - rows.length * 2) / 2, 0f);
+        g.pose().scale(2f, 2f, 1f);
+        draw(g, 0, 0, argb, shadow);
+        g.pose().popPose();
+    }
+
     void draw(GuiGraphics g, int x, int y, int argb, boolean shadow) {
         draw(g, x, y, argb, argb, shadow);
     }
