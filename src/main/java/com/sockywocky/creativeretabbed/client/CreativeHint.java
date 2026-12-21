@@ -118,7 +118,7 @@ public final class CreativeHint {
     private record Tail(int x, int tipY, boolean below) {
         Rect bounds() {
             int top = below ? tipY - TAIL_H : tipY;
-            return new Rect(x - TAIL_HALF, top, TAIL_HALF * 2 + 1, TAIL_H + 1);
+            return new Rect(x - TAIL_HALF, top, TAIL_HALF * 2, TAIL_H + 1);
         }
     }
 
@@ -655,11 +655,11 @@ public final class CreativeHint {
     private static void drawTail(GuiGraphics g, Tail tail, int edgeY, int dir, int shade,
             MenuPixels.Frame frame, float a) {
         int tx = tail.x();
-        for (int c = -TAIL_HALF; c <= TAIL_HALF; c++) {
-            int outlineK = TAIL_HALF - Math.abs(c);
+        for (int i = 0; i < TAIL_HALF * 2; i++) {
+            int outlineK = GlassDropdown.pointerDepth(i, TAIL_HALF);
             for (int k = -FRAME_BAND; k <= outlineK; k++) {
                 int color = k == outlineK ? frame.outline() : k >= outlineK - FRAME_BAND ? shade : frame.panel();
-                dot(g, tx + c, edgeY + k * dir, color, a);
+                dot(g, tx - TAIL_HALF + i, edgeY + k * dir, color, a);
             }
         }
     }

@@ -161,7 +161,7 @@ final class MenuTour {
                 return false;
             }
             int top = tailUp ? box.y() - TAIL_H : box.y() + box.h();
-            return px >= tailX - TAIL_HALF && px <= tailX + TAIL_HALF && py >= top && py < top + TAIL_H;
+            return px >= tailX - TAIL_HALF && px < tailX + TAIL_HALF && py >= top && py < top + TAIL_H;
         }
     }
 
@@ -875,12 +875,9 @@ final class MenuTour {
         int edgeY = tailUp ? y + 1 : y + h - 2;
         int dir = tailUp ? -1 : 1;
         int border = tailUp ? EDGE.top() : EDGE.bottom();
-        for (int c = -TAIL_HALF; c <= TAIL_HALF; c++) {
-            int tip = TAIL_HALF - Math.abs(c);
-            if (tip == 0) {
-                continue;
-            }
-            int px = tailX + c;
+        for (int i = 0; i < TAIL_HALF * 2; i++) {
+            int tip = GlassDropdown.pointerDepth(i, TAIL_HALF);
+            int px = tailX - TAIL_HALF + i;
             for (int k = 0; k <= tip; k++) {
                 int py = edgeY + k * dir;
                 g.fill(px, py, px + 1, py + 1, TAIL_FILL);

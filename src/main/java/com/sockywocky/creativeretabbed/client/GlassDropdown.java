@@ -137,12 +137,16 @@ final class GlassDropdown {
         return 0xFF000000 | Mth.hsvToRgb(hue - Mth.floor(hue), 0.6f, 0.95f);
     }
 
+    static int pointerDepth(int i, int size) {
+        return Math.min(i + 1, 2 * size - i);
+    }
+
     static void arrow(GuiGraphics g, int edgeX, int midY, int dir, int length, int x, int y, int width, int height,
             Palette palette, boolean lit) {
         int base = 0xFF000000 | palette.fill();
-        for (int c = 1 - length; c < length; c++) {
-            int tip = length - Math.abs(c);
-            int py = midY + c;
+        for (int i = 0; i < length * 2; i++) {
+            int tip = pointerDepth(i, length);
+            int py = midY - length + i;
             for (int k = 0; k < tip; k++) {
                 g.fill(edgeX + k * dir, py, edgeX + k * dir + 1, py + 1, base);
                 if (lit) {
