@@ -49,6 +49,14 @@ public final class Sfx {
         play(SoundEvents.BARREL_CLOSE, 1.35f, 0.45f);
     }
 
+    public static void spill() {
+        play(SoundEvents.BUNDLE_DROP_CONTENTS, 0.9f, 0.9f);
+    }
+
+    public static void crack() {
+        play(SoundEvents.ITEM_BREAK, 0.8f, 0.7f);
+    }
+
     public static void step() {
         long now = System.currentTimeMillis();
         if (now - lastStep < STEP_THROTTLE_MS) {

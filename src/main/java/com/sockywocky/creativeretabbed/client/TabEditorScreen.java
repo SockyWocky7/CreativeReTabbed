@@ -190,6 +190,9 @@ public class TabEditorScreen extends Screen {
 
     // Split and scroll state
     private boolean resizing;
+    private final ItemShake shake = new ItemShake();
+    private int revertY;
+    private final List<ItemShake.Home> contentsIcons = new ArrayList<>();
     private int lastSplitCols = -1;
     private boolean overSplit;
     private boolean settling;
@@ -279,12 +282,13 @@ public class TabEditorScreen extends Screen {
     // Placed entries
     private final List<Placed> placed = new ArrayList<>();
     private TabLayout placedLayout;
-    private int placedColumns;
+    private int placedGridW;
     private int placedTarget;
     private int carriedRevision;
     private int placedRevision;
 
-    private record Placed(TabLayout.Entry entry, int index, int x, int y, boolean header, Integer section) {}
+    private record Placed(TabLayout.Entry entry, int index, int x, int y, int w, boolean header,
+            Integer section) {}
 
     private record HeaderDraw(Placed placed, int x, int y) {}
 
@@ -952,7 +956,7 @@ public class TabEditorScreen extends Screen {
         int minContents = minContentsWidth();
         int maxContentsW = Math.max(minContents, span - MIN_PANE);
         int rawW = Mth.clamp(Math.round(span * splitFraction), minContents, maxContentsW);
-        applyContentsWidth(rawW);
+        applyContentsWidth(resizing ? rawW : snappedContentsWidth(rawW));
     }
 
     private int minContentsCols() {
@@ -967,7 +971,7 @@ public class TabEditorScreen extends Screen {
     private void applyContentsWidth(int w) {
         contentsW = w;
         contentsCols = Math.max(1, (contentsW - PANE_PAD) / CELL);
-        gridW = contentsCols * CELL;
+        gridW = Math.max(contentsW - PANE_PAD, contentsCols * CELL);
         libX = contentsX + contentsW + SPLIT_W + libInset;
         libW = frameRight - libInset - libX;
         libY = libGridY;
@@ -990,11 +994,12 @@ public class TabEditorScreen extends Screen {
         if (span <= 0) {
             return rawW;
         }
+        int cells = span - PANE_PAD * 2;
+        float pitch = cells / (float) Math.max(1, cells / CELL);
         int minCols = minContentsCols();
-        int maxContentsW = Math.max(minCols * CELL + PANE_PAD, span - MIN_PANE);
-        int maxCols = Math.max(minCols, (maxContentsW - PANE_PAD) / CELL);
-        int cols = Mth.clamp(Math.round((rawW - PANE_PAD) / (float) CELL), minCols, maxCols);
-        return cols * CELL + PANE_PAD;
+        int maxCols = Math.max(minCols, cells / CELL - MIN_COLS);
+        int cols = Mth.clamp(Math.round((rawW - PANE_PAD) / pitch), minCols, maxCols);
+        return Math.round(cols * Math.max(pitch, CELL)) + PANE_PAD;
     }
 
     // Width settling
@@ -1133,6 +1138,62 @@ public class TabEditorScreen extends Screen {
         }
     }
 
+    // Shaking the divider
+    private boolean pileOwns(double mouseX, double mouseY) {
+        return shake.active() && menu == null && mouseY >= PANEL_TOP && mouseX >= frameLeft - PANEL_PAD
+                && (shake.broken() || !overSplitter(mouseX, mouseY));
+    }
+
+    private void trackShake(double mouseX) {
+        if (demo || !shake.drag(mouseX, System.currentTimeMillis())
+                || !Config.animOn(Config.ANIM_PANE_RESIZE)) {
+            return;
+        }
+        if (shake.active()) {
+            shake.kick();
+        } else {
+            shake.start(shakePanes());
+            Sfx.spill();
+        }
+    }
+
+    private void strainDivider() {
+        if (!shake.active()) {
+            return;
+        }
+        if (shake.straining()) {
+            Sfx.step();
+        }
+        if (!shake.strainDivider(shakePanes())) {
+            return;
+        }
+        Sfx.crack();
+        if (resizing) {
+            resizing = false;
+            lastSplitCols = -1;
+            beginSettle(snappedContentsWidth(contentsW));
+        }
+    }
+
+    private List<ItemShake.Pane> shakePanes() {
+        int left = contentsX + INSET;
+        int bottom = contentsY + contentsH;
+        List<ItemShake.Pane> panes = new ArrayList<>();
+        panes.add(new ItemShake.Pane(contentsIcons, left, contentsY, contentsX + contentsW, bottom));
+        if (library == null || musicShowing()) {
+            return panes;
+        }
+        int right = library.getX() + library.getWidth();
+        if (shake.broken()) {
+            List<ItemShake.Home> all = new ArrayList<>(contentsIcons);
+            all.addAll(library.drawnIcons);
+            return List.of(new ItemShake.Pane(all, left, Math.min(contentsY, library.getY()), right, bottom));
+        }
+        panes.add(new ItemShake.Pane(library.drawnIcons, library.getX(), library.getY(), right,
+                library.getY() + library.getHeight()));
+        return panes;
+    }
+
     // Cursor
     private void setCursor(boolean resize) {
         if (demo || resize == overSplit) {
@@ -1162,6 +1223,7 @@ public class TabEditorScreen extends Screen {
     @Override
     public void removed() {
         cancelDrag();
+        shake.clear();
         setCursor(false);
         if (!demo) {
             TabLayoutStore.flush();
@@ -1275,14 +1337,14 @@ public class TabEditorScreen extends Screen {
         }
 
         int target = dragging ? dropTarget : -1;
-        if (working == placedLayout && placedColumns == contentsCols && target == placedTarget
+        if (working == placedLayout && placedGridW == gridW && target == placedTarget
                 && placedRevision == carriedRevision) {
             clampContentsScroll();
             return;
         }
         boolean itemsChanged = working != placedLayout;
         placedLayout = working;
-        placedColumns = contentsCols;
+        placedGridW = gridW;
         placedTarget = target;
         placedRevision = carriedRevision;
         placed.clear();
@@ -1299,10 +1361,11 @@ public class TabEditorScreen extends Screen {
                     col = 0;
                 }
                 section = entry.section();
-                placed.add(new Placed(entry, i, 0, y, true, section));
+                placed.add(new Placed(entry, i, 0, y, gridW, true, section));
                 y += HEADER_H;
             } else if (entry.isItem()) {
-                Placed cell = new Placed(entry, i, col * CELL, y, false, section);
+                Placed cell = new Placed(entry, i, ItemGridWidget.columnX(col, cols, gridW), y,
+                        ItemGridWidget.columnW(col, cols, gridW), false, section);
                 placed.add(cell);
                 col++;
                 if (col >= cols) {
@@ -1352,7 +1415,7 @@ public class TabEditorScreen extends Screen {
                 break;
             }
             int h = p.header() ? HEADER_H : CELL;
-            int w = p.header() ? gridW : CELL;
+            int w = p.w();
             if (localX >= p.x() && localX < p.x() + w && localY >= p.y() && localY < p.y() + h) {
                 return p;
             }
@@ -1444,7 +1507,7 @@ public class TabEditorScreen extends Screen {
 
     private void renderIconSlot(GuiGraphics g, TabLayout tab, int mouseX, int mouseY) {
         boolean hot = iconHot || (!dragging && overIconSlot(mouseX, mouseY));
-        drawCell(g, iconSlotX, iconSlotY, hot);
+        drawCell(g, iconSlotX, iconSlotY, CELL, hot);
         SafeIcon.render(g, currentIconStack(tab), iconSlotX + 1, iconSlotY + 1);
     }
 
@@ -1655,7 +1718,7 @@ public class TabEditorScreen extends Screen {
                 break;
             }
             int h = p.header() ? HEADER_H : CELL;
-            int w = p.header() ? gridW : CELL;
+            int w = p.w();
             int dy = localY < p.y() ? p.y() - localY : Math.max(0, localY - (p.y() + h - 1));
             int dx = localX < p.x() ? p.x() - localX : Math.max(0, localX - (p.x() + w - 1));
             int score = dy * 1000 + dx;
@@ -1727,6 +1790,16 @@ public class TabEditorScreen extends Screen {
         if (resetting || booting || !carried.isEmpty()) {
             return true;
         }
+        boolean revert = shake.active() && button == 0 && overTip(mouseX, mouseY);
+        if (revert || pileOwns(mouseX, mouseY)) {
+            if (revert) {
+                shake.recall();
+                Sfx.snap();
+            }
+            shake.grabbing = button == 0 && shiftDown();
+            dragButton = button;
+            return true;
+        }
 
         if (tour.mouseClicked(mouseX, mouseY, button)) {
             return true;
@@ -1779,6 +1852,7 @@ public class TabEditorScreen extends Screen {
 
         if (overSplitter(mouseX, mouseY)) {
             resizing = true;
+            shake.press(mouseX);
             settling = false;
             lastSplitCols = -1;
             Sfx.grab();
@@ -2110,6 +2184,7 @@ public class TabEditorScreen extends Screen {
 
         if (resizing) {
             applySplit(mouseX);
+            trackShake(mouseX);
             return true;
         }
         if (musicShowing() && musicPane.mouseDragged(mouseY)) {
@@ -2206,6 +2281,7 @@ public class TabEditorScreen extends Screen {
         if (button != dragButton || booting) {
             return true;
         }
+        shake.grabbing = false;
         if (musicPane != null) {
             musicPane.mouseReleased();
         }
@@ -2324,7 +2400,7 @@ public class TabEditorScreen extends Screen {
 
     private MenuTour.Rect firstLibraryCell() {
         int[] cell = library == null ? null : library.firstItemCell();
-        return cell == null ? null : new MenuTour.Rect(cell[0], cell[1], ItemGridWidget.CELL, ItemGridWidget.CELL);
+        return cell == null ? null : new MenuTour.Rect(cell[0], cell[1], library.columnW(0), ItemGridWidget.CELL);
     }
 
     private MenuTour.Rect tourEntry(boolean header) {
@@ -2543,6 +2619,9 @@ public class TabEditorScreen extends Screen {
         if (booting) {
             return true;
         }
+        if (pileOwns(mouseX, mouseY)) {
+            return true;
+        }
         if (tour.covers(mouseX, mouseY)) {
             return true;
         }
@@ -2594,7 +2673,7 @@ public class TabEditorScreen extends Screen {
                 int y = contentsY + p.y() - contentsScroll;
                 return header
                         ? new MenuTour.Rect(contentsX + INSET, y, gridW, HEADER_H)
-                        : new MenuTour.Rect(contentsX + INSET + p.x(), y, CELL, CELL);
+                        : new MenuTour.Rect(contentsX + INSET + p.x(), y, p.w(), CELL);
             }
         }
         return null;
@@ -2602,7 +2681,8 @@ public class TabEditorScreen extends Screen {
 
     MenuTour.Rect demoLibraryCell(int index) {
         MenuTour.Rect first = firstLibraryCell();
-        return first == null ? null : new MenuTour.Rect(first.x() + index * CELL, first.y(), CELL, CELL);
+        return first == null ? null
+                : new MenuTour.Rect(first.x() + library.columnX(index), first.y(), library.columnW(index), CELL);
     }
 
     MenuTour.Rect demoMenuRow(boolean submenu, int row) {
@@ -2651,64 +2731,42 @@ public class TabEditorScreen extends Screen {
 
     // Seams and splitter drawing
     private void renderSplitter(GuiGraphics g) {
-        int x = splitX();
         int top = splitTop();
         int bottom = splitBottom();
+        int x = splitX() + SPLIT_W / 2;
+        int color = resizing ? GlassSkin.accentPale() : overSplit ? 0xFFFFFFFF : 0xFFC0C0C0;
 
-        int rail;
-        int plate;
-        if (resizing) {
-            rail = MenuSkin.accent(GlassSkin.DEFAULT_ACCENT_LIT);
-            plate = GlassSkin.accentPale();
-        } else if (overSplit) {
-            rail = 0xFFA0A0A0;
-            plate = 0xFFFFFFFF;
-        } else {
-            rail = 0xFF6E6E6E;
-            plate = 0xFFC6C6C6;
+        int line = GlassSkin.borderColor();
+
+        int half = Mth.clamp((bottom - top) / 6, 6, 12);
+        int mid = Mth.clamp(this.height / 2, top + half, bottom - half);
+
+        if (shake.broken()) {
+            shake.renderBroken(g, x, top, bottom, half, line, color);
+            return;
         }
 
-        int shadow = 0xFF000000;
-        int cx = x + 3;
-        int dots = 6;
-        int half = Mth.clamp((bottom - top) / 2 - 2 * dots - 4, 7, 26);
-        int reach = half + 3 + 2 * dots;
-        int mid = Mth.clamp(this.height / 2, top + reach, bottom - reach);
-
-        g.fill(cx, top, cx + 1, mid - reach + 1, rail);
-        g.fill(cx + 1, top + 1, cx + 2, mid - reach + 2, shadow);
-        g.fill(cx, mid + reach, cx + 1, bottom, rail);
-        g.fill(cx + 1, mid + reach + 1, cx + 2, bottom + 1, shadow);
-
-        for (int i = 0; i < dots; i++) {
-            int d = half + 3 + 2 * i;
-            int dot = i % 2 == 0 ? plate : rail;
-            for (int sign = -1; sign <= 1; sign += 2) {
-                int py = mid + sign * d;
-                g.fill(cx, py, cx + 1, py + 1, dot);
-                g.fill(cx + 1, py + 1, cx + 2, py + 2, shadow);
-            }
-        }
-
-        g.fill(cx, mid - half + 1, cx + 3, mid + half + 2, shadow);
-        g.fill(cx - 1, mid - half, cx + 2, mid + half + 1, plate);
+        int cx = x + shake.rattle();
+        g.fill(cx, top, cx + 1, mid - half - 3, line);
+        g.fill(cx, mid + half + 3, cx + 1, bottom, line);
+        g.fill(cx - 1, mid - half, cx + 2, mid + half, color);
     }
 
     // Cell drawing
     static void drawCell(GuiGraphics g, int x, int y) {
-        drawCell(g, x, y, false);
+        drawCell(g, x, y, CELL, false);
     }
 
-    static void drawCell(GuiGraphics g, int x, int y, boolean accent) {
-        g.fillGradient(x + 1, y + 1, x + CELL - 1, y + CELL - 1,
+    static void drawCell(GuiGraphics g, int x, int y, int w, boolean accent) {
+        g.fillGradient(x + 1, y + 1, x + w - 1, y + CELL - 1,
                 accent ? GlassSkin.accentDeep(WELL_TOP_ACCENT) : WELL_TOP,
                 accent ? GlassSkin.accentDeep(WELL_BOTTOM_ACCENT) : WELL_BOTTOM);
         int shade = accent ? GlassSkin.accentDeep(WELL_SHADE_ACCENT) : WELL_SHADE;
         int light = accent ? GlassSkin.accentBright(WELL_LIGHT_ACCENT) : WELL_LIGHT;
-        g.fill(x, y, x + CELL, y + 1, shade);
+        g.fill(x, y, x + w, y + 1, shade);
         g.fill(x, y + 1, x + 1, y + CELL, shade);
-        g.fill(x + CELL - 1, y + 1, x + CELL, y + CELL, light);
-        g.fill(x + 1, y + CELL - 1, x + CELL - 1, y + CELL, light);
+        g.fill(x + w - 1, y + 1, x + w, y + CELL, light);
+        g.fill(x + 1, y + CELL - 1, x + w - 1, y + CELL, light);
     }
 
     static void drawBannerFrame(GuiGraphics g, int x, int y, int w) {
@@ -2828,6 +2886,7 @@ public class TabEditorScreen extends Screen {
         autoScrollWhileDragging(mouseX, mouseY);
         if (library != null) {
             library.setAnimate(resizing || settling);
+            library.iconsLoose = shake.active();
         }
         if (resetSectionButton != null) {
             resetSectionButton.active = canResetSection();
@@ -2838,7 +2897,8 @@ public class TabEditorScreen extends Screen {
         }
         int realX = mouseX;
         int realY = mouseY;
-        if (popupContains(mouseX, mouseY) || (!demo && tour.covers(mouseX, mouseY))) {
+        if (popupContains(mouseX, mouseY) || (!demo && tour.covers(mouseX, mouseY))
+                || pileOwns(mouseX, mouseY)) {
             mouseX = -1000;
             mouseY = -1000;
         }
@@ -2854,7 +2914,8 @@ public class TabEditorScreen extends Screen {
             musicPane.render(g, mouseX, mouseY, partialTick);
         }
 
-        setCursor(!dragging && overSplitter(mouseX, mouseY));
+        setCursor(!dragging && !shake.broken() && overSplitter(mouseX, mouseY));
+        strainDivider();
 
         g.enableScissor(contentsX, contentsY, contentsX + contentsW, contentsY + contentsH);
         Placed hoverCell = !dragging && inContents(mouseX, mouseY) ? placedAt(mouseX, mouseY) : null;
@@ -2868,6 +2929,9 @@ public class TabEditorScreen extends Screen {
             renderRailTrash(g);
         }
         renderIconSlot(g, tab, mouseX, mouseY);
+        if (shake.active()) {
+            shake.render(g, shakePanes(), realX, realY);
+        }
 
         if (renameBox != null) {
             renameBox.render(g, mouseX, mouseY, partialTick);
@@ -2889,7 +2953,7 @@ public class TabEditorScreen extends Screen {
             case SIDE_BAR -> renderRailStatus(g, tab);
         }
 
-        tipHovered = !dragging && overTip(mouseX, mouseY);
+        tipHovered = !dragging && (shake.active() ? overTip(realX, realY) : overTip(mouseX, mouseY));
         renderControlTip(g);
         if (!demo) {
             tour.render(g, this.font, this.width, this.height, realX, realY);
@@ -3014,6 +3078,10 @@ public class TabEditorScreen extends Screen {
         right = (mode == Mode.TOP_BAR
                 ? (undoButton == null ? frameRight : undoButton.getX())
                 : statusLeft) - 10;
+        if (shake.active()) {
+            renderRevert(g, left, right);
+            return;
+        }
         if (right - left < 40) {
             return;
         }
@@ -3066,10 +3134,30 @@ public class TabEditorScreen extends Screen {
         g.drawCenteredString(this.font, tip, centerX, tipY, (alpha << 24) | (color & 0x00FFFFFF));
     }
 
+    private void renderRevert(GuiGraphics g, int left, int right) {
+        int alpha = Math.round(0xF2 * shake.revertFade());
+        if (alpha < 8) {
+            return;
+        }
+        Component text = Component.translatable("creativeretabbed.tabs.clickToRevert");
+        int width = this.font.width(text);
+        boolean fits = width <= right - left;
+        int centerX = fits ? (left + right) / 2 : this.width / 2;
+        int y = fits ? tipY : contentsY + 4;
+        tipLeft = centerX - width / 2 - 4;
+        tipRight = centerX + width / 2 + 4;
+        revertY = y;
+        g.pose().pushPose();
+        g.pose().translate(0f, 0f, 300f);
+        g.drawCenteredString(this.font, text, centerX, y, (alpha << 24) | (tipHovered ? accent() & 0x00FFFFFF : 0x00FFFFFF));
+        g.pose().popPose();
+    }
+
     // Tip cycling
     private boolean overTip(double mouseX, double mouseY) {
+        int y = shake.active() ? revertY : tipY;
         return tipRight > tipLeft && mouseX >= tipLeft && mouseX < tipRight
-                && mouseY >= tipY - 6 && mouseY < tipY + 14;
+                && mouseY >= y - 6 && mouseY < y + 14;
     }
 
     private void nextTip() {
@@ -3145,6 +3233,7 @@ public class TabEditorScreen extends Screen {
         int cullTop = contentsScroll - CELL * 2;
         int cullBottom = contentsScroll + contentsH + CELL * 2;
         pendingHeaders.clear();
+        contentsIcons.clear();
         SafeIcon.beginBatch();
         int first = firstPlacement(cullTop);
         for (int i = first; i < placed.size(); i++) {
@@ -3181,8 +3270,8 @@ public class TabEditorScreen extends Screen {
         if (p.header()) {
             g.fill(x, y, x + Math.max(CELL, gridW), y + HEADER_H, LANDING_WASH);
         } else {
-            drawCell(g, x, y);
-            g.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, LANDING_WASH);
+            drawCell(g, x, y, p.w(), false);
+            g.fill(x + 1, y + 1, x + p.w() - 1, y + CELL - 1, LANDING_WASH);
         }
     }
 
@@ -3253,8 +3342,7 @@ public class TabEditorScreen extends Screen {
 
     // Header drawing
     private void renderHeader(GuiGraphics g, TabLayout tab, Placed p, int x, int y, int mouseX, int mouseY) {
-        int rowW = resizing || settling ? contentsW - INSET - 6 : gridW;
-        int rowEnd = x + Math.max(CELL, rowW);
+        int rowEnd = x + Math.max(CELL, gridW);
         boolean active = p.entry().section().equals(activeSection);
         ResourceLocation id = tab.sectionIdFor(p.entry());
         String title = p.entry().title() == null ? "Section" : p.entry().title();
@@ -3280,27 +3368,30 @@ public class TabEditorScreen extends Screen {
 
     // Item cells
     private void renderItemCell(GuiGraphics g, Placed p, int x, int y) {
-        drawCell(g, x, y, activeSection != null && activeSection.equals(p.section()));
+        drawCell(g, x, y, p.w(), activeSection != null && activeSection.equals(p.section()));
+        int iconX = x + (p.w() - 16) / 2;
 
         ItemStack stack = ItemLibrary.stackOf(p.entry().item());
         float scale = popScale(p.entry());
-        if (scale >= 0.999f) {
-            if (!IconAtlas.queue(stack, x + 1, y + 1)) {
-                SafeIcon.batched(g, stack, x + 1, y + 1);
+        contentsIcons.add(new ItemShake.Home(p.entry(), stack, iconX, y + 1));
+        if (shake.active()) {
+        } else if (scale >= 0.999f) {
+            if (!IconAtlas.queue(stack, iconX, y + 1)) {
+                SafeIcon.batched(g, stack, iconX, y + 1);
             }
         } else {
-            float cx = x + CELL / 2f;
+            float cx = iconX + 8f;
             float cy = y + CELL / 2f;
             g.pose().pushPose();
             g.pose().translate(cx, cy, 0f);
             g.pose().scale(scale, scale, 1f);
             g.pose().translate(-cx, -cy, 0f);
-            SafeIcon.render(g, stack, x + 1, y + 1);
+            SafeIcon.render(g, stack, iconX, y + 1);
             g.pose().popPose();
         }
         int wash = contentsHover.tint(MenuSkin.accent(ItemGridWidget.HOVER), p.index());
         if (wash != 0) {
-            g.fill(RenderType.guiOverlay(), x + 1, y + 1, x + CELL - 1, y + CELL - 1, wash);
+            g.fill(RenderType.guiOverlay(), x + 1, y + 1, x + p.w() - 1, y + CELL - 1, wash);
         }
     }
 

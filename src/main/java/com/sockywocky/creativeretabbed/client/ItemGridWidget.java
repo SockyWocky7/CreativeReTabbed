@@ -46,6 +46,8 @@ public class ItemGridWidget extends AbstractWidget {
 
     private boolean animate;
     private boolean justEnabled;
+    boolean iconsLoose;
+    final List<ItemShake.Home> drawnIcons = new ArrayList<>();
     private final Map<String, Cell> anims = new HashMap<>();
 
     // Row and cell types
@@ -83,7 +85,7 @@ public class ItemGridWidget extends AbstractWidget {
     }
 
     // Placed count badge
-    private void drawPlacedBadge(GuiGraphics g, ItemLibrary.Entry entry, int x, int y) {
+    private void drawPlacedBadge(GuiGraphics g, ItemLibrary.Entry entry, int x, int y, int w) {
         int count = placedCount.applyAsInt(entry);
         if (count <= 0) {
             return;
@@ -92,7 +94,7 @@ public class ItemGridWidget extends AbstractWidget {
         Font font = Minecraft.getInstance().font;
         g.pose().pushPose();
         g.pose().translate(0f, 0f, BADGE_Z);
-        g.drawString(font, text, x + CELL - 1 - font.width(text), y + CELL - 9,
+        g.drawString(font, text, x + w - 1 - font.width(text), y + CELL - 9,
                 0xDDE0E0E0, true);
         g.pose().popPose();
     }
@@ -113,8 +115,31 @@ public class ItemGridWidget extends AbstractWidget {
         return Math.max(1, (this.width - 8) / CELL);
     }
 
-    private int inset() {
-        return INSET + Math.max(0, this.width - 8 - columns() * CELL) / 2;
+    static int columnX(int col, int cols, int gridW) {
+        return col * Math.max(gridW, cols * CELL) / cols;
+    }
+
+    static int columnW(int col, int cols, int gridW) {
+        return columnX(col + 1, cols, gridW) - columnX(col, cols, gridW);
+    }
+
+    int columnX(int col) {
+        return columnX(col, columns(), this.width - 8);
+    }
+
+    int columnW(int col) {
+        return columnW(col, columns(), this.width - 8);
+    }
+
+    private int columnAt(double localX) {
+        if (localX < 0) {
+            return -1;
+        }
+        int col = 0;
+        while (col < columns() && localX >= columnX(col + 1)) {
+            col++;
+        }
+        return col;
     }
 
     public int visibleRows() {
@@ -166,7 +191,7 @@ public class ItemGridWidget extends AbstractWidget {
         if (!isMouseOver(mouseX, mouseY)) {
             return null;
         }
-        int col = (int) Math.floor((mouseX - this.getX() - inset()) / CELL);
+        int col = columnAt(mouseX - this.getX() - INSET);
         float top = animate ? scrollRow * (float) CELL : glideTopPx;
         int row = (int) Math.floor((mouseY - this.getY() + top) / CELL);
         List<Row> layout = rows();
@@ -188,7 +213,7 @@ public class ItemGridWidget extends AbstractWidget {
                 if (y < this.getY() || y + CELL > this.getY() + this.height) {
                     return null;
                 }
-                return new int[] {this.getX() + inset(), y};
+                return new int[] {this.getX() + INSET, y};
             }
         }
         return null;
@@ -209,6 +234,7 @@ public class ItemGridWidget extends AbstractWidget {
         int cols = columns();
 
         IconAtlas.uploadPending(g);
+        drawnIcons.clear();
         g.enableScissor(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height);
         if (animate) {
             hoverFade.frame(null);
@@ -238,11 +264,15 @@ public class ItemGridWidget extends AbstractWidget {
             }
             int y = this.getY() + Math.round(row * CELL - glideTopPx);
             for (int index = r.from(); index < r.to(); index++) {
-                int x = this.getX() + inset() + (index - r.from()) * CELL;
-                TabEditorScreen.drawCell(g, x, y);
+                int col = index - r.from();
+                int x = this.getX() + INSET + columnX(col);
+                int w = columnW(col);
+                TabEditorScreen.drawCell(g, x, y, w, false);
                 ItemStack stack = entries.get(index).stack();
-                if (!IconAtlas.queue(stack, x + 1, y + 1)) {
-                    SafeIcon.batched(g, stack, x + 1, y + 1);
+                int iconX = x + (w - 16) / 2;
+                drawnIcons.add(new ItemShake.Home(entries.get(index).id(), stack, iconX, y + 1));
+                if (!iconsLoose && !IconAtlas.queue(stack, iconX, y + 1)) {
+                    SafeIcon.batched(g, stack, iconX, y + 1);
                 }
             }
         }
@@ -257,8 +287,8 @@ public class ItemGridWidget extends AbstractWidget {
             if (r.header() != null || mouseY < y || mouseY >= y + CELL) {
                 continue;
             }
-            int index = r.from() + Math.floorDiv(mouseX - this.getX() - inset(), CELL);
-            if (mouseX >= this.getX() + inset() && index < r.to()) {
+            int index = r.from() + columnAt(mouseX - this.getX() - INSET);
+            if (mouseX >= this.getX() + INSET && index < r.to()) {
                 hovered = entries.get(index);
             }
         }
@@ -272,14 +302,15 @@ public class ItemGridWidget extends AbstractWidget {
                 continue;
             }
             for (int index = r.from(); index < r.to(); index++) {
-                int x = this.getX() + inset() + (index - r.from()) * CELL;
+                int x = this.getX() + INSET + columnX(index - r.from());
+                int w = columnW(index - r.from());
                 ItemLibrary.Entry entry = entries.get(index);
                 int wash = hoverFade.tint(hover, entry);
                 if (wash != 0) {
-                    fillOverIcon(g, x + 1, y + 1, x + CELL - 1, y + CELL - 1, wash);
+                    fillOverIcon(g, x + 1, y + 1, x + w - 1, y + CELL - 1, wash);
                 }
                 if (entry == hovered) {
-                    drawPlacedBadge(g, entry, x, y);
+                    drawPlacedBadge(g, entry, x, y, w);
                 }
             }
         }
@@ -288,7 +319,7 @@ public class ItemGridWidget extends AbstractWidget {
     // Drawing helpers
     private void drawHeader(GuiGraphics g, Row r, int y, int cols) {
         Font font = Minecraft.getInstance().font;
-        GlassSkin.header(g, font, r.header(), this.getX() + INSET, y + (CELL - 8) / 2, cols * CELL, 1f);
+        GlassSkin.header(g, font, r.header(), this.getX() + INSET, y + (CELL - 8) / 2, Math.max(this.width - 8, cols * CELL), 1f);
     }
 
     private static void fillOverIcon(GuiGraphics g, int x1, int y1, int x2, int y2, int color) {
@@ -307,7 +338,7 @@ public class ItemGridWidget extends AbstractWidget {
             if (r.header() != null) {
                 String key = HEADER_KEY + r.header().getString();
                 live.add(key);
-                Cell cell = slide(key, cols * CELL, ty, now);
+                Cell cell = slide(key, Math.max(this.width - 8, cols * CELL), ty, now);
                 float t = ease(cell.moveStart, now, SLIDE_MS);
                 int width = Math.round(Mth.lerp(t, cell.fromX, cell.toX));
                 int dy = this.getY() + Math.round(Mth.lerp(t, cell.fromY, cell.toY));
@@ -319,7 +350,8 @@ public class ItemGridWidget extends AbstractWidget {
                 ItemLibrary.Entry entry = entries.get(index);
                 String id = entry.id();
                 live.add(id);
-                int tx = inset() + (index - r.from()) * CELL;
+                int tx = INSET + columnX(index - r.from());
+                int w = columnW(index - r.from());
 
                 Cell cell = slide(id, tx, ty, now);
 
@@ -327,16 +359,19 @@ public class ItemGridWidget extends AbstractWidget {
                 int dx = this.getX() + Math.round(Mth.lerp(t, cell.fromX, cell.toX));
                 int dy = this.getY() + Math.round(Mth.lerp(t, cell.fromY, cell.toY));
 
-                TabEditorScreen.drawCell(g, dx, dy);
-                SafeIcon.render(g, entry.stack(), dx + 1, dy + 1);
-                if (isMouseOver(mouseX, mouseY) && mouseX >= dx && mouseX < dx + CELL
+                TabEditorScreen.drawCell(g, dx, dy, w, false);
+                drawnIcons.add(new ItemShake.Home(id, entry.stack(), dx + (w - 16) / 2, dy + 1));
+                if (!iconsLoose) {
+                    SafeIcon.render(g, entry.stack(), dx + (w - 16) / 2, dy + 1);
+                }
+                if (isMouseOver(mouseX, mouseY) && mouseX >= dx && mouseX < dx + w
                         && mouseY >= dy && mouseY < dy + CELL) {
-                    drawPlacedBadge(g, entry, dx, dy);
+                    drawPlacedBadge(g, entry, dx, dy, w);
                 }
                 float fade = Mth.clamp((now - cell.appearStart) / (float) FADE_MS, 0f, 1f);
                 if (fade < 1f) {
                     int a = Math.round((1f - fade) * 0xDD);
-                    fillOverIcon(g, dx + 1, dy + 1, dx + CELL - 1, dy + CELL - 1, a << 24);
+                    fillOverIcon(g, dx + 1, dy + 1, dx + w - 1, dy + CELL - 1, a << 24);
                 }
             }
         }

@@ -151,6 +151,7 @@
   "creativeretabbed.tabs.full": "No spare slots left. Restart the game to add more.",
   "creativeretabbed.tabs.empty": "No creative tabs found.",
   "creativeretabbed.tabs.emptyTab": "Click items on the right to add them.",
+  "creativeretabbed.tabs.clickToRevert": "Click to revert",
   "creativeretabbed.tabs.rowVanilla": "%s items",
   "creativeretabbed.tabs.rowMeta": "%s items  ·  %s sections",
   "creativeretabbed.tabs.editing": "editing: %s",
