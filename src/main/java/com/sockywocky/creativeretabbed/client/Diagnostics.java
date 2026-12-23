@@ -28,7 +28,7 @@ public final class Diagnostics {
     private static final int LIST_CAP = 40;
 
     private static final String[] NOTABLE = {
-            "create", "fancytabsections", "simulated", "kubejs", "musicnotification", "modernfix", "emi", "jei", "roughlyenoughitems"
+            "create", "fancytabsections", "simulated", "kubejs", "modernfix", "emi", "jei", "roughlyenoughitems"
     };
 
     // Construction

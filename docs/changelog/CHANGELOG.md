@@ -27,7 +27,7 @@
 - "Clean Up Missing" button to clear leftover settings for removed mods.
 - "Reset to Pack" button to restore the layout your modpack's script set up.
 - Accent color setting with hue and saturation sliders.
-- All Settings screen with search, categories, Integrations, Credits and Clear Cache.
+- All Settings screen with search, categories, Credits and Clear Cache.
 - Animation settings to turn each animation off.
 - Update popup with the changelog and download links when a new version is out.
 - Bug report page with a Copy Diagnostics button.

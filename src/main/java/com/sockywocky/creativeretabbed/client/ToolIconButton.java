@@ -3,23 +3,17 @@ package com.sockywocky.creativeretabbed.client;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 
 public class ToolIconButton extends Button {
 
     // Types
     public enum Look { BOXED, GHOST, PLAIN }
-
-    // Constants
-    private static final long SPIN_PERIOD_MS = 4000;
 
     // State
     private final ToolGlyph glyph;
@@ -28,12 +22,6 @@ public class ToolIconButton extends Button {
     private IntSupplier badge;
     private int tint = 0xFFFFFFFF;
     private int hoverTint;
-    private BooleanSupplier spinning;
-    private IntSupplier second;
-    private ResourceLocation sprite;
-    private ResourceLocation spriteHot;
-    private ResourceLocation icon;
-    private int iconSize;
 
     // Construction
     ToolIconButton(int x, int y, int size, ToolGlyph glyph, Component label, OnPress onPress) {
@@ -67,28 +55,6 @@ public class ToolIconButton extends Button {
         return this;
     }
 
-    ToolIconButton spinning(BooleanSupplier value) {
-        this.spinning = value;
-        return this;
-    }
-
-    ToolIconButton second(IntSupplier value) {
-        this.second = value;
-        return this;
-    }
-
-    ToolIconButton sprite(ResourceLocation normal, ResourceLocation hot) {
-        this.sprite = normal;
-        this.spriteHot = hot;
-        return this;
-    }
-
-    ToolIconButton icon(ResourceLocation value, int size) {
-        this.icon = value;
-        this.iconSize = size;
-        return this;
-    }
-
     ToolIconButton tooltip(Component text) {
         setTooltip(Tooltip.create(text));
         return this;
@@ -106,14 +72,6 @@ public class ToolIconButton extends Button {
                 || (isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard()));
         boolean on = this.active && lit != null && lit.getAsBoolean();
 
-        if (sprite != null) {
-            RenderSystem.enableBlend();
-            g.setColor(1f, 1f, 1f, this.active ? a : a * 0.5f);
-            g.blitSprite(hovered || on ? spriteHot : sprite, x, y, w, h);
-            g.setColor(1f, 1f, 1f, 1f);
-            return;
-        }
-
         if (look == Look.BOXED) {
             if (this.active) {
                 GlassSkin.widgetBox(g, x, y, w, h, hovered || on, a);
@@ -127,26 +85,11 @@ public class ToolIconButton extends Button {
             g.fill(x - 3, y + 3, x - 1, y + h - 3, MenuSkin.fade(GlassSkin.accent(), a));
         }
 
-        if (icon != null) {
-            RenderSystem.enableBlend();
-            g.setColor(1f, 1f, 1f, this.active ? a : a * 0.5f);
-            g.blitSprite(icon, x + (w - iconSize) / 2, y + (h - iconSize) / 2, iconSize, iconSize);
-            g.setColor(1f, 1f, 1f, 1f);
-            return;
-        }
-
         int shade = hovered && hoverTint != 0 ? hoverTint : tint;
         int color = MenuSkin.fade(this.active ? shade : GlassSkin.disabledTextColor(), a);
-        int ring = this.active && second != null ? MenuSkin.fade(second.getAsInt(), a) : color;
-        boolean shadow = GlassSkin.shadow();
         int gx = x + (w - glyph.width()) / 2;
         int gy = y + (h - glyph.height()) / 2;
-        if (this.active && spinning != null && spinning.getAsBoolean()) {
-            float degrees = (System.currentTimeMillis() % SPIN_PERIOD_MS) * 360f / SPIN_PERIOD_MS;
-            glyph.drawSpun(g, gx, gy, degrees, color, ring, shadow);
-        } else {
-            glyph.draw(g, gx, gy, color, ring, shadow);
-        }
+        glyph.draw(g, gx, gy, color, GlassSkin.shadow());
 
         int count = badge == null ? 0 : badge.getAsInt();
         if (count > 0) {

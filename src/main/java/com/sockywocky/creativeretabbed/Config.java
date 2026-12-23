@@ -317,11 +317,6 @@ public class Config {
                     "per mod. Off lists every item alphabetically.")
             .define("libraryGroupByMod", true);
 
-    public static final ModConfigSpec.BooleanValue MUSIC_BUTTON = BUILDER
-            .comment("Show the music disc button in All Settings and the tab editor when Music Notification",
-                    "is installed. It opens Music Notification's track list beside your work.")
-            .define("musicButton", true);
-
     public enum SidebarSide { LEFT, RIGHT }
 
     public static final ModConfigSpec.EnumValue<SidebarSide> COLORS_SIDEBAR_SIDE = BUILDER
@@ -1793,14 +1788,6 @@ public class Config {
             return SPEC.isLoaded() ? TAB_EDITOR_LAYOUT.get() : TabEditorLayout.TOP_BAR;
         } catch (Throwable t) {
             return TabEditorLayout.TOP_BAR;
-        }
-    }
-
-    public static boolean musicButton() {
-        try {
-            return !SPEC.isLoaded() || MUSIC_BUTTON.get();
-        } catch (Throwable t) {
-            return true;
         }
     }
 

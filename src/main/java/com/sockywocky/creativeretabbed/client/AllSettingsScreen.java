@@ -80,7 +80,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
 
     // Pages and row kinds
-    private enum Page { SETTINGS, CREDITS, BUGS, INTEGRATIONS, MUSIC }
+    private enum Page { SETTINGS, CREDITS, BUGS }
 
     private enum RowKind { HEADER, CARD, AUTO }
 
@@ -113,11 +113,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     // Page and search state
     private Page page = Page.SETTINGS;
-    private double scrollBeforeMusic;
-    private Page beforeMusic = Page.SETTINGS;
-    private MusicPane musicPane;
-    private String musicQuery = "";
-    private ToolIconButton musicButton;
     private int selected;
     private String query = "";
     private EditBox searchBox;
@@ -194,15 +189,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         listBottom = panelY + panelH - 4;
         bar.bounds(contentX + contentW - 4 - Scrollbar.WIDTH, listTop, listBottom - listTop);
 
-        if (musicPane == null) {
-            musicPane = new MusicPane(this, this.font, false, false);
-        }
-        boolean music = MusicNotificationSupport.showButton();
-        if (!music && page == Page.MUSIC) {
-            page = beforeMusic;
-        }
-
-        int searchW = Math.max(60, contentW - 16 - RESET_W - MenuLayout.SPACE_WIDE - discSpace());
+        int searchW = Math.max(60, contentW - 16 - RESET_W - MenuLayout.SPACE_WIDE);
         searchBox = new EditBox(this.font, contentX + 26, panelY + 13, Math.max(40, searchW - 24), SEARCH_H,
                 Component.translatable("creativeretabbed.settings.search"));
         searchBox.setHint(Component.translatable("creativeretabbed.settings.search"));
@@ -210,11 +197,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         searchBox.setMaxLength(64);
         searchBox.setValue(query);
         searchBox.setResponder(value -> {
-            if (page == Page.MUSIC) {
-                musicQuery = value;
-                musicPane.setFilter(value);
-                return;
-            }
             if (!value.equals(query)) {
                 query = value;
                 lastQuery = value;
@@ -255,17 +237,8 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 AllSettingsScreen::replayTours)
                 .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));
         sidebar.rows().add(GlassSidebar.Row.gap());
-        sidebar.rows().add(GlassSidebar.Row.of(
-                Component.translatable("creativeretabbed.integrations.title"), () -> {
-                    slide.play(navIndex(), categories.size());
-                    page = Page.INTEGRATIONS;
-                    clearSearch();
-                    bar.reset();
-                    infoPane.resetScroll();
-                    rebuild();
-                }).active(() -> page == Page.INTEGRATIONS));
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits"), () -> {
-            slide.play(navIndex(), categories.size() + 1);
+            slide.play(navIndex(), categories.size());
             page = Page.CREDITS;
             clearSearch();
             bar.reset();
@@ -273,7 +246,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             rebuild();
         }).active(() -> page == Page.CREDITS).bannerNotices());
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.bugreport.title"), () -> {
-            slide.play(navIndex(), categories.size() + 2);
+            slide.play(navIndex(), categories.size() + 1);
             page = Page.BUGS;
             clearSearch();
             bar.reset();
@@ -288,43 +261,11 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         sidebar.rows().add(discord.beside(github));
         sidebar.setBounds(sidebarX, panelY, sidebarW, panelH);
 
-        musicButton = null;
-        if (music) {
-            musicButton = addRenderableWidget(MusicPane.discButton(contentX + contentW - 8 - SEARCH_H, panelY + MenuLayout.SPACE_WIDE,
-                    SEARCH_H, () -> page == Page.MUSIC, b -> toggleMusic()));
-        }
-
         rebuild();
-        if (page == Page.MUSIC) {
-            searchBox.setValue(musicQuery);
-        }
-    }
-
-    // Music button and search space
-    private int discSpace() {
-        return MusicNotificationSupport.showButton() ? SEARCH_H + 4 : 0;
     }
 
     private int resetX() {
-        return contentX + contentW - 8 - RESET_W - discSpace();
-    }
-
-    private void toggleMusic() {
-        if (page == Page.MUSIC) {
-            searchBox.setValue("");
-            page = beforeMusic;
-            rebuild();
-            bar.jumpTo(scrollBeforeMusic);
-            return;
-        }
-        beforeMusic = page;
-        scrollBeforeMusic = bar.target();
-        page = Page.MUSIC;
-        searchBox.setValue("");
-        musicQuery = "";
-        musicPane.setFilter("");
-        musicPane.open();
-        rebuild();
+        return contentX + contentW - 8 - RESET_W;
     }
 
     // Navigation and rebuilding
@@ -352,9 +293,8 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     private int navIndex() {
         return switch (page) {
-            case INTEGRATIONS -> categories.size();
-            case CREDITS -> categories.size() + 1;
-            case BUGS -> categories.size() + 2;
+            case CREDITS -> categories.size();
+            case BUGS -> categories.size() + 1;
             default -> selected;
         };
     }
@@ -367,26 +307,14 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         boxes.clear();
         rows.clear();
 
-        searchBox.setHint(Component.translatable(page == Page.MUSIC
-                ? "creativeretabbed.music.search" : "creativeretabbed.settings.search"));
-        if (page != Page.MUSIC) {
-            musicQuery = "";
-            musicPane.setFilter("");
-            if (!searchBox.getValue().equals(query)) {
-                searchBox.setValue(query);
-            }
+        if (!searchBox.getValue().equals(query)) {
+            searchBox.setValue(query);
         }
         if (page == Page.SETTINGS) {
             buildSettings();
-        } else if (page == Page.MUSIC) {
-            musicPane.setBounds(contentX, listTop, contentW, listBottom - listTop, 8);
         } else {
             infoPane.setBounds(contentX, listTop, contentW, listBottom - listTop);
-            infoPane.build(switch (page) {
-                case CREDITS -> InfoPane.Kind.CREDITS;
-                case INTEGRATIONS -> InfoPane.Kind.INTEGRATIONS;
-                default -> InfoPane.Kind.BUGS;
-            }, this.font);
+            infoPane.build(page == Page.CREDITS ? InfoPane.Kind.CREDITS : InfoPane.Kind.BUGS, this.font);
         }
         layoutRows();
     }
@@ -590,13 +518,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         int mouseY = popup.isOpen() ? -1 : realMouseY;
         hoverTip = null;
 
-        boolean music = MusicNotificationSupport.showButton();
-        if (musicButton != null) {
-            musicButton.visible = music;
-        }
-        if (!music && page == Page.MUSIC) {
-            toggleMusic();
-        }
         if (layoutForEditor != TextEditorOverlay.enabled()) {
             layoutRows();
         }
@@ -615,9 +536,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         slide.begin(g);
         if (page == Page.SETTINGS) {
             renderRows(g, mouseX, mouseY, delta);
-        } else if (page == Page.MUSIC) {
-            musicPane.render(g, mouseX, mouseY, partialTick);
-            hoverTip = musicPane.hoverTip();
         } else {
             infoPane.render(g, this.font, mouseX, mouseY);
             hoverTip = infoPane.hoverTip();
@@ -1226,9 +1144,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             return true;
         }
 
-        if (page == Page.MUSIC) {
-            return musicPane.mouseClicked(mouseX, mouseY, button);
-        }
         if (mouseX >= contentX && mouseX < contentX + contentW && mouseY >= listTop && mouseY < listBottom) {
             return clickRow(mouseX, mouseY);
         }
@@ -1430,9 +1345,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         if (popup.mouseDragged(mouseY) || sidebar.mouseDragged(mouseY)) {
             return true;
         }
-        if (page == Page.MUSIC) {
-            return musicPane.mouseDragged(mouseY) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-        }
         if (page != Page.SETTINGS) {
             return infoPane.mouseDragged(mouseY) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
         }
@@ -1457,7 +1369,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         popup.mouseReleased();
         bar.mouseReleased();
         infoPane.mouseReleased();
-        musicPane.mouseReleased();
         sidebar.mouseReleased();
         if (dragging != null) {
             glide(dragging).release();
@@ -1476,10 +1387,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         }
         if (sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
             return true;
-        }
-        if (page == Page.MUSIC) {
-            return musicPane.mouseScrolled(mouseX, mouseY, scrollY)
-                    || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
         if (page != Page.SETTINGS) {
             return infoPane.mouseScrolled(mouseX, mouseY, scrollY)
@@ -1504,10 +1411,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         if ((openChoice != null || openPicker != null) && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             openChoice = null;
             openPicker = null;
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && page == Page.MUSIC && sliderEditOption == null) {
-            toggleMusic();
             return true;
         }
         if (sliderEditOption != null) {

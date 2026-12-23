@@ -30,7 +30,6 @@ import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabLayout;
 import com.sockywocky.creativeretabbed.TabLayoutStore;
 import com.sockywocky.creativeretabbed.ReTabbed;
-import org.lwjgl.glfw.GLFW;
 
 public class TabStudioScreen extends Screen implements SwooshPanels {
 
@@ -94,12 +93,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private final Map<Group, Integer> groupStarts = new EnumMap<>(Group.class);
     private final Map<Group, Integer> groupCounts = new EnumMap<>(Group.class);
     private Group jumpedGroup;
-
-    // Music list
-    private MusicPane musicPane;
-    private ToolIconButton musicButton;
-    private boolean musicOpen;
-    private String musicQuery = "";
 
     // Bounds
     private int listX;
@@ -222,10 +215,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             listScroll = list.getScrollAmount();
         }
 
-        musicButton = null;
-        if (!MusicNotificationSupport.showButton()) {
-            musicOpen = false;
-        }
         initPanels();
     }
 
@@ -245,9 +234,8 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         listBottom = panelBottom - 4;
         searchX = contentX + listPad;
         searchY = panelTop + MenuLayout.SPACE_WIDE;
-        boolean music = !demo && MusicNotificationSupport.showButton();
         int headerRight = contentX + contentW - MenuLayout.SPACE_WIDE * 2;
-        searchW = headerRight - searchX - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0);
+        searchW = headerRight - searchX;
 
         filterBox = new EditBox(this.font, searchX + 18, searchY + (SEARCH_H - 8) / 2, searchW - 24, SEARCH_H,
                 Component.translatable("creativeretabbed.tabs.filter"));
@@ -257,29 +245,14 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
         buildList(listW - listPad * 2);
         buildSidebar();
-
-        if (musicPane == null) {
-            musicPane = new MusicPane(this, this.font, false, false);
-        }
-        musicPane.setBounds(contentX, listTop, contentW, listBottom - listTop, listPad);
-        if (music) {
-            musicButton = addRenderableWidget(MusicPane.discButton(headerRight - SEARCH_H, searchY, SEARCH_H,
-                    () -> musicOpen, b -> toggleMusic()));
-        }
     }
 
     // Filter and list building
     private void setUpFilter() {
-        filterBox.setHint(Component.translatable(musicOpen
-                ? "creativeretabbed.music.search" : "creativeretabbed.tabs.filter"));
+        filterBox.setHint(Component.translatable("creativeretabbed.tabs.filter"));
         filterBox.setMaxLength(64);
-        filterBox.setValue(musicOpen ? musicQuery : filterQuery);
+        filterBox.setValue(filterQuery);
         filterBox.setResponder(s -> {
-            if (musicOpen) {
-                musicQuery = s;
-                musicPane.setFilter(s);
-                return;
-            }
             filterQuery = s;
             rebuildList();
         });
@@ -288,9 +261,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private void buildList(int rowWidth) {
         list = new TabList(this.minecraft, listW, listBottom - listTop, listTop, ROW_H, rowWidth);
         list.setX(listX);
-        if (!musicOpen) {
-            addRenderableWidget(list);
-        }
+        addRenderableWidget(list);
         rebuildList();
         list.setScrollAmount(listScroll);
     }
@@ -310,7 +281,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         for (Group group : Group.values()) {
             rows.add(GlassSidebar.Row.of(group.title(), () -> jumpTo(group))
                     .trailing(() -> Component.literal(String.valueOf(groupCounts.getOrDefault(group, 0))))
-                    .active(() -> !musicOpen && topGroup() == group)
+                    .active(() -> topGroup() == group)
                     .enabled(() -> groupCounts.getOrDefault(group, 0) > 0, null));
         }
         rows.add(GlassSidebar.Row.gap());
@@ -354,23 +325,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         return found;
     }
 
-    private void toggleMusic() {
-        if (demo) {
-            return;
-        }
-        musicOpen = !musicOpen;
-        musicQuery = "";
-        musicPane.setFilter("");
-        if (musicOpen) {
-            musicPane.open();
-        }
-        rebuildWidgets();
-    }
-
     private void jumpTo(Group group) {
-        if (musicOpen) {
-            toggleMusic();
-        }
         if (!filterQuery.isEmpty() && filterBox != null) {
             filterBox.setValue("");
         }
@@ -580,18 +535,12 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             setFocused(null);
             return true;
         }
-        if (musicOpen && musicPane.mouseClicked(mouseX, mouseY, button)) {
-            return true;
-        }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (popup.mouseDragged(mouseY) || (panels() && sidebar.mouseDragged(mouseY))) {
-            return true;
-        }
-        if (musicOpen && musicPane.mouseDragged(mouseY)) {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -603,19 +552,12 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         if (panels()) {
             sidebar.mouseReleased();
         }
-        if (musicPane != null) {
-            musicPane.mouseReleased();
-        }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (popup.keyPressed(keyCode) || tour.keyPressed(keyCode)) {
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && musicOpen) {
-            toggleMusic();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -632,9 +574,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             return true;
         }
         if (panels() && !priming && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
-            return true;
-        }
-        if (musicOpen && musicPane.mouseScrolled(mouseX, mouseY, scrollY)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -677,9 +616,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         }
 
         hoverTip = null;
-        if (musicOpen && !MusicNotificationSupport.showButton()) {
-            toggleMusic();
-        }
         float pulse = MenuTour.hintPulse(MenuTour.Spot.STUDIO_TAB);
         Row hinted = pulse > 0f ? firstUnedited() : null;
         hintRow = hinted == null ? null : hinted.id;
@@ -692,14 +628,8 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         sidebar.layout();
         sidebar.render(g, this.font, mouseX, mouseY);
         renderContentChrome(g, mouseX, mouseY);
-        if (musicOpen) {
-            musicPane.render(g, mouseX, mouseY, partialTick);
-            if (musicPane.hoverTip() != null) {
-                hoverTip = musicPane.hoverTip();
-            }
-        }
 
-        if (rowCount == 0 && !musicOpen) {
+        if (rowCount == 0) {
             int centerX = contentX + contentW / 2;
             int centerY = listTop + (listBottom - listTop) / 2 - 4;
             int alpha = Math.round(255 * animProgress(SUB_DELAY_MS, FADE_MS));

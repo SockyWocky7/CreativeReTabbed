@@ -21,7 +21,7 @@ import net.minecraft.util.FormattedCharSequence;
 final class InfoPane {
 
     // Page kinds
-    enum Kind { CREDITS, BUGS, INTEGRATIONS }
+    enum Kind { CREDITS, BUGS }
 
     // Links and constants
 
@@ -33,18 +33,12 @@ final class InfoPane {
     private static final int LINK_H = 18;
     private static final int NOTE_GAP = 4;
 
-    // Integration row metrics
-    private static final int MOD_PAD = 7;
-    private static final int MOD_ICON = 32;
-    private static final int MOD_GAP = 9;
-    private static final int MOD_LINK_H = 15;
-    private static final int MOD_LINK_GAP = 5;
     private static final int PAGES_H = 18;
     private static final int LINK_COLOR = 0xFF5599FF;
     private static final int LINK_HOVER = 0xFF99C4FF;
 
     // Row model
-    private enum RowKind { HEADER, NOTE, INTRO, LINK, PAGES, BANNER, BOX, MOD }
+    private enum RowKind { HEADER, NOTE, INTRO, LINK, PAGES, BANNER, BOX }
 
     // State
     private final Screen owner;
@@ -86,7 +80,6 @@ final class InfoPane {
                 BannerNotices.visitCredits();
                 buildCredits();
             }
-            case INTEGRATIONS -> buildIntegrations();
             default -> buildBugReport();
         }
         layout(font);
@@ -214,16 +207,6 @@ final class InfoPane {
         }));
     }
 
-    // Integration rows
-    private void buildIntegrations() {
-        rows.add(Row.header(Component.translatable("creativeretabbed.integrations.title"), 0));
-        rows.add(Row.note(Component.translatable("creativeretabbed.integrations.description"),
-                GlassSkin.bodyTextColor()));
-        for (IntegrationCatalog.Entry entry : IntegrationCatalog.entries()) {
-            rows.add(Row.mod(entry));
-        }
-    }
-
     // Opening links
     private void openLink(String url) {
         Minecraft.getInstance().setScreen(new ConfirmLinkScreen(confirmed -> {
@@ -251,12 +234,6 @@ final class InfoPane {
                 case NOTE -> {
                     row.description = font.split(row.header, rowWidth - PAD_X * 2);
                     row.height = row.description.size() * LINE_H + NOTE_GAP;
-                }
-                case MOD -> {
-                    row.description = font.split(row.mod.description(),
-                            Math.max(20, rowWidth - MOD_PAD * 2 - MOD_ICON - MOD_GAP));
-                    int textH = 12 + row.description.size() * LINE_H;
-                    row.height = MOD_PAD * 2 + Math.max(MOD_ICON, textH) + MOD_LINK_GAP + MOD_LINK_H;
                 }
             }
             y += row.height + (row.kind == RowKind.HEADER ? 0 : ROW_GAP);
@@ -331,8 +308,6 @@ final class InfoPane {
                 case BOX -> renderBox(g, row, rowX, y, rowWidth, mouseX, mouseY);
                 case LINK -> renderLink(g, font, row, rowX, y, rowWidth, hovered);
                 case BANNER -> renderBanner(g, row, rowX, y, rowWidth, mouseX, mouseY);
-                case MOD -> renderMod(g, font, row, rowX, y, rowWidth, mouseX, mouseY, overPane,
-                        hovered);
             }
         }
         g.disableScissor();
@@ -405,68 +380,9 @@ final class InfoPane {
         }
     }
 
-    private static int[] modLink(int rowX, int rowWidth, int y, int height, boolean second) {
-        int left = rowX + MOD_PAD;
-        int usable = rowWidth - MOD_PAD * 2;
-        int each = (usable - MOD_LINK_GAP) / 2;
-        return new int[] {second ? left + usable - each : left, y + height - MOD_PAD - MOD_LINK_H, each,
-                MOD_LINK_H};
-    }
-
     private static boolean inRect(double mouseX, double mouseY, int[] rect) {
         return mouseX >= rect[0] && mouseX < rect[0] + rect[2]
                 && mouseY >= rect[1] && mouseY < rect[1] + rect[3];
-    }
-
-    private void renderMod(GuiGraphics g, Font font, Row row, int rowX, int y, int rowWidth, int mouseX,
-            int mouseY, boolean overPane, boolean hovered) {
-        IntegrationCatalog.Entry entry = row.mod;
-        boolean installed = entry.installed();
-
-        g.fill(rowX, y, rowX + rowWidth, y + row.height, GlassSkin.cardColor(hovered));
-        GlassSkin.outline(g, rowX, y, rowWidth, row.height, GlassSkin.cardBorder(hovered));
-        ModIcons.render(g, entry.modId(), entry.name(), rowX + MOD_PAD, y + MOD_PAD, MOD_ICON, installed);
-
-        int textX = rowX + MOD_PAD + MOD_ICON + MOD_GAP;
-        int titleColor = installed ? GlassSkin.titleTextColor() : GlassSkin.mutedTextColor();
-        g.drawString(font, entry.name(), textX, y + MOD_PAD, titleColor, GlassSkin.shadow());
-
-        Component status = Component.translatable(installed
-                ? "creativeretabbed.integrations.installed"
-                : entry.required()
-                        ? "creativeretabbed.integrations.missing"
-                        : "creativeretabbed.integrations.notInstalled");
-        int statusColor = installed
-                ? GlassSkin.bodyTextColor()
-                : entry.required() ? GlassSkin.DANGER_LIT : GlassSkin.mutedTextColor();
-        g.drawString(font, status, rowX + rowWidth - MOD_PAD - font.width(status), y + MOD_PAD, statusColor,
-                GlassSkin.shadow());
-
-        int lineY = y + MOD_PAD + 12;
-        int bodyColor = installed ? GlassSkin.bodyTextColor() : GlassSkin.mutedTextColor();
-        for (FormattedCharSequence line : row.description) {
-            g.drawString(font, line, textX, lineY, bodyColor, GlassSkin.shadow());
-            lineY += LINE_H;
-        }
-
-        renderModLink(g, font, rowX, rowWidth, y, row.height, false,
-                Component.translatable("creativeretabbed.integrations.modrinth"), mouseX, mouseY,
-                overPane);
-        renderModLink(g, font, rowX, rowWidth, y, row.height, true,
-                Component.translatable("creativeretabbed.integrations.curseforge"), mouseX, mouseY,
-                overPane);
-    }
-
-    private void renderModLink(GuiGraphics g, Font font, int rowX, int rowWidth, int y, int height,
-            boolean second, Component label, int mouseX, int mouseY, boolean overPane) {
-        int[] rect = modLink(rowX, rowWidth, y, height, second);
-        boolean hovered = overPane && inRect(mouseX, mouseY, rect) && mouseY >= top && mouseY < bottom;
-        GlassSkin.widgetBox(g, rect[0], rect[1], rect[2], rect[3], hovered);
-        int color = hovered ? GlassSkin.titleTextColor() : GlassSkin.accent();
-        int textW = font.width(label);
-        int textX = rect[0] + (rect[2] - textW - 9) / 2;
-        g.drawString(font, label, textX, rect[1] + 4, color, GlassSkin.shadow());
-        linkArrow(g, textX + textW + 3, rect[1] + 4, color);
     }
 
     private void renderBanner(GuiGraphics g, Row row, int rowX, int y, int rowWidth, int mouseX, int mouseY) {
@@ -528,9 +444,6 @@ final class InfoPane {
             if (mouseY < y || mouseY >= y + row.height) {
                 continue;
             }
-            if (row.kind == RowKind.MOD) {
-                return clickMod(row, rowX, rowWidth, y, mouseX, mouseY);
-            }
             if (row.kind == RowKind.INTRO) {
                 if (font == null || !inRect(mouseX, mouseY, introLink(font, row, rowX, y))) {
                     return false;
@@ -554,20 +467,6 @@ final class InfoPane {
             }
             Feedback.click();
             row.action.run();
-            return true;
-        }
-        return false;
-    }
-
-    private boolean clickMod(Row row, int rowX, int rowWidth, int y, double mouseX, double mouseY) {
-        if (inRect(mouseX, mouseY, modLink(rowX, rowWidth, y, row.height, false))) {
-            Feedback.click();
-            openLink(row.mod.modrinth());
-            return true;
-        }
-        if (inRect(mouseX, mouseY, modLink(rowX, rowWidth, y, row.height, true))) {
-            Feedback.click();
-            openLink(row.mod.curseforge());
             return true;
         }
         return false;
@@ -605,7 +504,6 @@ final class InfoPane {
         final CreditsCatalog.Entry credit;
         final Runnable action;
         final boolean arrow;
-        IntegrationCatalog.Entry mod;
         Component link;
         int linkLine;
         int linkOffset;
@@ -620,12 +518,6 @@ final class InfoPane {
             this.credit = credit;
             this.action = action;
             this.arrow = arrow;
-        }
-
-        static Row mod(IntegrationCatalog.Entry entry) {
-            Row row = new Row(RowKind.MOD, null, null, null, false);
-            row.mod = entry;
-            return row;
         }
 
         static Row header(Component title, int color) {

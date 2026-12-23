@@ -72,8 +72,7 @@ public final class SettingsCatalog {
             "sameModDetection", () -> !Config.CLASSIC_CREATE_ONLY_COMBINES.get());
 
     private static final Map<String, String> NEEDS_MOD = Map.of(
-            "recipeViewerSmoothScroll", "emi",
-            "musicButton", MusicNotificationSupport.MOD_ID);
+            "recipeViewerSmoothScroll", "emi");
 
     // Construction
     private SettingsCatalog() {}
@@ -110,7 +109,7 @@ public final class SettingsCatalog {
             place("menus", CONFIG + "menus",
                     slot(GENERAL, "seasonalTitles"),
                     slot(GROUP + "sectionList", "organizerBannerRows", "colorsSidebarSide"),
-                    slot(GROUP + "tabEditor", "libraryGroupByMod", "musicButton"),
+                    slot(GROUP + "tabEditor", "libraryGroupByMod"),
                     slot(GROUP + "arranger", "tabEditorLayout")),
             place(AutoCombineRows.CATEGORY, CATEGORY + "autoCombines",
                     slot(GROUP + "autoMain", "sameModDetection", "classicCreateOnlyCombines")),

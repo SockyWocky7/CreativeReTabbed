@@ -60,7 +60,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private static final int SEARCH_H = 18;
     private static final int TRAY_SIZE = 12;
     private static final int HISTORY_GAP = 2;
-    private static final int LIST_PAD = 8;
     private static final int INFO_PAD = 8;
 
     private static final int SIDE_GUTTER = 26;
@@ -132,12 +131,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private static String lastSearch = "";
     private int listRowWidth = 320;
     private int listCenterX;
-    // Search and music
+    // Search and history
     private EditBox searchBox;
-    private MusicPane musicPane;
-    private boolean musicOpen;
-    private String musicQuery = "";
-    private ToolIconButton musicButton;
     private ToolIconButton undoButton;
     private ToolIconButton redoButton;
     private boolean renamedTab;
@@ -265,7 +260,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private boolean menuSettled() {
         return !priming && list != null && pane == null && editor == null && infoPage == null
-                && !musicShowing() && renamingId == null;
+                && renamingId == null;
     }
 
     private MenuTour.Rect listRect() {
@@ -318,13 +313,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
         searchBox = null;
         devTray = null;
-        musicButton = null;
         undoButton = null;
         redoButton = null;
-        if (pane != null || editor != null || infoPage != null
-                || !MusicNotificationSupport.showButton()) {
-            musicOpen = false;
-        }
 
         if (pane != null) {
             layoutPanels();
@@ -354,25 +344,16 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         int listBottom = panelBottom - 4;
 
         if (infoPage == null) {
-            // Search box, music button and dev tray
-            if (musicPane == null) {
-                musicPane = new MusicPane(this, this.font, false, false);
-            }
-            boolean music = MusicNotificationSupport.showButton();
+            // Search box, history buttons and dev tray
             searchX = contentX + GlassSidebar.TIDY_PAD;
             searchY = panelTop + 8;
             headerRight = contentX + contentW - TIDY_ROW_END;
-            int discX = headerRight - SEARCH_H;
-            int redoX = headerRight - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0) - SEARCH_H;
+            int redoX = headerRight - SEARCH_H;
             int undoX = redoX - HISTORY_GAP - SEARCH_H;
             int searchRight = undoX - MenuLayout.SPACE_WIDE
                     - (DevMode.showsTools() ? TRAY_SIZE + MenuLayout.SPACE_WIDE : 0);
             searchW = Math.max(60, searchRight - searchX);
             buildSearchBox(searchX, searchY, searchW, SEARCH_H);
-            if (music) {
-                musicButton = addRenderableWidget(MusicPane.discButton(discX, searchY, SEARCH_H,
-                        this::musicShowing, b -> toggleMusic()));
-            }
             undoButton = addRenderableWidget(historyButton(undoX, ToolGlyph.UNDO, "creativeretabbed.undo.tooltip", false));
             redoButton = addRenderableWidget(historyButton(redoX, ToolGlyph.REDO, "creativeretabbed.redo.tooltip", true));
             refreshHistoryButtons();
@@ -416,11 +397,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         allEntries = new ArrayList<>(SectionCatalog.colorables());
         noSections = allEntries.isEmpty();
         list.setEntries(filterEntries(allEntries, searchQuery));
-        if (infoPage == null && !musicShowing()) {
+        if (infoPage == null) {
             addRenderableWidget(list);
-        }
-        if (infoPage == null && musicPane != null) {
-            musicPane.setBounds(contentX, listTop, contentW, listBottom - listTop, LIST_PAD);
         }
         list.setScrollAmount(restoreScroll);
 
@@ -452,8 +430,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private void refreshHistoryButtons() {
         if (undoButton != null) {
-            undoButton.active = SetupHistory.canUndo() && !musicShowing();
-            redoButton.active = SetupHistory.canRedo() && !musicShowing();
+            undoButton.active = SetupHistory.canUndo();
+            redoButton.active = SetupHistory.canRedo();
         }
     }
 
@@ -473,7 +451,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private boolean historyKey(int keyCode) {
         boolean undoable = pane == null || pane instanceof PresetsScreen || pane instanceof AddSectionScreen;
-        if (!Screen.hasControlDown() || !undoable || editor != null || infoPage != null || musicShowing()
+        if (!Screen.hasControlDown() || !undoable || editor != null || infoPage != null
                 || renamingId != null
                 || (searchBox != null && searchBox.isFocused())
                 || (pane != null && pane.getFocused() instanceof EditBox)
@@ -491,16 +469,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     // Search box
     private void buildSearchBox(int x, int y, int w, int h) {
         searchBox = new EditBox(this.font, x, y, w, h, Component.translatable("creativeretabbed.colors.search.hint"));
-        searchBox.setHint(Component.translatable(musicShowing()
-                ? "creativeretabbed.music.search" : "creativeretabbed.colors.search.hint"));
+        searchBox.setHint(Component.translatable("creativeretabbed.colors.search.hint"));
         searchBox.setMaxLength(64);
-        searchBox.setValue(musicShowing() ? musicQuery : searchQuery);
+        searchBox.setValue(searchQuery);
         searchBox.setResponder(s -> {
-            if (musicShowing()) {
-                musicQuery = s;
-                musicPane.setFilter(s);
-                return;
-            }
             if (s.equals(searchQuery)) {
                 return;
             }
@@ -526,27 +498,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             contentX = (this.width - contentW) / 2;
         }
         listCenterX = contentX + contentW / 2;
-    }
-
-    // Music pane
-    private boolean musicShowing() {
-        return musicOpen && musicPane != null && pane == null && editor == null && infoPage == null;
-    }
-
-    private void toggleMusic() {
-        if (musicPane == null) {
-            return;
-        }
-        musicOpen = !musicOpen;
-        musicQuery = "";
-        musicPane.setFilter("");
-        if (musicOpen) {
-            if (list != null) {
-                lastScroll = list.getScrollAmount();
-            }
-            musicPane.open();
-        }
-        rebuildWidgets();
     }
 
     // Pane navigation
@@ -612,7 +563,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private ResourceLocation sidebarHub() {
-        if (editor != null || musicShowing() || list == null || !searchQuery.trim().isEmpty()) {
+        if (editor != null || list == null || !searchQuery.trim().isEmpty()) {
             return selectedId;
         }
         return list.hubInView();
@@ -620,9 +571,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private void jumpToSection(ResourceLocation id) {
         returnFromEditor = false;
-        boolean wasMusic = musicOpen;
-        musicOpen = false;
-        if (wasMusic || infoPage != null || pane != null || editor != null) {
+        if (infoPage != null || pane != null || editor != null) {
             infoPage = null;
             pane = null;
             if (editor != null) {
@@ -668,8 +617,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Pane state helpers
     private boolean devTrayLive() {
-        return devTray != null && !priming && pane == null && editor == null && infoPage == null
-                && !musicShowing();
+        return devTray != null && !priming && pane == null && editor == null && infoPage == null;
     }
 
     private boolean paneOpen() {
@@ -979,13 +927,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
         hoverPreviewTooltip = null;
         popupEntry = null;
-        boolean music = MusicNotificationSupport.showButton();
-        if (musicButton != null) {
-            musicButton.visible = music;
-        }
-        if (musicOpen && !music) {
-            toggleMusic();
-        }
         refreshHistoryButtons();
 
         super.render(g, mouseX, mouseY, partialTick);
@@ -1030,12 +971,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             renderContentChrome(g, mouseX, mouseY);
             sidebar.layout();
             sidebar.render(g, this.font, mouseX, mouseY);
-            if (musicShowing()) {
-                musicPane.render(g, mouseX, mouseY, partialTick);
-                if (musicPane.hoverTip() != null) {
-                    hoverPreviewTooltip = musicPane.hoverTip();
-                }
-            }
         }
 
         if (infoPage != null) {
@@ -1049,9 +984,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return;
         }
 
-        if (noSections && !musicShowing()) {
+        if (noSections) {
             renderEmptyState(g);
-        } else if (!musicShowing() && list.children().isEmpty()) {
+        } else if (list.children().isEmpty()) {
             int y = listAreaTop + (listAreaBottom - listAreaTop) / 2 - 4;
             g.drawCenteredString(this.font, Component.translatable("creativeretabbed.colors.search.none"),
                     listCenterX, y, 0xFFAAAAAA);
@@ -1292,12 +1227,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             }
         }
 
-        // Close the music list
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && musicShowing()) {
-            toggleMusic();
-            return true;
-        }
-
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -1334,9 +1263,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage != null) {
             return infoPane.mouseDragged(mouseY);
         }
-        if (musicShowing() && musicPane.mouseDragged(mouseY)) {
-            return true;
-        }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
@@ -1347,9 +1273,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         }
         popup.mouseReleased();
         infoPane.mouseReleased();
-        if (musicPane != null) {
-            musicPane.mouseReleased();
-        }
         if (pane != null) {
             return pane.mouseReleased(mouseX, mouseY, button);
         }
@@ -1382,9 +1305,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         }
         if (infoPage != null) {
             return infoPane.mouseScrolled(mouseX, mouseY, scrollY);
-        }
-        if (musicShowing() && musicPane.mouseScrolled(mouseX, mouseY, scrollY)) {
-            return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
@@ -1447,12 +1367,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return true;
         }
 
-        // Info page and music list
+        // Info page
         if (infoPage != null) {
             return button == 0 && infoPane.mouseClicked(mouseX, mouseY);
-        }
-        if (musicShowing() && musicPane.mouseClicked(mouseX, mouseY, button)) {
-            return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
@@ -1752,7 +1669,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         leaveEditor();
         pane = null;
         infoPage = null;
-        musicOpen = false;
     }
 
     private void resetAllSettings() {

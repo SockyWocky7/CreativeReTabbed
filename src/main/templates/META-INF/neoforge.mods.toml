@@ -84,10 +84,3 @@ config="${mod_id}-roughlyenoughitems.mixins.json"
     versionRange="[0,)"
     ordering="NONE"
     side="CLIENT"
-
-[[dependencies.${mod_id}]]
-    modId="musicnotification"
-    type="optional"
-    versionRange="[3.0.0,)"
-    ordering="NONE"
-    side="CLIENT"

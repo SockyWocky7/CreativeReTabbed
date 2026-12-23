@@ -131,9 +131,6 @@ public class TabEditorScreen extends Screen {
     private ItemGridWidget library;
     private final HoverFade contentsHover = new HoverFade();
     private EditBox librarySearch;
-    private MusicPane musicPane;
-    private boolean musicOpen;
-    private ToolIconButton musicButton;
 
     private int contentsX;
     private int contentsY;
@@ -329,10 +326,6 @@ public class TabEditorScreen extends Screen {
 
     private boolean shiftDown() {
         return demo ? demoShift : hasShiftDown();
-    }
-
-    private boolean musicAllowed() {
-        return !demo && MusicNotificationSupport.showButton();
     }
 
     // Working layout
@@ -693,7 +686,6 @@ public class TabEditorScreen extends Screen {
         mode = currentMode();
         tipStart = System.currentTimeMillis();
         menu = null;
-        musicButton = null;
         moreButton = null;
         resetSectionButton = null;
         stripDividers.clear();
@@ -738,74 +730,6 @@ public class TabEditorScreen extends Screen {
         rebuildContainedIndex(tab);
         library.setPlacedCount(entry -> containedCounts.getOrDefault(entry.id(), 0));
         addRenderableWidget(library);
-
-        if (!musicAllowed()) {
-            musicPane = null;
-            musicOpen = false;
-        } else if (musicPane == null) {
-            musicPane = new MusicPane(this, this.font, true, true);
-            musicPane.open();
-        }
-        placeMusicPane();
-        applyMusicVisibility();
-    }
-
-    // Music pane
-    private boolean musicShowing() {
-        return musicOpen && musicPane != null;
-    }
-
-    private void toggleMusic() {
-        if (musicPane == null) {
-            return;
-        }
-        musicOpen = !musicOpen;
-        applyMusicVisibility();
-        if (musicOpen) {
-            if (getFocused() == librarySearch) {
-                setFocused(null);
-            }
-            musicPane.open();
-        } else {
-            musicPane.unfocus();
-        }
-    }
-
-    private void applyMusicVisibility() {
-        boolean items = !musicShowing();
-        if (library != null) {
-            library.visible = items;
-            library.active = items;
-        }
-        if (librarySearch != null) {
-            librarySearch.visible = items;
-            librarySearch.active = items;
-            if (!items) {
-                librarySearch.setFocused(false);
-            }
-        }
-    }
-
-    private void placeMusicPane() {
-        if (musicPane != null) {
-            musicPane.setBounds(libX, libSearchY, libW, frameBottom - libSearchY, 0);
-        }
-    }
-
-    private ToolIconButton musicTool(int x, int y) {
-        musicButton = MusicPane.discButton(x, y, TOOL, this::musicShowing, b -> toggleMusic());
-        return musicButton;
-    }
-
-    private void closeMusicIfUnavailable() {
-        boolean available = musicAllowed();
-        if (musicButton != null) {
-            musicButton.visible = available;
-        }
-        if (!available && musicOpen) {
-            musicOpen = false;
-            applyMusicVisibility();
-        }
     }
 
     // Tool button helpers
@@ -863,10 +787,6 @@ public class TabEditorScreen extends Screen {
                 Component.translatable("creativeretabbed.tabs.more"), b -> toggleMenu()));
         moreButton.lit(() -> menu != null);
         int x = moreButton.getX() - 4 - 74;
-        if (musicAllowed()) {
-            ToolIconButton disc = addRenderableWidget(musicTool(moreButton.getX() - 2 - TOOL, y));
-            x = disc.getX() - 4 - 74;
-        }
         addSectionButton = addRenderableWidget(GlassButton.of(
                         Component.translatable("creativeretabbed.tabs.addSection"), b -> addSection())
                 .bounds(x, y, 74, TOOL).build());
@@ -922,11 +842,6 @@ public class TabEditorScreen extends Screen {
         redoButton = addRenderableWidget(tool(x, y, ToolGlyph.REDO,
                 Component.translatable("creativeretabbed.redo.tooltip"), b -> redo())
                 .look(ToolIconButton.Look.GHOST));
-        if (musicAllowed()) {
-            y += TOOL + 6;
-            stripDividers.add(y - 3);
-            addRenderableWidget(musicTool(x, y).look(ToolIconButton.Look.GHOST));
-        }
 
         moreButton = addRenderableWidget(tool(x, this.height - 4 - TOOL, ToolGlyph.MORE,
                 Component.translatable("creativeretabbed.tabs.more"), b -> toggleMenu())
@@ -985,7 +900,6 @@ public class TabEditorScreen extends Screen {
             librarySearch.setWidth(libW - 2);
             librarySearch.setHint(ItemLibrary.searchHint(this.font, libW - 2 - SearchBox.ICON_W));
         }
-        placeMusicPane();
         layoutContents();
     }
 
@@ -1180,7 +1094,7 @@ public class TabEditorScreen extends Screen {
         int bottom = contentsY + contentsH;
         List<ItemShake.Pane> panes = new ArrayList<>();
         panes.add(new ItemShake.Pane(contentsIcons, left, contentsY, contentsX + contentsW, bottom));
-        if (library == null || musicShowing()) {
+        if (library == null) {
             return panes;
         }
         int right = library.getX() + library.getWidth();
@@ -1824,14 +1738,6 @@ public class TabEditorScreen extends Screen {
             }
         }
 
-        if (musicShowing() && musicPane.mouseClicked(mouseX, mouseY, button)) {
-            commitRename();
-            if (musicPane.searchFocused()) {
-                setFocused(null);
-            }
-            return true;
-        }
-
         if (button == 1) {
             handleRightClick(mouseX, mouseY);
             return true;
@@ -2187,9 +2093,6 @@ public class TabEditorScreen extends Screen {
             trackShake(mouseX);
             return true;
         }
-        if (musicShowing() && musicPane.mouseDragged(mouseY)) {
-            return true;
-        }
         if (contentsScrollbarActive) {
             dragContentsScrollbar(mouseY);
             return true;
@@ -2282,9 +2185,6 @@ public class TabEditorScreen extends Screen {
             return true;
         }
         shake.grabbing = false;
-        if (musicPane != null) {
-            musicPane.mouseReleased();
-        }
 
         if (resizing) {
             resizing = false;
@@ -2394,7 +2294,7 @@ public class TabEditorScreen extends Screen {
 
     // Tour hooks
     private boolean tourReady() {
-        return bootLoaded && !booting && !resetting && menu == null && library != null && !musicShowing()
+        return bootLoaded && !booting && !resetting && menu == null && library != null
                 && tab() != null;
     }
 
@@ -2559,11 +2459,8 @@ public class TabEditorScreen extends Screen {
             closePopups();
             return true;
         }
-        if (musicShowing() && musicPane.keyPressed(keyCode, scanCode, modifiers)) {
-            return true;
-        }
 
-        if (Screen.hasControlDown() && renameBox == null && !(musicShowing() && musicPane.searchFocused())) {
+        if (Screen.hasControlDown() && renameBox == null) {
             if (keyCode == GLFW.GLFW_KEY_Z && Screen.hasShiftDown()) {
                 redo();
                 return true;
@@ -2592,10 +2489,6 @@ public class TabEditorScreen extends Screen {
             }
         }
 
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && musicShowing()) {
-            toggleMusic();
-            return true;
-        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -2605,9 +2498,6 @@ public class TabEditorScreen extends Screen {
             return true;
         }
         if (renameBox != null && renameBox.charTyped(codePoint, modifiers)) {
-            return true;
-        }
-        if (musicShowing() && musicPane.charTyped(codePoint, modifiers)) {
             return true;
         }
         return super.charTyped(codePoint, modifiers);
@@ -2629,9 +2519,6 @@ public class TabEditorScreen extends Screen {
             if (menu.following()) {
                 scrollContents(scrollY);
             }
-            return true;
-        }
-        if (musicShowing() && musicPane.mouseScrolled(mouseX, mouseY, scrollY)) {
             return true;
         }
         if (inContents(mouseX, mouseY)) {
@@ -2853,8 +2740,7 @@ public class TabEditorScreen extends Screen {
         }
         GlassSkin.header(g, this.font, Component.translatable("creativeretabbed.tabs.contents"),
                 contentsLeft + 6, PANEL_TOP + 5, contentsRight - contentsLeft - 12, 1f);
-        GlassSkin.header(g, this.font, Component.translatable(musicShowing()
-                        ? "creativeretabbed.music.title" : "creativeretabbed.tabs.library"),
+        GlassSkin.header(g, this.font, Component.translatable("creativeretabbed.tabs.library"),
                 libLeft + 6, PANEL_TOP + 5, frameRight - libLeft - 12, 1f);
     }
 
@@ -2909,10 +2795,6 @@ public class TabEditorScreen extends Screen {
             tour.close();
             return;
         }
-        closeMusicIfUnavailable();
-        if (musicShowing()) {
-            musicPane.render(g, mouseX, mouseY, partialTick);
-        }
 
         setCursor(!dragging && !shake.broken() && overSplitter(mouseX, mouseY));
         strainDivider();
@@ -2960,11 +2842,7 @@ public class TabEditorScreen extends Screen {
         }
 
         if (!dragging) {
-            Component musicTip = musicShowing() ? musicPane.hoverTip() : null;
-            Component tip = musicShowing() ? null : library.tooltipAt(mouseX, mouseY);
-            if (musicTip != null) {
-                g.renderTooltip(this.font, this.font.split(musicTip, 200), mouseX, mouseY);
-            }
+            Component tip = library.tooltipAt(mouseX, mouseY);
             if (overIconSlot(mouseX, mouseY)) {
                 g.renderComponentTooltip(this.font, List.of(
                         currentIconStack(tab).getHoverName(),

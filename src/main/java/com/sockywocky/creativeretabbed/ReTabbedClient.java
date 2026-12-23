@@ -25,7 +25,6 @@ import com.sockywocky.creativeretabbed.client.LegacyKeybinds;
 import com.sockywocky.creativeretabbed.client.LoadingSpinner;
 import com.sockywocky.creativeretabbed.client.MenuPixels;
 import com.sockywocky.creativeretabbed.client.MenuSkin;
-import com.sockywocky.creativeretabbed.client.MusicNotificationSupport;
 import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
 import com.sockywocky.creativeretabbed.client.TextEditScreen;
 import com.sockywocky.creativeretabbed.client.TextEditorOverlay;
@@ -167,7 +166,6 @@ public class ReTabbedClient {
                     ShippedBanners.invalidate();
                     NativeRegistry.invalidateLooks();
                     BannerTextures.reloadResources();
-                    com.sockywocky.creativeretabbed.client.ModIcons.invalidate();
                     if (done) {
                         done = false;
                         stableTicks = 0;
@@ -401,7 +399,6 @@ public class ReTabbedClient {
 
         // Per-tick updates
         ScreenSwoosh.update();
-        MusicNotificationSupport.keepAudible();
         DevMode.tick(mc);
         TextEditorOverlay.tick();
         while (EDIT_TEXT_KEY.consumeClick()) {

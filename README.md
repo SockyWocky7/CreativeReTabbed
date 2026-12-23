@@ -244,7 +244,6 @@ Item cacheing is used in all CRT customization menus and within the creative men
 - **Farmer's Delight** same thing as Create mod, detection of addons and folding into main tab.
 - **KubeJS**: works with KubeJS items and tabs, and you can script all of it (see below).
 - **EMI and EMI++**: smooth-scrolling item lists and cached icons.
-- **Music Notification**: adds a music button to the settings and Tab Studio, so you can play music while you do your tab arranging tyhingymagigs
 
 </dd></dl>
   
