@@ -9,9 +9,7 @@ import org.lwjgl.glfw.GLFW;
 import com.sockywocky.creativeretabbed.client.Presets.PresetData;
 import com.sockywocky.creativeretabbed.client.Presets.PresetRef;
 import com.sockywocky.creativeretabbed.ReTabbed;
-import com.sockywocky.creativeretabbed.TabLayoutStore;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -19,7 +17,6 @@ import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -188,6 +185,10 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
     }
 
     // Renaming
+    boolean renaming() {
+        return renamingRef != null;
+    }
+
     private void startRename(PresetRef ref) {
         renamingRef = ref.ref();
         renameBox = new EditBox(this.font, 0, 0, 100, 20, Component.empty());
@@ -243,44 +244,23 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
         });
     }
 
-    private void applyWithConfirm(PresetRef ref) {
-        confirmApply(ref, this::back);
-    }
-
-    static void confirmApply(PresetRef ref, Supplier<Screen> returnTo) {
-        Minecraft mc = Minecraft.getInstance();
+    static void apply(PresetRef ref, Supplier<Screen> returnTo) {
         PresetData data = Presets.load(ref.ref());
         if (data == null) {
             Feedback.error(Component.translatable("creativeretabbed.colors.presets.apply.failed"));
             return;
         }
-        boolean restart = data.studio() != null
-                && data.studio().requiredSlots() > TabLayoutStore.registeredSlotCount();
-        Component message = Component.translatable(data.studio() == null
-                ? "creativeretabbed.colors.presets.applyConfirm.message"
-                : "creativeretabbed.colors.presets.applyConfirm.studio");
-        if (data.barebones()) {
-            message = message.copy().append("\n\n").append(
-                    Component.translatable("creativeretabbed.colors.presets.barebonesWarning")
-                            .withStyle(ChatFormatting.RED));
+        SetupHistory.record();
+        try {
+            boolean needsRestart = Presets.applyAndRecompose(data);
+            Feedback.applied(Component.translatable(needsRestart ? "creativeretabbed.colors.presets.appliedRestart"
+                    : "creativeretabbed.colors.presets.applied", ref.name()));
+        } catch (IOException | RuntimeException e) {
+            ReTabbed.LOGGER.warn("[CRT] failed to apply preset {}", ref.ref(), e);
+            Feedback.error(Component.translatable("creativeretabbed.colors.presets.apply.failed"));
         }
-        if (restart) {
-            message = message.copy().append("\n\n")
-                    .append(Component.translatable("creativeretabbed.colors.presets.restart"));
-        }
-        mc.setScreen(new ConfirmScreen(confirmed -> {
-            if (confirmed) {
-                try {
-                    boolean needsRestart = Presets.applyAndRecompose(data);
-                    Feedback.applied(Component.translatable(needsRestart ? "creativeretabbed.colors.presets.appliedRestart"
-                            : "creativeretabbed.colors.presets.applied", ref.name()));
-                } catch (IOException | RuntimeException e) {
-                    ReTabbed.LOGGER.warn("[CRT] failed to apply preset {}", ref.ref(), e);
-                    Feedback.error(Component.translatable("creativeretabbed.colors.presets.apply.failed"));
-                }
-            }
-            mc.setScreen(returnTo.get());
-        }, Component.translatable("creativeretabbed.colors.presets.applyConfirm.title"), message));
+        SetupHistory.record();
+        Minecraft.getInstance().setScreen(returnTo.get());
     }
 
     // Closing
@@ -376,7 +356,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
                     return true;
                 }
                 if (button == 0) {
-                    applyWithConfirm(ref);
+                    apply(ref, PresetsScreen.this::back);
                     return true;
                 }
                 return false;

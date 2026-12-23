@@ -1,8 +1,6 @@
 package com.sockywocky.creativeretabbed.client;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,6 +59,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     // Layout constants
     private static final int SEARCH_H = 18;
     private static final int TRAY_SIZE = 12;
+    private static final int HISTORY_GAP = 2;
     private static final int LIST_PAD = 8;
     private static final int INFO_PAD = 8;
 
@@ -89,23 +88,14 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Empty state text
     private static final String UNDERTALE_LINE = "But Nobody Came.";
-    private static final String KONAMI_LINE = "DONT put in the konami code";
     private static final String[] EMPTY_STATE_LINES = {
             "no tabs?",
             "You scared everything away :(",
             UNDERTALE_LINE,
             "cheeseburger",
             "nothing to see here...",
-            KONAMI_LINE,
             "Add sections via \"Add Section...\" or \"Reset All\"",
     };
-
-    // Konami easter egg
-    private static final int[] KONAMI_SEQUENCE = {
-            GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_DOWN,
-            GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT,
-    };
-    private static final long KONAMI_CLOSE_DELAY_MS = 800;
 
     // State
     private final Screen parent;
@@ -127,13 +117,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private List<SectionCatalog.Entry> pendingOrder;
     private boolean noSections;
 
-    // List, undo, easter egg and rename state
+    // List and rename state
     private int listAreaTop;
     private int listAreaBottom;
-    private final Deque<Runnable> undoHistory = new ArrayDeque<>();
-    private long presetRevision = Presets.appliedRevision();
-    private int konamiProgress;
-    private long konamiTriggeredMillis;
     private ResourceLocation renamingId;
     private EditBox renameBox;
     private ToolIconButton renameConfirm;
@@ -152,6 +138,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private boolean musicOpen;
     private String musicQuery = "";
     private ToolIconButton musicButton;
+    private ToolIconButton undoButton;
+    private ToolIconButton redoButton;
+    private boolean renamedTab;
     private String searchQuery = "";
     private ResourceLocation selectedId;
     private SectionCatalog.Entry selectedEntry;
@@ -305,12 +294,21 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         return editor != null;
     }
 
+    @Override
+    public void added() {
+        super.added();
+        if (renamedTab) {
+            renamedTab = false;
+        } else {
+            SetupHistory.begin();
+        }
+    }
+
     // Layout and widgets
     @Override
     protected void init() {
-        if (presetRevision != Presets.appliedRevision()) {
-            undoHistory.clear();
-            presetRevision = Presets.appliedRevision();
+        if (editor == null) {
+            SetupHistory.record();
         }
         if (ClientRegistries.needsPriming() && !priming) {
             priming = true;
@@ -321,6 +319,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         searchBox = null;
         devTray = null;
         musicButton = null;
+        undoButton = null;
+        redoButton = null;
         if (pane != null || editor != null || infoPage != null
                 || !MusicNotificationSupport.showButton()) {
             musicOpen = false;
@@ -363,8 +363,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             searchY = panelTop + 8;
             headerRight = contentX + contentW - TIDY_ROW_END;
             int discX = headerRight - SEARCH_H;
-            int searchRight = headerRight
-                    - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0)
+            int redoX = headerRight - (music ? SEARCH_H + MenuLayout.SPACE_WIDE : 0) - SEARCH_H;
+            int undoX = redoX - HISTORY_GAP - SEARCH_H;
+            int searchRight = undoX - MenuLayout.SPACE_WIDE
                     - (DevMode.showsTools() ? TRAY_SIZE + MenuLayout.SPACE_WIDE : 0);
             searchW = Math.max(60, searchRight - searchX);
             buildSearchBox(searchX, searchY, searchW, SEARCH_H);
@@ -372,6 +373,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 musicButton = addRenderableWidget(MusicPane.discButton(discX, searchY, SEARCH_H,
                         this::musicShowing, b -> toggleMusic()));
             }
+            undoButton = addRenderableWidget(historyButton(undoX, ToolGlyph.UNDO, "creativeretabbed.undo.tooltip", false));
+            redoButton = addRenderableWidget(historyButton(redoX, ToolGlyph.REDO, "creativeretabbed.redo.tooltip", true));
+            refreshHistoryButtons();
             if (DevMode.showsTools()) {
                 devTray = new DevTray("organizer")
                         .add(Component.translatable("creativeretabbed.banner.screenshot"),
@@ -390,7 +394,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                                         && ColorPickerScreen.styleEditable(selectedEntry.id()))
                         .add(Component.translatable("creativeretabbed.devmode.previewWelcome"),
                                 popup::openWelcome);
-                devTray.layout(this.font, musicButton != null ? musicButton.getX() - 4 : headerRight,
+                devTray.layout(this.font, undoX - MenuLayout.SPACE_WIDE,
                         searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
             }
         } else {
@@ -436,6 +440,52 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (focusTab != null && !priming) {
             applyFocusTab();
         }
+    }
+
+    // Undo and redo
+    private ToolIconButton historyButton(int x, ToolGlyph glyph, String key, boolean redo) {
+        Component label = Component.translatable(key);
+        return new ToolIconButton(x, searchY, SEARCH_H, glyph, label, b -> stepHistory(redo))
+                .look(ToolIconButton.Look.GHOST)
+                .tooltip(label);
+    }
+
+    private void refreshHistoryButtons() {
+        if (undoButton != null) {
+            undoButton.active = SetupHistory.canUndo() && !musicShowing();
+            redoButton.active = SetupHistory.canRedo() && !musicShowing();
+        }
+    }
+
+    private void stepHistory(boolean redo) {
+        if (list != null && list.dragActive) {
+            return;
+        }
+        cancelRename();
+        if (!(redo ? SetupHistory.redo() : SetupHistory.undo())) {
+            return;
+        }
+        orderDirty = false;
+        pendingOrder = null;
+        rebuildWidgets();
+        Feedback.applied(Component.translatable(redo ? "creativeretabbed.colors.redone" : "creativeretabbed.colors.undone"));
+    }
+
+    private boolean historyKey(int keyCode) {
+        boolean undoable = pane == null || pane instanceof PresetsScreen || pane instanceof AddSectionScreen;
+        if (!Screen.hasControlDown() || !undoable || editor != null || infoPage != null || musicShowing()
+                || renamingId != null
+                || (searchBox != null && searchBox.isFocused())
+                || (pane != null && pane.getFocused() instanceof EditBox)
+                || (pane instanceof PresetsScreen presets && presets.renaming())) {
+            return false;
+        }
+        boolean redo = keyCode == GLFW.GLFW_KEY_Y || (keyCode == GLFW.GLFW_KEY_Z && Screen.hasShiftDown());
+        if (!redo && keyCode != GLFW.GLFW_KEY_Z) {
+            return false;
+        }
+        stepHistory(redo);
+        return true;
     }
 
     // Search box
@@ -610,7 +660,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     private void sectionsChanged() {
-        undoHistory.clear();
+        SetupHistory.record();
         allEntries = new ArrayList<>(SectionCatalog.colorables());
         noSections = allEntries.isEmpty();
         buildSidebar();
@@ -733,10 +783,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.resetOrder"),
                 this::resetOrder).tone(GlassSidebar.Tone.DANGER));
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.resetAll"),
-                this::confirmResetAll).tone(GlassSidebar.Tone.DANGER));
+                this::resetAllSettings).tone(GlassSidebar.Tone.DANGER));
         if (PackDefaults.isActive()) {
             rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.resetPack"),
-                            this::confirmResetToPack).tone(GlassSidebar.Tone.DANGER)
+                            this::resetToPackDefaults).tone(GlassSidebar.Tone.DANGER)
                     .tooltip(Component.translatable("creativeretabbed.colors.resetPack.tooltip")));
         }
         staleSections = Config.staleSectionIds();
@@ -831,6 +881,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             Feedback.error(Component.translatable("creativeretabbed.colors.tabName.notEditable", entry.name()));
             return;
         }
+        renamedTab = true;
         ScreenNav.push(this, () -> new RenameTabScreen(entry.id()));
     }
 
@@ -882,6 +933,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             recomposeOnLeave = false;
             refreshLiveTabLayout();
         }
+        SetupHistory.record();
         super.removed();
     }
 
@@ -934,6 +986,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (musicOpen && !music) {
             toggleMusic();
         }
+        refreshHistoryButtons();
 
         super.render(g, mouseX, mouseY, partialTick);
 
@@ -1168,14 +1221,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private void renderEmptyState(GuiGraphics g) {
         int centerX = listCenterX;
         int y = listAreaTop + (listAreaBottom - listAreaTop) / 2 - 4;
-        if (konamiTriggeredMillis != 0) {
-            if (System.currentTimeMillis() - konamiTriggeredMillis >= KONAMI_CLOSE_DELAY_MS) {
-                ScreenSwoosh.pull(() -> parent);
-                return;
-            }
-            g.drawCenteredString(this.font, Component.literal("told you not to"), centerX, y, 0xFFFF5555);
-            return;
-        }
         if (UNDERTALE_LINE.equals(emptyStateText)) {
             Component line = Component.literal(emptyStateText)
                     .setStyle(Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath(ReTabbed.MODID, "undertale")));
@@ -1202,6 +1247,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         // Popup and tour keys
         if (popup.keyPressed(keyCode) || tour.keyPressed(keyCode) || (editor != null && editor.tourKey(keyCode))
                 || (pane instanceof EmbeddedPane p && p.tourKey(keyCode))) {
+            return true;
+        }
+
+        if (historyKey(keyCode)) {
             return true;
         }
 
@@ -1249,26 +1298,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return true;
         }
 
-        // Konami code progress
-        if (noSections && KONAMI_LINE.equals(emptyStateText) && konamiTriggeredMillis == 0) {
-            if (keyCode == KONAMI_SEQUENCE[konamiProgress]) {
-                konamiProgress++;
-                if (konamiProgress == KONAMI_SEQUENCE.length) {
-                    konamiTriggeredMillis = System.currentTimeMillis();
-                }
-            } else {
-                konamiProgress = keyCode == KONAMI_SEQUENCE[0] ? 1 : 0;
-            }
-        }
-
-        // Undo
-        if (keyCode == GLFW.GLFW_KEY_Z && Screen.hasControlDown()
-                && (searchBox == null || !searchBox.isFocused())) {
-            if (!undoHistory.isEmpty()) {
-                undoHistory.pop().run();
-            }
-            return true;
-        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -1484,9 +1513,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return;
         }
         ResourceLocation id = renamingId;
-        Component previous = allEntries.stream().filter(entry -> entry.id().equals(id))
-                .map(SectionCatalog.Entry::name).findFirst().orElse(null);
-        String override = Config.hasOwnSectionName(id) ? Config.sectionNameOverride(id) : null;
         String typed = renameBox.getValue();
         String name = typed.trim();
         boolean blankOnPurpose = name.isEmpty() && !typed.isEmpty();
@@ -1512,19 +1538,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             Config.setSectionName(id, name);
             title = Component.literal(name);
         }
-        if (previous != null && (!previous.equals(title) || !Objects.equals(override,
-                Config.hasOwnSectionName(id) ? Config.sectionNameOverride(id) : null))) {
-            rememberUndo(() -> {
-                if (TabLayout.ownerOfSectionId(id) != null) {
-                    renameInOwningLayout(id, previous.getString());
-                } else if (override == null) {
-                    Config.clearSectionName(id);
-                } else {
-                    Config.setSectionName(id, override);
-                }
-                updateTitle(id, previous);
-            });
-        }
+        SetupHistory.record();
         updateTitle(id, title);
         cancelRename();
     }
@@ -1576,29 +1590,12 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         return SectionRouting.currentParentOf(id);
     }
 
-    private void rememberUndo(Runnable undo) {
-        undoHistory.push(undo);
-        if (undoHistory.size() > 64) {
-            undoHistory.removeLast();
-        }
-    }
-
     // Saving order
     private void markOrderDirty() {
-        rememberUndo(saveOrderChange());
-    }
-
-    private Runnable saveOrderChange() {
-        List<SectionCatalog.Entry> previous = new ArrayList<>(allEntries);
         pendingOrder = list.currentEntries();
         orderDirty = true;
         saveOrder();
-        return () -> {
-            pendingOrder = previous;
-            orderDirty = true;
-            saveOrder();
-            rebuildWidgets();
-        };
+        SetupHistory.record();
     }
 
     private void resetOrder() {
@@ -1634,14 +1631,11 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         Feedback.applied(Component.translatable("creativeretabbed.colors.saved"));
     }
 
-    private void afterGroupEdit(HubHosts.Snapshot before) {
+    private void afterGroupEdit() {
         regroup();
         orderDirty = false;
         pendingOrder = null;
-        rememberUndo(() -> {
-            before.restore();
-            regroup();
-        });
+        SetupHistory.record();
     }
 
     // Regrouping
@@ -1666,21 +1660,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private void refreshLiveTabLayout() {
         ReTabbed.refreshTabLayout(ClientRegistries.displayParams());
-    }
-
-    // Confirming a full reset
-    private void confirmResetAll() {
-        this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
-            if (confirmed) {
-                if (editor != null) {
-                    editor.discardEmbedded();
-                    editor = null;
-                }
-                resetAllSettings();
-            }
-            this.minecraft.setScreen(this);
-        }, Component.translatable("creativeretabbed.colors.resetAll.title"),
-                Component.translatable("creativeretabbed.colors.resetAll.message")));
     }
 
     // Screenshots and hints
@@ -1737,24 +1716,16 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         int removed = Config.purgeStaleSections();
         staleSections = List.of();
         if (removed > 0) {
+            SetupHistory.record();
             ReTabbed.reapplyAbsorption(ClientRegistries.displayParams());
             Feedback.applied(Component.translatable("creativeretabbed.colors.stale.done", removed));
         }
     }
 
     // Pack defaults
-    private void confirmResetToPack() {
-        this.minecraft.setScreen(new ConfirmScreen(confirmed -> {
-            if (confirmed) {
-                resetToPackDefaults();
-            }
-            this.minecraft.setScreen(this);
-        }, Component.translatable("creativeretabbed.colors.resetPack.title"),
-                Component.translatable("creativeretabbed.colors.resetPack.message")));
-    }
-
     private void resetToPackDefaults() {
-        undoHistory.clear();
+        showList();
+        SetupHistory.record();
         boolean changed = Config.resetToPackDefaults();
         ReTabbed.organize(ClientRegistries.displayParams());
         for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
@@ -1776,17 +1747,27 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     // Resetting everything
+    private void showList() {
+        navTo(0);
+        leaveEditor();
+        pane = null;
+        infoPage = null;
+        musicOpen = false;
+    }
+
     private void resetAllSettings() {
+        showList();
+        SetupHistory.record();
         List<TabLayout> previous = TabLayoutStore.all();
         try {
             TabLayoutStore.replaceAll(List.of());
         } catch (java.io.IOException e) {
             ReTabbed.LOGGER.error("[CRT] failed to reset tab layouts", e);
             Feedback.error(Component.translatable("creativeretabbed.bannerStudio.saveFailed"));
+            rebuildWidgets();
             return;
         }
         previous.forEach(layout -> com.sockywocky.creativeretabbed.CustomTabRegistry.invalidateIcon(layout.id()));
-        undoHistory.clear();
         Config.resetAllToDefault();
         BannerAnimation.invalidatePlayback();
         AbsorbedTabs.IDS.clear();
@@ -2377,8 +2358,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             // Delete and disband
             private void deleteViaShift() {
                 ResourceLocation id = data.id();
-                boolean wasForceIncluded = Config.isForceIncluded(id);
-                ResourceLocation priorRoute = TabManager.priorRouteOf(id);
                 TabManager.deleteSectionConfig(id);
                 ColorList.this.children().remove(this);
                 SectionColorsScreen.this.allEntries.removeIf(e -> e.id().equals(id));
@@ -2387,10 +2366,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     SectionColorsScreen.this.selectedEntry = null;
                     lastSelectedId = null;
                 }
-                rememberUndo(() -> {
-                    TabManager.restoreSectionConfig(id, wasForceIncluded, priorRoute);
-                    SectionColorsScreen.this.rebuildWidgets();
-                });
+                SetupHistory.record();
             }
 
             // Hub helpers
@@ -2430,8 +2406,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
             private void disband() {
                 ResourceLocation host = data.id();
-                List<ResourceLocation> hubIds = HubHosts.hubIdsOf(host);
-                HubHosts.Snapshot before = HubHosts.snapshot(hubIds);
                 for (ResourceLocation id : HubHosts.unwind(host)) {
                     String autoMod = autoHubMod(id);
                     if (autoMod != null) {
@@ -2443,7 +2417,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     }
                     Config.clearRoutesTo(id);
                 }
-                SectionColorsScreen.this.afterGroupEdit(before);
+                SectionColorsScreen.this.afterGroupEdit();
             }
 
             private void deleteHostRow() {
@@ -2453,9 +2427,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     disband();
                     return;
                 }
-                List<ResourceLocation> touched = new ArrayList<>(HubHosts.hubIdsOf(host));
-                touched.add(next);
-                HubHosts.Snapshot before = HubHosts.snapshot(touched);
                 Config.batch(() -> {
                     HubHosts.move(host, next);
                     Config.addForceExclude(host);
@@ -2467,7 +2438,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     SectionColorsScreen.this.selectedEntry = null;
                     lastSelectedId = null;
                 }
-                SectionColorsScreen.this.afterGroupEdit(before);
+                SectionColorsScreen.this.afterGroupEdit();
             }
 
             // Widget lists
@@ -2622,24 +2593,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 if (ReTabbed.adoptForeignTab(newParent)) {
                     ReTabbed.rebuildTab(ClientRegistries.displayParams(), newParent);
                 }
-                ResourceLocation priorRoute = Config.explicitRouteFor(id);
-                ResourceLocation priorParent = LiveColors.findParent(id);
                 ReTabbed.routeSection(id, newParent);
                 LiveColors.moveToParent(id, newParent);
                 SectionColorsScreen.this.recomposeOnLeave = true;
-                Runnable orderUndo = saveOrderChange();
-                rememberUndo(() -> {
-                    if (priorRoute != null) {
-                        Config.setRoute(id, priorRoute);
-                    } else {
-                        Config.clearRoute(id);
-                    }
-                    if (priorParent != null) {
-                        LiveColors.moveToParent(id, priorParent);
-                    }
-                    SectionColorsScreen.this.recomposeOnLeave = true;
-                    orderUndo.run();
-                });
+                SectionColorsScreen.this.markOrderDirty();
             }
 
             // Rendering

@@ -13,6 +13,7 @@ import com.mojang.math.Axis;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 final class ItemShake {
 
@@ -25,7 +26,7 @@ final class ItemShake {
     private static final long WINDOW_MS = 3000;
 
     // Physics, in GUI pixels and seconds
-    private static final float STEP = 1f / 120f;
+    static final float STEP = 1f / 120f;
     private static final float GRAVITY = 700f;
     private static final float RADIUS = 6.5f;
     private static final float REACH = 7f;
@@ -37,9 +38,18 @@ final class ItemShake {
     private static final float WILD = 450f;
     private static final float STRAIN_SECONDS = 1.5f;
 
+    private static final float SLIME_BOUNCE = 0.8f;
+    private static final float DULL_BOUNCE = 0.25f;
+    private static final float BOUNCE_SPEED = 30f * STEP;
+
+    private static final float FEATHER_DRAG = 0.85f;
+    private static final float FEATHER_SWAY = 30f * STEP;
+    private static final float FEATHER_TILT = 0.6f;
+    private static final float FEATHER_RATE = 3f;
+
     private static final float GRAB = 40f;
 
-    private static final class Loose {
+    static final class Loose {
         Object key;
         ItemStack stack;
         float x;
@@ -50,15 +60,19 @@ final class ItemShake {
         float spin;
         boolean touching;
         boolean held;
+        boolean slime;
+        boolean feather;
+        float phase;
     }
 
     private final Random random = new Random();
-    private final List<List<Loose>> piles = new ArrayList<>();
+    final List<List<Loose>> piles = new ArrayList<>();
     private final ArrayDeque<Long> reversals = new ArrayDeque<>();
     private double extreme;
     private int direction;
     private long lastNanos;
     private float backlog;
+    private float clock;
     private long recallStart;
     private long spilledAt;
     private float strain;
@@ -189,6 +203,9 @@ final class ItemShake {
                 item.stack = home.stack();
                 item.x = item.px = home.x() + 8f;
                 item.y = item.py = home.y() + 8f;
+                item.slime = item.stack.is(Items.SLIME_BLOCK);
+                item.feather = item.stack.is(Items.FEATHER);
+                item.phase = random.nextFloat() * Mth.TWO_PI;
                 pile.add(item);
             }
             piles.add(pile);
@@ -288,9 +305,14 @@ final class ItemShake {
         lastNanos = now;
         while (backlog >= STEP) {
             backlog -= STEP;
-            for (int i = 0; i < piles.size() && i < panes.size(); i++) {
-                step(piles.get(i), panes.get(i));
-            }
+            step(panes);
+        }
+    }
+
+    void step(List<Pane> panes) {
+        clock += STEP;
+        for (int i = 0; i < piles.size() && i < panes.size(); i++) {
+            step(piles.get(i), panes.get(i));
         }
     }
 
@@ -304,6 +326,10 @@ final class ItemShake {
             float drag = item.held ? 0.75f : 0.996f;
             float vx = (item.x - item.px) * drag;
             float vy = (item.y - item.py) * drag;
+            boolean drifting = item.feather && !item.held && !item.touching && vy > 0f;
+            if (drifting) {
+                vy *= FEATHER_DRAG;
+            }
             item.px = item.x;
             item.py = item.y;
             item.x += vx;
@@ -312,10 +338,20 @@ final class ItemShake {
                 item.x += (handX - item.x) * 0.08f;
                 item.y += (handY - item.y) * 0.08f;
             }
+            if (drifting) {
+                float sway = clock * FEATHER_RATE + item.phase;
+                float drift = Mth.sin(sway) * FEATHER_SWAY;
+                item.x += drift;
+                item.px += drift;
+                item.spin = 0f;
+                item.angle = (float) Math.IEEEremainder(item.angle, Math.PI * 2);
+                item.angle += (Mth.cos(sway) * FEATHER_TILT - item.angle) * 0.05f;
+            }
             item.angle += item.spin * STEP;
             item.touching = false;
             if (item.y > floor) {
-                item.py = floor + (item.y - item.py) * 0.25f;
+                float speed = item.y - item.py;
+                item.py = floor + speed * (item.slime && speed > BOUNCE_SPEED ? SLIME_BOUNCE : DULL_BOUNCE);
                 item.y = floor;
                 item.touching = true;
             }
@@ -361,11 +397,24 @@ final class ItemShake {
         float nx = distance > 0.001f ? dx / distance : random.nextFloat() - 0.5f;
         float ny = distance > 0.001f ? dy / distance : -0.5f;
         float push = (RADIUS * 2 - distance) / 2f;
+        float closing = first.slime || second.slime ? approach(first, second, nx, ny) : 0f;
         first.x -= nx * push;
         first.y -= ny * push;
         second.x += nx * push;
         second.y += ny * push;
         first.touching = true;
         second.touching = true;
+        if (closing > BOUNCE_SPEED) {
+            float missing = Math.max(0f, closing * SLIME_BOUNCE + approach(first, second, nx, ny)) / 2f;
+            first.px += nx * missing;
+            first.py += ny * missing;
+            second.px -= nx * missing;
+            second.py -= ny * missing;
+        }
+    }
+
+    private static float approach(Loose first, Loose second, float nx, float ny) {
+        return ((first.x - first.px) - (second.x - second.px)) * nx
+                + ((first.y - first.py) - (second.y - second.py)) * ny;
     }
 }

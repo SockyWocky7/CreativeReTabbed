@@ -283,6 +283,59 @@ class PresetsTest {
     }
 
     @Test
+    void resetCanBeUndoneAndRedoneWithoutLosingLaterEdits() throws IOException {
+        ConfigTracker tracker = loadConfig();
+        TabLayoutStore.load();
+        try {
+            var tab = TabLayout.empty(TabLayout.idForSlot(3), "Wood", "minecraft:oak_log").withSectionAdded("Planks");
+            var other = TabLayout.empty(ResourceLocation.parse("minecraft:building_blocks"), "Building", null);
+            var colors = List.of("test:first = #FF606060");
+            TabLayoutStore.replaceAll(List.of(tab));
+            Config.SECTION_COLORS.set(colors);
+            Config.SECTION_NAMES.set(List.of("test:first = One"));
+            Config.TAB_ORDER.set(List.of("minecraft:building_blocks"));
+            SetupHistory.begin();
+            assertFalse(SetupHistory.canUndo());
+
+            Config.SECTION_NAMES.set(List.of("test:first = Two"));
+            SetupHistory.record();
+            TabLayoutStore.replaceAll(List.of());
+            Config.resetAllToDefault();
+            SetupHistory.record();
+            SetupHistory.record();
+
+            TabLayoutStore.put(other);
+            Config.MENU_ACCENT_HUE.set(90);
+            SetupHistory.begin();
+
+            assertTrue(SetupHistory.undo(changed -> assertEquals(Set.of(tab.id()), changed)));
+            assertEquals(Set.of(tab, other), Set.copyOf(TabLayoutStore.all()));
+            assertEquals(colors, Config.SECTION_COLORS.get());
+            assertEquals(List.of("test:first = Two"), Config.SECTION_NAMES.get());
+            assertEquals(List.of("minecraft:building_blocks"), Config.TAB_ORDER.get());
+            assertEquals(90, Config.MENU_ACCENT_HUE.get());
+
+            assertTrue(SetupHistory.undo(changed -> {}));
+            assertEquals(List.of("test:first = One"), Config.SECTION_NAMES.get());
+            assertFalse(SetupHistory.undo(changed -> {}));
+
+            assertTrue(SetupHistory.redo(changed -> {}));
+            assertTrue(SetupHistory.redo(changed -> {}));
+            assertEquals(List.of(other), TabLayoutStore.all());
+            assertEquals(List.of(), Config.SECTION_COLORS.get());
+            assertFalse(SetupHistory.canRedo());
+
+            assertTrue(SetupHistory.undo(changed -> {}));
+            Config.SECTION_NAMES.set(List.of("test:first = Three"));
+            SetupHistory.record();
+            assertFalse(SetupHistory.canRedo());
+        } finally {
+            TabLayoutStore.replaceAll(List.of());
+            tracker.unloadConfigs(ModConfig.Type.SERVER);
+        }
+    }
+
+    @Test
     void missingPresetImageIsRejected(@TempDir Path folder) {
         List<String> entries = List.of(
                 "minecraft:building_blocks = file:missing.png"

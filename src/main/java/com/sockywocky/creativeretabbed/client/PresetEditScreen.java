@@ -2,6 +2,8 @@ package com.sockywocky.creativeretabbed.client;
 
 import java.io.IOException;
 
+import org.lwjgl.glfw.GLFW;
+
 import com.sockywocky.creativeretabbed.client.Presets.PresetData;
 import com.sockywocky.creativeretabbed.client.Presets.PresetRef;
 import com.sockywocky.creativeretabbed.ReTabbed;
@@ -78,7 +80,7 @@ public class PresetEditScreen extends Screen {
 
     // Preset operations
     private void apply() {
-        PresetsScreen.confirmApply(ref, () -> this);
+        PresetsScreen.apply(ref, () -> this);
     }
 
     private void saveCurrent() {
@@ -128,6 +130,18 @@ public class PresetEditScreen extends Screen {
             }
         }, Component.translatable("creativeretabbed.colors.presets.delete.title"),
                 Component.translatable("creativeretabbed.colors.presets.delete.message", ref.name())));
+    }
+
+    // Undoing an applied preset
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_Z && Screen.hasControlDown() && !Screen.hasShiftDown()) {
+            if (SetupHistory.undo()) {
+                Feedback.applied(Component.translatable("creativeretabbed.colors.undone"));
+            }
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     // Rendering

@@ -121,31 +121,33 @@ public final class Presets {
                 List.copyOf(Config.HUB_MOVES.get()), studio);
     }
 
-    private static long appliedRevision;
-
-    static long appliedRevision() {
-        return appliedRevision;
-    }
-
     public static boolean applyAndRecompose(PresetData data) throws IOException {
         Set<ResourceLocation> changedTabs = apply(data);
-        appliedRevision++;
         try {
-            changedTabs.forEach(CustomTabRegistry::invalidateIcon);
-            BannerAnimation.invalidatePlayback();
             if (data.studio() != null && data.studio().requiredSlots() > TabLayoutStore.registeredSlotCount()) {
+                invalidate(changedTabs);
                 return true;
             }
-            if (Minecraft.getInstance().level == null
-                    || !ReTabbed.organize(ClientRegistries.displayParams())) {
-                applyLive();
-            }
-            recompose();
+            refresh(changedTabs);
         } catch (RuntimeException | LinkageError e) {
             ReTabbed.LOGGER.warn("[CRT] preset saved but could not refresh the creative tabs", e);
             return true;
         }
         return false;
+    }
+
+    private static void invalidate(Set<ResourceLocation> changedTabs) {
+        changedTabs.forEach(CustomTabRegistry::invalidateIcon);
+        BannerAnimation.invalidatePlayback();
+    }
+
+    static void refresh(Set<ResourceLocation> changedTabs) {
+        invalidate(changedTabs);
+        if (Minecraft.getInstance().level == null
+                || !ReTabbed.organize(ClientRegistries.displayParams())) {
+            applyLive();
+        }
+        recompose();
     }
 
     static Set<ResourceLocation> apply(PresetData data) throws IOException {

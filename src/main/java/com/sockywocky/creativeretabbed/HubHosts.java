@@ -17,7 +17,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.neoforge.common.CreativeModeTabRegistry;
-import net.neoforged.neoforge.common.ModConfigSpec;
 
 public final class HubHosts {
     // Construction
@@ -432,48 +431,6 @@ public final class HubHosts {
             order.remove(to);
             order.add(order.indexOf(from), to);
             Config.setTabOrder(order);
-        }
-    }
-
-    // Config snapshots
-    public static Snapshot snapshot(Collection<ResourceLocation> layoutIds) {
-        return new Snapshot(layoutIds);
-    }
-
-    public static final class Snapshot {
-        private static final List<ModConfigSpec.ConfigValue<List<? extends String>>> LISTS = List.of(
-                Config.ROUTES, Config.FORCE_EXCLUDE, Config.FORCE_INCLUDE, Config.EXTRA_MAIN_SECTIONS,
-                Config.HUB_MOVES, Config.HIGHLIGHT_COLORS, Config.TAB_ORDER, Config.SECTION_ORDER, Config.HUBS_OFF,
-                Config.HUBS_ON);
-
-        private final Map<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> lists =
-                new LinkedHashMap<>();
-        private final Map<ResourceLocation, TabLayout> layouts = new LinkedHashMap<>();
-
-        private Snapshot(Collection<ResourceLocation> layoutIds) {
-            for (ModConfigSpec.ConfigValue<List<? extends String>> value : LISTS) {
-                lists.put(value, new ArrayList<>(value.get()));
-            }
-            Set<ResourceLocation> ids = new LinkedHashSet<>(layoutIds);
-            for (ResourceLocation id : ids) {
-                layouts.put(id, TabLayoutStore.byId(id));
-            }
-        }
-
-        public void restore() {
-            Config.batch(() -> {
-                for (Map.Entry<ModConfigSpec.ConfigValue<List<? extends String>>, List<String>> e : lists.entrySet()) {
-                    e.getKey().set(e.getValue());
-                }
-                Config.save();
-            });
-            for (Map.Entry<ResourceLocation, TabLayout> e : layouts.entrySet()) {
-                if (e.getValue() == null) {
-                    TabLayoutStore.delete(e.getKey());
-                } else {
-                    TabLayoutStore.put(e.getValue());
-                }
-            }
         }
     }
 }

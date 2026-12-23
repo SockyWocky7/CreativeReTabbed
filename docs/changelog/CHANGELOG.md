@@ -8,6 +8,7 @@
 - Right-click a section header to edit its text or banner, sort its items (A to Z, Z to A, tab order, by mod), move the section up or down by one or two, duplicate it, or remove the banner with or without its items.
 - Item library in the tab editor, searchable with `@mod` and `#tag`.
 - Undo / redo in the tab editor with Ctrl+Z and Ctrl+Y.
+- Undo / redo in the section list, with buttons at the top. It also covers Reset All, Reset to Pack and applying a preset, until you close the game.
 - Two tab editor layouts: Top Bar (default) and Side Bar.
 - "Edit Selected Tab" keybind (unbound by default) and a first-time hint on creative tabs.
 - Tab Arranger: drag creative tabs into any order, with a Board layout that shows every page at once.
