@@ -40,10 +40,13 @@ public final class MenuSkin {
     private MenuSkin() {}
 
     public static int tint(int argb) {
+        return shaded(argb, MenuSection.shown());
+    }
+
+    private static int shaded(int argb, AccentFade.Shade shade) {
         int base = baseTint(argb);
-        MenuSection section = MenuSection.current();
-        return section == MenuSection.BLUE ? base
-                : regrade(base, section.hue, section.saturation, section.value);
+        return shade.equals(MenuSection.BLUE.shade) ? base
+                : regrade(base, shade.hue(), shade.saturation(), shade.value());
     }
 
     private static int baseTint(int argb) {
@@ -148,6 +151,10 @@ public final class MenuSkin {
 
     public static int accent(int fallback) {
         return tint(fallback);
+    }
+
+    static int accentIn(MenuSection section) {
+        return shaded(GlassSkin.DEFAULT_ACCENT, section.shade);
     }
 
     public static int accentSwatch() {

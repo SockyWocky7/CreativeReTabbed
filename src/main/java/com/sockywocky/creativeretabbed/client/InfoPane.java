@@ -33,12 +33,12 @@ final class InfoPane {
     private static final int LINK_H = 18;
     private static final int NOTE_GAP = 4;
 
-    private static final int PAGES_H = 18;
+    private static final int TAB_PAD = 8;
     private static final int LINK_COLOR = 0xFF5599FF;
     private static final int LINK_HOVER = 0xFF99C4FF;
 
     // Row model
-    private enum RowKind { HEADER, NOTE, INTRO, LINK, PAGES, BANNER, BOX }
+    private enum RowKind { HEADER, NOTE, INTRO, LINK, BANNER, BOX }
 
     // State
     private final Screen owner;
@@ -46,6 +46,7 @@ final class InfoPane {
     private final Scrollbar bar = new Scrollbar();
 
     private int x;
+    private int paneTop;
     private int top;
     private int width;
     private int bottom;
@@ -53,6 +54,7 @@ final class InfoPane {
     private Kind kind;
     private Font font;
     private int creditsPage;
+    private final double[] pageScroll = new double[2];
     private Set<String> creditSource;
     private int previewPx = 1;
     private int titleInset;
@@ -65,15 +67,15 @@ final class InfoPane {
     // Bounds and page build
     void setBounds(int x, int top, int width, int height) {
         this.x = x;
-        this.top = top;
+        this.paneTop = top;
         this.width = width;
         this.bottom = top + height;
-        bar.bounds(x + width - 4 - Scrollbar.WIDTH, top, height);
     }
 
     void build(Kind kind, Font font) {
         this.kind = kind;
         this.font = font;
+        this.top = paneTop + (kind == Kind.CREDITS ? GROUP_H : 0);
         rows.clear();
         switch (kind) {
             case CREDITS -> {
@@ -90,6 +92,8 @@ final class InfoPane {
     }
 
     void resetScroll() {
+        pageScroll[0] = 0;
+        pageScroll[1] = 0;
         bar.reset();
     }
 
@@ -101,15 +105,13 @@ final class InfoPane {
     private void buildCredits() {
         boolean textPage = creditsPage == 1;
         creditSource = textPage ? RemoteBoxTextures.availableFilenames() : RemoteBanners.availableFilenames();
-        rows.add(Row.header(Component.translatable(textPage
-                ? "creativeretabbed.colors.textBannerCredits.title"
-                : "creativeretabbed.colors.credits.title"), 0));
         rows.add(Row.intro(Component.translatable(textPage
                         ? "creativeretabbed.colors.textBannerCredits.description"
-                        : "creativeretabbed.colors.credits.description"),
+                        : "creativeretabbed.colors.credits.description")
+                        .append("\n")
+                        .append(Component.translatable("creativeretabbed.settings.credits.contributeBanners")),
                 Component.translatable("creativeretabbed.settings.credits.discordLink"),
                 () -> openLink(Links.DISCORD)));
-        rows.add(Row.pages());
 
         List<CreditsCatalog.Entry> entries = textPage ? CreditsCatalog.textBannerRows() : CreditsCatalog.rows();
         if (entries.isEmpty()) {
@@ -126,9 +128,10 @@ final class InfoPane {
         if (page == creditsPage) {
             return;
         }
+        pageScroll[creditsPage] = bar.target();
         creditsPage = page;
-        bar.reset();
         build(Kind.CREDITS, font);
+        bar.jumpTo(pageScroll[page]);
     }
 
     private void addCreditEntries(List<CreditsCatalog.Entry> entries, boolean boxes) {
@@ -184,7 +187,6 @@ final class InfoPane {
             switch (row.kind) {
                 case HEADER -> row.height = GROUP_H;
                 case LINK -> row.height = LINK_H;
-                case PAGES -> row.height = PAGES_H;
                 case BANNER -> row.height = CreditPreview.size(BannerTextures.HEIGHT, previewPx) + 8;
                 case BOX -> row.height = CreditPreview.size(BoxTextures.HEIGHT, previewPx) + 8;
                 case INTRO -> layoutIntro(font, row, rowWidth - PAD_X * 2);
@@ -196,6 +198,7 @@ final class InfoPane {
             y += row.height + (row.kind == RowKind.HEADER ? 0 : ROW_GAP);
         }
         bar.content(y);
+        bar.bounds(x + width - 4 - Scrollbar.WIDTH, top, bottom - top);
     }
 
     private void layoutIntro(Font font, Row row, int available) {
@@ -227,10 +230,18 @@ final class InfoPane {
                 LINE_H};
     }
 
-    private int[] pageButton(int rowX, int rowWidth, int y, int index) {
-        int each = (rowWidth - MenuLayout.GAP) / 2;
-        int left = index == 0 ? rowX : rowX + rowWidth - each;
-        return new int[] {left, y, each, PAGES_H};
+    private int[] tab(int index) {
+        int first = font.width(tabLabel(0)) + TAB_PAD * 2;
+        int second = font.width(tabLabel(1)) + TAB_PAD * 2;
+        int left = x + 8 + (rowWidth() - first - second) / 2;
+        return index == 0 ? new int[] {left, paneTop, first, GROUP_H}
+                : new int[] {left + first, paneTop, second, GROUP_H};
+    }
+
+    private static Component tabLabel(int index) {
+        return Component.translatable(index == 0
+                ? "creativeretabbed.settings.credits.banners"
+                : "creativeretabbed.settings.credits.textBanners");
     }
 
     // Rendering
@@ -261,7 +272,6 @@ final class InfoPane {
                 case HEADER -> renderHeader(g, font, row, rowX, y, rowWidth);
                 case NOTE -> renderNote(g, font, row, rowX, y);
                 case INTRO -> renderIntro(g, font, row, rowX, y, overPane, mouseX, mouseY);
-                case PAGES -> renderPages(g, font, rowX, y, rowWidth, overPane, mouseX, mouseY);
                 case BOX -> renderBox(g, row, rowX, y, rowWidth, mouseX, mouseY);
                 case LINK -> renderLink(g, font, row, rowX, y, rowWidth, hovered);
                 case BANNER -> renderBanner(g, row, rowX, y, rowWidth, mouseX, mouseY);
@@ -269,6 +279,9 @@ final class InfoPane {
         }
         g.disableScissor();
 
+        if (kind == Kind.CREDITS) {
+            renderTabs(g, font, mouseX, mouseY);
+        }
         bar.render(g, mouseX, mouseY);
     }
 
@@ -277,7 +290,7 @@ final class InfoPane {
         int textWidth = font.width(row.header);
         int textX = rowX + rowWidth / 2 - textWidth / 2;
         int lineY = y + GROUP_H / 2;
-        int color = row.color == 0 ? GlassSkin.borderColor() : MenuSkin.fade(row.color, 0.6f);
+        int color = row.color == 0 ? GlassSkin.ruleColor() : MenuSkin.fade(row.color, 0.6f);
         int inset = row == rows.get(0) ? Math.max(0, x + titleInset - rowX - 2) : 0;
         int lineLeft = rowX + 2 + inset;
         int lineRight = rowX + rowWidth - 2 - inset;
@@ -310,19 +323,28 @@ final class InfoPane {
         }
     }
 
-    private void renderPages(GuiGraphics g, Font font, int rowX, int y, int rowWidth, boolean overPane,
-            int mouseX, int mouseY) {
-        Component[] labels = {
-                Component.translatable("creativeretabbed.settings.credits.banners"),
-                Component.translatable("creativeretabbed.settings.credits.textBanners")};
+    private void renderTabs(GuiGraphics g, Font font, int mouseX, int mouseY) {
+        int textY = paneTop + GROUP_H / 2 - 4;
+        int lineY = paneTop + GROUP_H / 2;
+        int rowX = x + 8;
+        int inset = Math.max(0, titleInset - 10);
+        int lineLeft = rowX + 2 + inset;
+        int lineRight = rowX + rowWidth() - 2 - inset;
+        int[] first = tab(0);
+        int[] last = tab(1);
+        int tabsRight = last[0] + last[2];
+        if (first[0] > lineLeft) {
+            g.fill(lineLeft, lineY, first[0], lineY + 1, GlassSkin.ruleColor());
+        }
+        if (lineRight > tabsRight) {
+            g.fill(tabsRight, lineY, lineRight, lineY + 1, GlassSkin.ruleColor());
+        }
         for (int i = 0; i < 2; i++) {
-            int[] rect = pageButton(rowX, rowWidth, y, i);
-            boolean hovered = overPane && inRect(mouseX, mouseY, rect);
-            GlassSkin.widgetBox(g, rect[0], rect[1], rect[2], rect[3], hovered);
-            Component label = i == creditsPage ? labels[i].copy().withStyle(ChatFormatting.UNDERLINE) : labels[i];
-            g.drawString(font, label, rect[0] + (rect[2] - font.width(label)) / 2, rect[1] + 5,
-                    BannerNotices.count(i == 1) > 0 ? BannerNotices.GOLD : GlassSkin.titleTextColor(),
-                    GlassSkin.shadow());
+            int[] rect = tab(i);
+            int color = i == creditsPage ? GlassSkin.accent()
+                    : BannerNotices.count(i == 1) > 0 ? BannerNotices.GOLD
+                    : inRect(mouseX, mouseY, rect) ? GlassSkin.titleTextColor() : GlassSkin.rowTextColor();
+            g.drawString(font, tabLabel(i), rect[0] + TAB_PAD, textY, color, GlassSkin.shadow());
         }
     }
 
@@ -393,6 +415,16 @@ final class InfoPane {
         if (!inside(mouseX, mouseY)) {
             return false;
         }
+        if (kind == Kind.CREDITS && mouseY < top) {
+            for (int i = 0; i < 2; i++) {
+                if (i != creditsPage && inRect(mouseX, mouseY, tab(i))) {
+                    Feedback.click();
+                    showCreditsPage(i);
+                    return true;
+                }
+            }
+            return false;
+        }
         int offset = bar.displayed();
         int rowX = x + 8;
         int rowWidth = rowWidth();
@@ -408,16 +440,6 @@ final class InfoPane {
                 Feedback.click();
                 row.action.run();
                 return true;
-            }
-            if (row.kind == RowKind.PAGES) {
-                for (int i = 0; i < 2; i++) {
-                    if (i != creditsPage && inRect(mouseX, mouseY, pageButton(rowX, rowWidth, y, i))) {
-                        Feedback.click();
-                        showCreditsPage(i);
-                        return true;
-                    }
-                }
-                return false;
             }
             if (row.kind != RowKind.LINK || mouseX < rowX || mouseX >= rowX + rowWidth) {
                 return false;
@@ -447,7 +469,7 @@ final class InfoPane {
 
     // Helpers
     private boolean inside(double mouseX, double mouseY) {
-        return mouseX >= x && mouseX < x + width && mouseY >= top && mouseY < bottom;
+        return mouseX >= x && mouseX < x + width && mouseY >= paneTop && mouseY < bottom;
     }
 
     private static void linkArrow(GuiGraphics g, int x, int y, int color) {
@@ -494,10 +516,6 @@ final class InfoPane {
             row.link = link;
             row.color = GlassSkin.bodyTextColor();
             return row;
-        }
-
-        static Row pages() {
-            return new Row(RowKind.PAGES, null, null, null, false);
         }
 
         static Row box(CreditsCatalog.Entry entry) {

@@ -131,7 +131,7 @@ public class TextBannerCreditsScreen extends Screen {
     }
 
     // Scrollable credits list
-    private class CreditsList extends ContainerObjectSelectionList<CreditsList.Row> {
+    private class CreditsList extends GlassList<CreditsList.Row> {
         // State
         private final int rowHeight;
         private final ListGlide glide = new ListGlide();

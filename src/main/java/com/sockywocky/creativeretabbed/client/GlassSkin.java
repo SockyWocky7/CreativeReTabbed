@@ -1,7 +1,11 @@
 package com.sockywocky.creativeretabbed.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -16,6 +20,8 @@ public final class GlassSkin {
     public static final int DEFAULT_ACCENT_INK = 0xFF010B12;
     public static final int GLASS_LINE = 0x4DFFFFFF;
     public static final int GLASS_LINE_HOVER = 0x99FFFFFF;
+    private static final float RULE_TINT = 0.6f;
+    private static final float ROW_WASH = 0.14f;
     public static final int DANGER = 0xFFAA2E24;
     public static final int DANGER_LIT = 0xFFE0776B;
 
@@ -99,8 +105,32 @@ public final class GlassSkin {
         return 0xFF6E6E6E;
     }
 
+    public static int ruleColor() {
+        return MenuSkin.mixColor(borderColor(), accent(), RULE_TINT);
+    }
+
     public static int hoverLine(boolean lit) {
         return lit ? accent() : borderColor();
+    }
+
+    static void well(GuiGraphics g, SwooshPanels.Panel p, float alpha) {
+        if (alpha <= 0.01f) {
+            return;
+        }
+        if (alpha < 0.99f) {
+            g.setColor(1f, 1f, 1f, alpha);
+        }
+        boolean inWorld = Minecraft.getInstance().level != null;
+        MenuSkin.contrastArea(g, p.x(), p.y(), p.width(), p.height());
+        RenderSystem.enableBlend();
+        g.blit(inWorld ? Screen.INWORLD_HEADER_SEPARATOR : Screen.HEADER_SEPARATOR,
+                p.x(), p.y() - 2, 0f, 0f, p.width(), 2, 32, 2);
+        g.blit(inWorld ? Screen.INWORLD_FOOTER_SEPARATOR : Screen.FOOTER_SEPARATOR,
+                p.x(), p.y() + p.height(), 0f, 0f, p.width(), 2, 32, 2);
+        RenderSystem.disableBlend();
+        if (alpha < 0.99f) {
+            g.setColor(1f, 1f, 1f, 1f);
+        }
     }
 
     // Panels and boxes
@@ -167,8 +197,11 @@ public final class GlassSkin {
         widgetBox(g, x, y, width, height, hovered, alpha);
     }
 
-    public static void changedBar(GuiGraphics g, int x, int y, int height, float alpha) {
-        g.fill(x + 1, y + 1, x + 3, y + height - 1, MenuSkin.fade(accent(), 0.65f * alpha));
+    static void markedRow(GuiGraphics g, int x, int y, int width, int height, int accent, float alpha) {
+        if (alpha <= 0.01f) {
+            return;
+        }
+        g.fill(x, y, x + width, y + height, MenuSkin.fade(accent, ROW_WASH * alpha));
     }
 
     // Headers and dividers
@@ -183,7 +216,7 @@ public final class GlassSkin {
         int textWidth = font.width(label);
         int textX = x + width / 2 - textWidth / 2;
         int lineY = y + 4;
-        int line = MenuSkin.fade(borderColor(), alpha);
+        int line = MenuSkin.fade(ruleColor(), alpha);
         if (textX - 6 > x) {
             g.fill(x, lineY, textX - 6, lineY + 1, line);
             g.fill(textX + textWidth + 6, lineY, x + width, lineY + 1, line);

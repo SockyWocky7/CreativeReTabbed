@@ -2,6 +2,7 @@ package com.sockywocky.creativeretabbed.client;
 
 import com.sockywocky.creativeretabbed.Config;
 
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -14,19 +15,20 @@ enum MenuSection {
     // Constants
     private static final String OWN_PACKAGE = "com.sockywocky.creativeretabbed.";
 
-    final float hue;
-    final float saturation;
-    final float value;
+    final AccentFade.Shade shade;
 
     private static MenuSection last = BLUE;
+    private static final AccentFade FADE = new AccentFade();
 
     MenuSection(float hue, float saturation, float value) {
-        this.hue = hue;
-        this.saturation = saturation;
-        this.value = value;
+        this.shade = new AccentFade.Shade(hue, saturation, value);
     }
 
-    static MenuSection current() {
+    static AccentFade.Shade shown() {
+        return FADE.toward(current().shade, Util.getMillis(), Config.animOn(Config.ANIM_MENU_SLIDE));
+    }
+
+    private static MenuSection current() {
         Screen screen = Minecraft.getInstance().screen;
         if (screen == null || !screen.getClass().getName().startsWith(OWN_PACKAGE)) {
             return BLUE;

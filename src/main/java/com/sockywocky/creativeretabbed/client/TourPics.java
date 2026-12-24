@@ -722,8 +722,7 @@ final class TourPics {
                 }
                 int top = Math.round(rows[id].y(t));
                 if (id == selected) {
-                    g.fill(L_LEFT, top, L_LEFT + L_W, top + 20, MenuSkin.fade(accent, 0.14f));
-                    g.fill(L_LEFT, top, L_LEFT + 2, top + 20, accent);
+                    GlassSkin.markedRow(g, L_LEFT, top, L_W, 20, accent, 1f);
                 }
                 if (list.get(list.size() - 1) == id) {
                     TabTitleArt.lineEnd(g, L_LEFT + 6, top, top + 20, 10, group, top - lineTop, lineLength, 1f);
@@ -829,10 +828,8 @@ final class TourPics {
                 int id = t >= DELETE_AT && i == 2 ? 3 : i;
                 int top = rowY(i);
                 if (id == 0 && t >= SELECT_AT) {
-                    int accent = GlassSkin.accent();
-                    int selLeft = L_LEFT - MenuLayout.SPACE;
-                    g.fill(selLeft, top, L_LEFT + ROW_W, top + rowH, MenuSkin.fade(accent, 0.14f));
-                    g.fill(selLeft, top, selLeft + 2, top + rowH, accent);
+                    GlassSkin.markedRow(g, L_LEFT - MenuLayout.SPACE, top, ROW_W + MenuLayout.SPACE, rowH,
+                            GlassSkin.accent(), 1f);
                 }
                 rail(g, top, i == count - 1);
                 if (id == 1 && renaming) {

@@ -352,6 +352,10 @@ public class Config {
                     "menu title also turns this on or off.")
             .define("seasonalTitles", true);
 
+    public static final ModConfigSpec.BooleanValue EASTER_EGGS = BUILDER
+            .comment("Allow the hidden jokes in this mod's menus. Off keeps all of them from happening.")
+            .define("easterEggs", true);
+
     // Config group: performance
     static {
         BUILDER.pop();
@@ -651,6 +655,13 @@ public class Config {
             .comment("Set once the creative-menu hint for a tab with sections has been shown. Turn off to see",
                     "it again on the next sectioned tab you open.")
             .define("sectionHintSeen", false);
+
+    public enum EasterEggMenu { HIDDEN, NEW, SEEN }
+
+    public static final ModConfigSpec.EnumValue<EasterEggMenu> EASTER_EGG_MENU = BUILDER
+            .comment("Whether the tab editor's ... menu lists its Easter egg switch: HIDDEN until one has happened,",
+                    "NEW while the button still points it out, SEEN after that.")
+            .defineEnum("easterEggMenu", EasterEggMenu.HIDDEN);
 
     // Tour progress
     public enum TourState { NEW, YES, NO }
@@ -2014,6 +2025,25 @@ public class Config {
 
     public static void setSectionHintSeen(boolean value) {
         SECTION_HINT_SEEN.set(value);
+        save();
+    }
+
+    // Easter eggs
+    public static boolean easterEggs() {
+        return EASTER_EGGS.get();
+    }
+
+    public static void setEasterEggs(boolean on) {
+        EASTER_EGGS.set(on);
+        save();
+    }
+
+    public static EasterEggMenu easterEggMenu() {
+        return EASTER_EGG_MENU.get();
+    }
+
+    public static void setEasterEggMenu(EasterEggMenu state) {
+        EASTER_EGG_MENU.set(state);
         save();
     }
 

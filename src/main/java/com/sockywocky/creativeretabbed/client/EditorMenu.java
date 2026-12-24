@@ -51,6 +51,7 @@ final class EditorMenu {
     private static final int ARROW = CHILD_GAP + 1;
     private static final float FADE_MS = 180f;
     private static final int EDGE_FADE = 24;
+    private static final int MARK_PULSES = 2;
 
     // State
     private final Font font;
@@ -61,6 +62,8 @@ final class EditorMenu {
     private int y;
     private int width;
     private final int height;
+    private int markedRow = -1;
+    private long markedAt;
     private Supplier<GlassDropdown.Palette> palette = GlassDropdown.Palette::standard;
     private boolean centered;
     private EditorMenu child;
@@ -99,6 +102,12 @@ final class EditorMenu {
         this.centered = true;
         this.width = Math.max(width, minWidth);
         this.x = Mth.clamp(centerX - width / 2, 2, Math.max(2, screenW - width - 2));
+        return this;
+    }
+
+    EditorMenu markLast() {
+        this.markedRow = items.size() - 1;
+        this.markedAt = System.currentTimeMillis();
         return this;
     }
 
@@ -249,6 +258,9 @@ final class EditorMenu {
             int color = item.danger() && enabled
                     ? GlassSkin.dangerTextColor(hovered)
                     : GlassDropdown.rowText(false, enabled);
+            if (i == markedRow) {
+                color = MenuSkin.mixColor(color, GlassSkin.accent(), MenuTour.pulse(markedAt, MARK_PULSES));
+            }
             int textX = centered ? x + (width - font.width(item.label())) / 2 : x + TEXT_PAD;
             g.drawString(font, item.label(), textX, top + (ROW_H - 8) / 2, color, GlassSkin.shadow());
         }

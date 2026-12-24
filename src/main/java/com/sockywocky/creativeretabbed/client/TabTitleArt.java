@@ -7,12 +7,6 @@ import net.minecraft.util.Mth;
 
 final class TabTitleArt {
 
-    private static final float TOP_WHITE = 0.48f;
-    private static final float BOTTOM_SATURATION = 1.2f;
-    private static final float BOTTOM_VALUE = 0.66f;
-    private static final float SHADOW_SATURATION = 1.4f;
-    private static final float SHADOW_VALUE = 0.22f;
-
     private static final float END_SATURATION = 1.3f;
     private static final float END_VALUE = 0.52f;
     private static final int START_ALPHA = 0xF0;
@@ -23,14 +17,11 @@ final class TabTitleArt {
     private TabTitleArt() {}
 
     static void title(GuiGraphics g, Font font, Component name, int x, int y, int accent, float alpha) {
-        TwoToneText.draw(g, font, name, x, y, x + font.width(name), new TwoToneText.Look(
-                tone(MenuSkin.mixColor(accent, 0xFFFFFFFF, TOP_WHITE), alpha),
-                tone(shade(accent, BOTTOM_SATURATION, BOTTOM_VALUE), alpha),
-                5f / 9f, false, tone(shade(accent, SHADOW_SATURATION, SHADOW_VALUE), alpha), 1, 1, null, false));
-    }
-
-    private static ColorSpec tone(int color, float alpha) {
-        return ColorSpec.solid(scaled(color, alpha));
+        int color = scaled(accent, alpha);
+        if ((color >>> 24) < 4) {
+            return;
+        }
+        g.drawString(font, name, x, y, color, GlassSkin.shadow());
     }
 
     private static int shade(int argb, float saturation, float value) {

@@ -274,7 +274,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
     }
 
     // Preset list with scroll glide
-    private class PresetList extends ContainerObjectSelectionList<PresetList.Row> {
+    private class PresetList extends GlassList<PresetList.Row> {
         private final ListGlide glide = new ListGlide();
 
         // Construction
@@ -367,9 +367,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
                     int mouseX, int mouseY, boolean hovered, float partialTick) {
                 boolean renaming = ref.ref().equals(renamingRef);
                 if (hovered && !renaming) {
-                    int accent = GlassSkin.accent();
-                    g.fill(left, top, left + rowWidth, top + rowHeight, MenuSkin.fade(accent, 0.12f));
-                    g.fill(left, top, left + 2, top + rowHeight, accent);
+                    GlassSkin.markedRow(g, left, top, rowWidth, rowHeight, GlassSkin.accent(), 1f);
                 }
 
                 int textY = top + (rowHeight - 8) / 2;

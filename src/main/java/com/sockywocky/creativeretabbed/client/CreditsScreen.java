@@ -134,7 +134,7 @@ public class CreditsScreen extends Screen {
     }
 
     // Credits list
-    private class CreditsList extends ContainerObjectSelectionList<CreditsList.Row> {
+    private class CreditsList extends GlassList<CreditsList.Row> {
 
         // State
         private final int rowHeight;

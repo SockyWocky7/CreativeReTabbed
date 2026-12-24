@@ -272,6 +272,15 @@ public final class DevPage {
                 }),
                 action("Spill Icons", () -> ScreenNav.push(screen, () -> tabEditor().testSpill(false))),
                 action("Snap Divider", () -> ScreenNav.push(screen, () -> tabEditor().testSpill(true))),
+                action("Easter Egg Hint", () -> {
+                    Config.setEasterEggMenu(Config.EasterEggMenu.NEW);
+                    ScreenNav.push(screen, DevPage::tabEditor);
+                }),
+                action("Reset Easter Eggs", () -> {
+                    Config.setEasterEggs(true);
+                    Config.setEasterEggMenu(Config.EasterEggMenu.HIDDEN);
+                    Feedback.info(Component.literal("Easter eggs reset"));
+                }),
                 action("Organize Failed Chat", () -> {
                     Minecraft.getInstance().player.displayClientMessage(
                             Component.translatable("creativeretabbed.organize.failed").withStyle(ChatFormatting.RED),

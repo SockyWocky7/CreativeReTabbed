@@ -624,7 +624,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
     }
 
     // Candidate list
-    private class CandidateList extends ContainerObjectSelectionList<CandidateList.Row> {
+    private class CandidateList extends GlassList<CandidateList.Row> {
         // State
         private final ListGlide glide = new ListGlide();
 
@@ -747,9 +747,7 @@ public class AddSectionScreen extends Screen implements EmbeddedPane {
             public void render(GuiGraphics g, int index, int top, int left, int rowWidth, int rowHeight,
                     int mouseX, int mouseY, boolean hovered, float partialTick) {
                 if (hovered && blockedReason == null) {
-                    int accent = GlassSkin.accent();
-                    g.fill(left, top, left + rowWidth, top + rowHeight, MenuSkin.fade(accent, 0.12f));
-                    g.fill(left, top, left + 2, top + rowHeight, accent);
+                    GlassSkin.markedRow(g, left, top, rowWidth, rowHeight, GlassSkin.accent(), 1f);
                 }
                 if (blockedReason != null && hovered) {
                     AddSectionScreen.this.hoverTip = blockedReason;

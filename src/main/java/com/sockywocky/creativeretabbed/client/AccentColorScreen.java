@@ -21,6 +21,15 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
     private static final int RESET_W = 46;
     private static final float MIN_VALUE = 0.4f;
     private static final int LINE_H = 10;
+    private static final int EXAMPLE_PAD = 6;
+
+    private record Example(MenuSection section, Component name) {}
+
+    private static final List<Example> EXAMPLES = List.of(
+            new Example(MenuSection.BLUE, Component.translatable("creativeretabbed.style.accent.mainMenus")),
+            new Example(MenuSection.LIGHT_BLUE, Component.translatable("creativeretabbed.settings.group.tabEditor")),
+            new Example(MenuSection.DARK_BLUE, Component.translatable("creativeretabbed.arranger.title")),
+            new Example(MenuSection.CYAN, Component.translatable("creativeretabbed.layers.title")));
 
     // State
     private int panelX;
@@ -31,6 +40,8 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
     private int padH;
     private int hueY;
     private int hexY;
+    private int examplesY;
+    private int exampleCols;
     private final LayerWidgets.Hsv hsv = new LayerWidgets.Hsv();
     private EditBox hexBox;
     private boolean hexRefreshing;
@@ -79,10 +90,23 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
         chromeY = MenuLayout.ROW_1 - PAD + extra;
         padY = embedded ? embedY + MenuLayout.HEADER_BOTTOM + PAD + extra : chromeY + PAD;
 
-        int rows = MenuLayout.GAP + HUE_H + MenuLayout.GAP + BUTTON_H + PAD;
+        exampleCols = exampleColumns();
+        int exampleRows = EXAMPLES.size() / exampleCols;
+        int examplesH = GlassSkin.headerHeight() + exampleRows * (BUTTON_H + MenuLayout.GAP) - MenuLayout.GAP;
+        int rows = MenuLayout.GAP + HUE_H + MenuLayout.GAP + BUTTON_H + PAD + examplesH + PAD;
         padH = Math.max(20, doneY() - padY - rows);
         hueY = padY + padH + MenuLayout.GAP;
         hexY = hueY + HUE_H + MenuLayout.GAP;
+        examplesY = hexY + BUTTON_H + PAD;
+    }
+
+    private int exampleColumns() {
+        int widest = 0;
+        for (Example example : EXAMPLES) {
+            widest = Math.max(widest, this.font.width(example.name()));
+        }
+        int count = EXAMPLES.size();
+        return widest + EXAMPLE_PAD * 2 <= MenuLayout.split(panelW, count) ? count : count / 2;
     }
 
     // Widgets
@@ -194,6 +218,23 @@ public class AccentColorScreen extends Screen implements EmbeddedPane {
                 embedded ? embedY + MenuLayout.HEADER_TEXT : MenuLayout.TITLE_Y, GlassSkin.titleTextColor());
         for (int i = 0; i < desc.size(); i++) {
             g.drawCenteredString(this.font, desc.get(i), centerX(), descY + i * LINE_H, GlassSkin.bodyTextColor());
+        }
+        renderExamples(g);
+    }
+
+    private void renderExamples(GuiGraphics g) {
+        GlassSkin.header(g, this.font, Component.translatable("creativeretabbed.style.accent.examples"),
+                panelX, examplesY, panelW, 1f);
+        int top = examplesY + GlassSkin.headerHeight();
+        int cellW = MenuLayout.split(panelW, exampleCols);
+        for (int i = 0; i < EXAMPLES.size(); i++) {
+            Example example = EXAMPLES.get(i);
+            int x = MenuLayout.splitX(panelX, panelW, exampleCols, i % exampleCols);
+            int y = top + i / exampleCols * (BUTTON_H + MenuLayout.GAP);
+            int color = MenuSkin.accentIn(example.section());
+            GlassSkin.markedRow(g, x, y, cellW, BUTTON_H, color, 1f);
+            String name = this.font.plainSubstrByWidth(example.name().getString(), cellW - EXAMPLE_PAD * 2);
+            g.drawString(this.font, name, x + EXAMPLE_PAD, y + (BUTTON_H - 7) / 2, color, GlassSkin.shadow());
         }
     }
 }

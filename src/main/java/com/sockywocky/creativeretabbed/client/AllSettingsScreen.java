@@ -134,7 +134,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     // Interaction state
     private long frameNanos;
-    private final GlassArrow backArrow = new GlassArrow();
     private SettingsCatalog.Option dragging;
     private SettingsCatalog.Option sliderEditOption;
     private EditBox sliderEditBox;
@@ -598,7 +597,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         panel(g, contentX, panelY, contentW, panelH);
 
         renderSearch(g, mouseX, mouseY);
-        slide.begin(g);
+        slide.begin(g, new Panel(contentX, panelY, contentW, panelH));
         if (page == Page.SETTINGS) {
             renderRows(g, mouseX, mouseY, delta);
         } else {
@@ -636,7 +635,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         int x = GlassArrow.rightX(this.width);
         int y = GlassArrow.top(this.height);
         boolean hovered = GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height);
-        backArrow.renderEdge(g, x, y, true, hovered, delta, 0f);
+        GlassArrow.renderEdge(g, x, y, true, hovered, delta, 0f);
         if (hovered) {
             hoverTip = Component.translatable("creativeretabbed.colors.title");
         }
@@ -661,10 +660,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     private int cardBorder(boolean hovered) {
         return GlassSkin.cardBorder(hovered);
-    }
-
-    private int borderColor() {
-        return GlassSkin.borderColor();
     }
 
     private int accent() {
@@ -754,7 +749,8 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         int textX = x + 2;
         int lineY = y + GROUP_H / 2;
         if (textX + textWidth + MenuLayout.SPACE_WIDE < x + width - 2) {
-            g.fill(textX + textWidth + MenuLayout.SPACE_WIDE, lineY, x + width - 2, lineY + 1, borderColor());
+            g.fill(textX + textWidth + MenuLayout.SPACE_WIDE, lineY, x + width - 2, lineY + 1,
+                    GlassSkin.ruleColor());
         }
         g.drawString(this.font, row.header, textX, lineY - 4, row.color == 0 ? headingColor() : row.color,
                 shadow());
@@ -800,10 +796,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             }
         }
 
-        if (!option.isDefault()) {
-            g.fill(x + 1, y + 1, x + 3, y + row.height - 1, MenuSkin.fade(accent(), 0.65f));
-        }
-
         int right = x + width - CARD_PAD_X;
         int middle = y + row.height / 2;
         row.controlRight = right;
@@ -845,10 +837,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 }
                 textY += LINE_H;
             }
-        }
-
-        if (!auto.isDefault()) {
-            g.fill(left + 1, y + 1, left + 3, y + row.height - 1, MenuSkin.fade(accent(), 0.65f));
         }
 
         int right = x + width - CARD_PAD_X;

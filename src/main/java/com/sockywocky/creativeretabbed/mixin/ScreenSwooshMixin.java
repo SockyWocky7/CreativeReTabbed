@@ -46,6 +46,7 @@ public abstract class ScreenSwooshMixin {
     @Inject(method = "renderWithTooltip", at = @At("HEAD"))
     private void creativeretabbed$beginSwoosh(GuiGraphics g, int mouseX, int mouseY, float partialTick,
             CallbackInfo ci) {
+        ScreenSwoosh.newScreenFrame();
         ScreenSwoosh.update();
         creativeretabbed$swooshing = ScreenSwoosh.appliesTo((Screen) (Object) this);
         creativeretabbed$captured = false;

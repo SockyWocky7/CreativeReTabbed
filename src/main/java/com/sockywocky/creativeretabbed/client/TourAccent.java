@@ -17,8 +17,8 @@ final class TourAccent {
 
     // Colors
     static int color(Config.Tour tour) {
-        MenuSection section = MenuSection.of(tour);
-        return shifted(section.hue, section.saturation, section.value);
+        AccentFade.Shade shade = MenuSection.of(tour).shade;
+        return shifted(shade.hue(), shade.saturation(), shade.value());
     }
 
     static int text(Config.Tour tour) {

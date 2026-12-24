@@ -277,10 +277,18 @@ public final class MenuTour {
         if (hint == null || !hint.left().contains(spot)) {
             return 0f;
         }
+        return pulse(hint.start());
+    }
+
+    static float pulse(long start, int times) {
+        return System.currentTimeMillis() - start < times * PULSE_MS ? pulse(start) : 0f;
+    }
+
+    static float pulse(long start) {
         if (!Config.ANIM_ENABLED.get()) {
             return 0.7f;
         }
-        double phase = ((System.currentTimeMillis() - hint.start()) % PULSE_MS) / (double) PULSE_MS;
+        double phase = ((System.currentTimeMillis() - start) % PULSE_MS) / (double) PULSE_MS;
         return (float) (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
     }
 

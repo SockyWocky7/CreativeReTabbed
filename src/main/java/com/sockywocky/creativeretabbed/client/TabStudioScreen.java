@@ -365,12 +365,21 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
                 new Panel(contentX, panelTop, contentW, panelBottom - panelTop));
     }
 
+    @Override
+    public List<SwooshPanels.Panel> swooshWells() {
+        return priming || list == null ? List.of() : List.of(list.well());
+    }
+
     // Back arrow and animation timing
     private void renderBackArrow(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int x = GlassArrow.leftX();
         int y = GlassArrow.top(this.height);
         boolean hovered = GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height);
-        backArrow.renderEdge(g, x, y, false, hovered, delta, 0f);
+        if (demo) {
+            backArrow.render(g, x, y, false, hovered, delta);
+        } else {
+            GlassArrow.renderEdge(g, x, y, false, hovered, delta, 0f);
+        }
         if (hovered) {
             hoverTip = Component.translatable("creativeretabbed.colors.title");
         }
@@ -686,6 +695,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private void renderPriming(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
         GlassSkin.panel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop);
+        renderBackArrow(g, -1, -1, 0f);
         if (primeWorkDone) {
             paintPriming(g, 1f);
         } else {
@@ -785,10 +795,8 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             if (alpha <= 0.03f) {
                 return;
             }
-            int wash = rowHover.tint(0x30FFFFFF, id);
-            if (wash != 0) {
-                g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(wash, alpha));
-            }
+            GlassSkin.markedRow(g, left, top, rowWidth, rowHeight, GlassSkin.accent(),
+                    rowHover.strength(id) * alpha);
             float pulse = id.equals(TabStudioScreen.this.hintRow) ? MenuTour.hintPulse(MenuTour.Spot.STUDIO_TAB) : 0f;
             if (pulse > 0f) {
                 g.fill(left, top, left + rowWidth, top + rowHeight, mulAlpha(GlassSkin.accentBright(0x30), alpha * pulse));
@@ -832,7 +840,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private final HoverFade rowHover = new HoverFade();
 
     // Scrolling list of tabs
-    private class TabList extends ContainerObjectSelectionList<Line> {
+    private class TabList extends GlassList<Line> {
 
         private final ListGlide glide = new ListGlide();
         private final int rowWidth;

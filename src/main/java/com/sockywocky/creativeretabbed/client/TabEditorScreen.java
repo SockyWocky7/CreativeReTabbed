@@ -191,6 +191,7 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     private boolean resizing;
     private final ItemShake shake = new ItemShake();
     private int revertY;
+    private long eggPulseStart;
     private final List<ItemShake.Home> contentsIcons = new ArrayList<>();
     private int lastSplitCols = -1;
     private boolean overSplit;
@@ -314,8 +315,8 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
         long now = System.currentTimeMillis();
         if (spillNext && tourReady() && !library.drawnIcons.isEmpty() && !ScreenSwoosh.busy()) {
             spillNext = false;
-            shake.start(shakePanes());
-            Sfx.spill();
+            Config.setEasterEggMenu(Config.EasterEggMenu.HIDDEN);
+            spill();
             if (snapAt != 0) {
                 snapAt = now + SNAP_DELAY_MS;
             }
@@ -1089,15 +1090,38 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     }
 
     private void trackShake(double mouseX) {
-        if (demo || !shake.drag(mouseX, System.currentTimeMillis())
+        if (demo || !Config.easterEggs() || !shake.drag(mouseX, System.currentTimeMillis())
                 || !Config.animOn(Config.ANIM_PANE_RESIZE)) {
             return;
         }
         if (shake.active()) {
             shake.kick();
         } else {
-            shake.start(shakePanes());
-            Sfx.spill();
+            spill();
+        }
+    }
+
+    private void spill() {
+        shake.start(shakePanes());
+        Sfx.spill();
+        if (Config.easterEggMenu() == Config.EasterEggMenu.HIDDEN) {
+            eggPulseStart = System.currentTimeMillis();
+            Config.setEasterEggMenu(Config.EasterEggMenu.NEW);
+        }
+    }
+
+    private void toggleEasterEggs() {
+        boolean on = !Config.easterEggs();
+        Config.setEasterEggs(on);
+        if (!on && shake.active() && !shake.recalling()) {
+            shake.recall();
+            Sfx.snap();
+        }
+    }
+
+    private void renderEggHint(GuiGraphics g) {
+        if (!demo && menu == null && Config.easterEggMenu() == Config.EasterEggMenu.NEW) {
+            MenuTour.pulseOutline(g, MenuTour.Rect.of(moreButton), MenuTour.pulse(eggPulseStart));
         }
     }
 
@@ -1931,12 +1955,22 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
                 () -> !Config.tabEditorTips(), this::showTipsAgain));
         items.add(EditorMenu.Item.of(Component.translatable("creativeretabbed.tour.replayHere"), tour::replay));
         items.add(new EditorMenu.Item(deleteLabel(), true, () -> true, this::confirmDelete));
+        Config.EasterEggMenu eggs = demo ? Config.EasterEggMenu.HIDDEN : Config.easterEggMenu();
+        if (eggs != Config.EasterEggMenu.HIDDEN) {
+            items.add(EditorMenu.Item.of(Component.translatable(Config.easterEggs()
+                    ? "creativeretabbed.tabs.easterEggs.disable"
+                    : "creativeretabbed.tabs.easterEggs.enable"), this::toggleEasterEggs));
+        }
         if (mode == Mode.TOP_BAR) {
             menu = new EditorMenu(this.font, moreButton.getX() + TOOL, moreButton.getY() + TOOL + 2, true, false,
                     items, this.width, this.height);
         } else {
             menu = new EditorMenu(this.font, moreButton.getX() + TOOL + 5, moreButton.getY() + TOOL, false, true,
                     items, this.width, this.height);
+        }
+        if (eggs == Config.EasterEggMenu.NEW) {
+            menu.markLast();
+            Config.setEasterEggMenu(Config.EasterEggMenu.SEEN);
         }
     }
 
@@ -2917,6 +2951,7 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
             }
         }
 
+        renderEggHint(g);
         renderPopups(g, realX, realY);
     }
 

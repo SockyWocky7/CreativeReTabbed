@@ -81,9 +81,6 @@ public class ToolIconButton extends Button {
         } else if (look == Look.GHOST && (hovered || on)) {
             GlassSkin.widgetBox(g, x, y, w, h, hovered, a);
         }
-        if (on && look == Look.GHOST) {
-            g.fill(x - 3, y + 3, x - 1, y + h - 3, MenuSkin.fade(GlassSkin.accent(), a));
-        }
 
         int shade = hovered && hoverTint != 0 ? hoverTint : tint;
         int color = MenuSkin.fade(this.active ? shade : GlassSkin.disabledTextColor(), a);

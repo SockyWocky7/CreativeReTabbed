@@ -170,7 +170,8 @@ public final class Scrollbar {
             return;
         }
         boolean lit = dragging || overTrack(mouseX, mouseY);
-        paint(g, trackX, top, width, trackH, thumbTop(scroll.displayed()), thumbHeight(), lit);
+        ScreenSwoosh.still(g, () ->
+                paint(g, trackX, top, width, trackH, thumbTop(scroll.displayed()), thumbHeight(), lit));
     }
 
     // Painting

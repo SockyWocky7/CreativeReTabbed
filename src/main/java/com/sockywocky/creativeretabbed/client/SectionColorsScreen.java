@@ -167,8 +167,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private int searchW;
     private int headerRight;
     // Arrows and tour
-    private final GlassArrow leftArrow = new GlassArrow();
-    private final GlassArrow rightArrow = new GlassArrow();
     private final GlassArrow backArrow = new GlassArrow();
     private final MenuTour tour;
     private final MenuPopup popup = new MenuPopup(() -> menuSettled() && !ScreenSwoosh.busy());
@@ -954,7 +952,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 sidebar.layout();
                 sidebar.render(g, this.font, mouseX, mouseY);
             }
-            slide.begin(g);
+            slide.begin(g, contentPanel());
             if (pane != null) {
                 pane.render(g, mouseX, mouseY, partialTick);
             } else {
@@ -981,7 +979,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage != null) {
             sidebar.layout();
             sidebar.render(g, this.font, mouseX, mouseY);
-            slide.begin(g);
+            slide.begin(g, contentPanel());
             infoPane.render(g, this.font, mouseX, mouseY);
             slide.end(g);
             hoverPreviewTooltip = infoPane.hoverTip();
@@ -1052,10 +1050,18 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return List.of();
         }
         if (borrowed) {
-            return List.of(new Panel(contentX, panelTop, contentW, panelBottom - panelTop));
+            return List.of(contentPanel());
         }
-        return List.of(new Panel(sidebarX, panelTop, sidebarW, panelBottom - panelTop),
-                new Panel(contentX, panelTop, contentW, panelBottom - panelTop));
+        return List.of(new Panel(sidebarX, panelTop, sidebarW, panelBottom - panelTop), contentPanel());
+    }
+
+    private SwooshPanels.Panel contentPanel() {
+        return new Panel(contentX, panelTop, contentW, panelBottom - panelTop);
+    }
+
+    @Override
+    public List<SwooshPanels.Panel> swooshWells() {
+        return priming || paneOpen() || list == null ? List.of() : List.of(list.well());
     }
 
     // Side arrows
@@ -1067,8 +1073,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         boolean leftHovered = GlassArrow.containsEdge(mouseX, mouseY, false, this.width, this.height);
         boolean rightHovered = GlassArrow.containsEdge(mouseX, mouseY, true, this.width, this.height);
 
-        leftArrow.renderEdge(g, leftX, y, false, leftHovered, delta, MenuTour.hintPulse(MenuTour.Spot.SETTINGS_ARROW));
-        rightArrow.renderEdge(g, rightX, y, true, rightHovered, delta, MenuTour.hintPulse(MenuTour.Spot.STUDIO_ARROW));
+        GlassArrow.renderEdge(g, leftX, y, false, leftHovered, delta, MenuTour.hintPulse(MenuTour.Spot.SETTINGS_ARROW));
+        GlassArrow.renderEdge(g, rightX, y, true, rightHovered, delta, MenuTour.hintPulse(MenuTour.Spot.STUDIO_ARROW));
         ScreenSwoosh.inPanel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop, () ->
                 MenuTour.pulseOutline(g, addSectionRect(), MenuTour.hintPulse(MenuTour.Spot.ADD_SECTION)));
 
@@ -1740,7 +1746,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     }
 
     // Draggable color list
-    private class ColorList extends ContainerObjectSelectionList<ColorList.Row> {
+    private class ColorList extends GlassList<ColorList.Row> {
 
         // Constants
         private static final double DRAG_SCROLL_PX = 5d;
@@ -1874,7 +1880,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 dragAutoScroll(mouseY);
                 retarget(mouseY);
             }
-            SectionColorsScreen.this.slide.begin(g);
+            SectionColorsScreen.this.slide.begin(g, contentPanel());
             hintSeen = false;
             super.renderWidget(g, mouseX, mouseY, partialTick);
             if (!hintSeen) {
@@ -2544,10 +2550,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
                 if (!ColorList.this.renderingGhost
                         && data.id().equals(SectionColorsScreen.this.selectedId)) {
-                    int selAccent = GlassSkin.accent();
-                    int selLeft = left - TIDY_SELECT_INSET;
-                    g.fill(selLeft, top, left + rowWidth, top + rowHeight, MenuSkin.fade(selAccent, 0.14f));
-                    g.fill(selLeft, top, selLeft + 2, top + rowHeight, selAccent);
+                    GlassSkin.markedRow(g, left - TIDY_SELECT_INSET, top, rowWidth + TIDY_SELECT_INSET, rowHeight,
+                            GlassSkin.accent(), 1f);
                 }
 
                 if (!ColorList.this.renderingGhost) {

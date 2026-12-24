@@ -202,7 +202,7 @@ public class BannerAssignmentScreen extends Screen {
     }
 
     // Scrolling list of mods and tabs
-    private class AssignList extends ContainerObjectSelectionList<AssignList.Row> {
+    private class AssignList extends GlassList<AssignList.Row> {
         private final ListGlide glide = new ListGlide();
 
         AssignList(Minecraft mc, int width, int height, int top, int itemHeight) {
@@ -292,9 +292,7 @@ public class BannerAssignmentScreen extends Screen {
                 }
 
                 if (hovered) {
-                    int accent = GlassSkin.accent();
-                    g.fill(left, top, left + rowWidth, top + rowHeight, MenuSkin.fade(accent, 0.12f));
-                    g.fill(left, top, left + 2, top + rowHeight, accent);
+                    GlassSkin.markedRow(g, left, top, rowWidth, rowHeight, GlassSkin.accent(), 1f);
                 }
 
                 int textY = top + (rowHeight - 8) / 2;

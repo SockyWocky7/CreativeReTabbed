@@ -19,6 +19,7 @@ final class GlassArrow {
     private static final float REST_ALPHA = 0.55f;
 
     // State
+    private static final float[] EDGE_EXPAND = new float[2];
     private float expand;
 
     // Placement
@@ -50,23 +51,28 @@ final class GlassArrow {
     }
 
     // Rendering
-    void renderEdge(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta, float hint) {
-        ScreenSwoosh.pinned(g, () -> render(g, x, y, right, hovered, delta, hint));
+    static void renderEdge(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta, float hint) {
+        int side = right ? 1 : 0;
+        float at = approach(EDGE_EXPAND[side], hovered, delta);
+        EDGE_EXPAND[side] = at;
+        ScreenSwoosh.edgeArrow(g, right, (canvas, opacity) -> paint(canvas, x, y, right, at, hint, opacity));
     }
 
     void render(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta) {
-        render(g, x, y, right, hovered, delta, 0f);
+        expand = approach(expand, hovered, delta);
+        paint(g, x, y, right, expand, 0f, 1f);
     }
 
-    void render(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta, float hint) {
+    private static float approach(float expand, boolean hovered, float delta) {
         float target = hovered ? 1f : 0f;
         if (!Config.ANIM_ENABLED.get()) {
-            expand = target;
-        } else {
-            float step = delta / SECONDS;
-            expand = expand < target ? Math.min(target, expand + step) : Math.max(target, expand - step);
+            return target;
         }
+        float step = delta / SECONDS;
+        return expand < target ? Math.min(target, expand + step) : Math.max(target, expand - step);
+    }
 
+    private static void paint(GuiGraphics g, int x, int y, boolean right, float expand, float hint, float opacity) {
         float eased = expand * expand * (3f - 2f * expand);
         float drift = eased * DRIFT;
         float alpha = REST_ALPHA + (1f - REST_ALPHA) * Math.max(eased, hint);
@@ -76,6 +82,6 @@ final class GlassArrow {
         }
         int shift = Math.round(right ? -drift : drift);
         ToolGlyph glyph = right ? ToolGlyph.CHEVRON_RIGHT : ToolGlyph.CHEVRON_LEFT;
-        glyph.drawCentered(g, x + shift, y, W, H, MenuSkin.fade(color, alpha), GlassSkin.shadow());
+        glyph.drawCentered(g, x + shift, y, W, H, MenuSkin.fade(color, alpha * opacity), GlassSkin.shadow());
     }
 }

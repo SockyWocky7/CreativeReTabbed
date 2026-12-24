@@ -8,4 +8,8 @@ public interface SwooshPanels {
     record Panel(int x, int y, int width, int height) {}
 
     List<Panel> swooshPanels();
+
+    default List<Panel> swooshWells() {
+        return List.of();
+    }
 }

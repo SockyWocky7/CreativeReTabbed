@@ -1,7 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
 
-import java.util.function.BooleanSupplier;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,7 +17,6 @@ public class GlassButton extends Button {
 
     // State
     private Style style = Style.BOX;
-    private BooleanSupplier changed;
 
     // Construction
     public GlassButton(int x, int y, int width, int height, Component label, OnPress onPress) {
@@ -33,11 +30,6 @@ public class GlassButton extends Button {
     // Options
     public GlassButton style(Style value) {
         this.style = value;
-        return this;
-    }
-
-    public GlassButton changed(BooleanSupplier value) {
-        this.changed = value;
         return this;
     }
 
@@ -59,9 +51,6 @@ public class GlassButton extends Button {
                 case DANGER -> GlassSkin.dangerBox(g, x, y, w, h, hovered, a);
                 default -> GlassSkin.widgetBox(g, x, y, w, h, hovered, a);
             }
-        }
-        if (changed != null && changed.getAsBoolean()) {
-            GlassSkin.changedBar(g, x, y, h, a);
         }
 
         Font font = Minecraft.getInstance().font;

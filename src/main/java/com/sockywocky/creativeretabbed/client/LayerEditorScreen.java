@@ -1700,7 +1700,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
         boolean masked = menuOpen() || (!embedded && tourCovers(mouseX, mouseY));
         super.render(g, masked ? -1000 : mouseX, masked ? -1000 : mouseY, partialTick);
         for (int x : dividers) {
-            g.fill(x, titleY - 1, x + 1, titleY + 9, (GlassSkin.mutedTextColor() & 0x00FFFFFF) | 0x80000000);
+            g.fill(x, titleY - 1, x + 1, titleY + 9, GlassSkin.accent(0xA0));
         }
         g.drawString(this.font, Component.translatable(K + "title"), titleX, titleY,
                 GlassSkin.titleTextColor(), GlassSkin.shadow());
@@ -1796,7 +1796,7 @@ public class LayerEditorScreen extends ColorEditorScreen {
     }
 
     private abstract class ImageGallery<E extends ContainerObjectSelectionList.Entry<E>>
-            extends ContainerObjectSelectionList<E> {
+            extends GlassList<E> {
         private final ListGlide glide = new ListGlide();
 
         ImageGallery(Minecraft mc, int width, int height, int top, int itemHeight) {

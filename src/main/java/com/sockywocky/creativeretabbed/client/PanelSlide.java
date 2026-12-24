@@ -16,6 +16,7 @@ final class PanelSlide {
     private long start;
     private int direction;
     private boolean open;
+    private static float shift;
 
     // Starting
     void play(int fromIndex, int toIndex) {
@@ -53,16 +54,21 @@ final class PanelSlide {
         return direction * TRAVEL * (1f - progress());
     }
 
-    // Rendering
-    void begin(GuiGraphics g) {
+    static float shift() {
+        return shift;
+    }
+
+    void begin(GuiGraphics g, SwooshPanels.Panel panel) {
         if (!running()) {
             return;
         }
         float eased = progress();
         open = true;
-        g.pose().pushPose();
-        g.pose().translate(0f, direction * TRAVEL * (1f - eased), 0f);
         g.flush();
+        g.enableScissor(panel.x() + 1, panel.y() + 1, panel.x() + panel.width() - 1, panel.y() + panel.height() - 1);
+        shift = direction * TRAVEL * (1f - eased);
+        g.pose().pushPose();
+        g.pose().translate(0f, shift, 0f);
         RenderSystem.enableBlend();
         RenderSystem.setShaderColor(1f, 1f, 1f, eased);
     }
@@ -72,8 +78,10 @@ final class PanelSlide {
             return;
         }
         open = false;
+        shift = 0f;
         g.flush();
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         g.pose().popPose();
+        g.disableScissor();
     }
 }

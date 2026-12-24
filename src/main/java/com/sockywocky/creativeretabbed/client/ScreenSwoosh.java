@@ -1,6 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -23,7 +24,7 @@ public final class ScreenSwoosh {
     private static final int EXIT_MS = 90;
     private static final int ENTER_MS = 200;
     private static final float TRAVEL = 24f;
-    private static final float HELD_TRAVEL = 16f;
+    private static final float HELD_TRAVEL = 8f;
     private static final boolean DEPTH_VERTICAL = true;
     private static final int DEPTH_SIGN = 1;
 
@@ -50,6 +51,11 @@ public final class ScreenSwoosh {
     private static Outgoing outgoing;
     private static List<SwooshPanels.Panel> fromPanels = List.of();
     private static List<SwooshPanels.Panel> heldPanels = List.of();
+    private static List<SwooshPanels.Panel> fromWells = List.of();
+    private static List<SwooshPanels.Panel> heldWells = List.of();
+
+    private static final Outgoing[] ARROWS = new Outgoing[2];
+    private static Outgoing[] fromArrows = new Outgoing[2];
 
     interface Outgoing {
         void draw(GuiGraphics g, float opacity);
@@ -145,6 +151,7 @@ public final class ScreenSwoosh {
         reveal(fadeMs);
         keepPanels = true;
         outgoing = loading;
+        fromArrows = ARROWS.clone();
     }
 
     private static void reveal(int fadeMs) {
@@ -159,6 +166,8 @@ public final class ScreenSwoosh {
         fadeOnly = true;
         keepPanels = false;
         fromPanels = List.of();
+        fromWells = List.of();
+        fromArrows = new Outgoing[2];
         pending = null;
         swapScheduled = true;
         phase = Phase.ENTER_ARMED;
@@ -183,6 +192,8 @@ public final class ScreenSwoosh {
         crossfade = false;
         outgoing = null;
         fromPanels = keep ? panelsOf(Minecraft.getInstance().screen) : List.of();
+        fromWells = keep ? wellsOf(Minecraft.getInstance().screen) : List.of();
+        fromArrows = ARROWS.clone();
         keepPanels = keep;
         enterMs = ENTER_MS;
         pending = next;
@@ -268,6 +279,10 @@ public final class ScreenSwoosh {
     }
 
     // Frame passes
+    public static void newScreenFrame() {
+        Arrays.fill(ARROWS, null);
+    }
+
     public static void beginFrame(GuiGraphics g) {
         frame = g;
         frameOpacity = fade();
@@ -279,10 +294,12 @@ public final class ScreenSwoosh {
         endClip(g);
         frame = null;
         heldPanels = List.of();
+        heldWells = List.of();
         g.flush();
         if (captured) {
             SwooshBackdrop.BEHIND.cover(g, 1f - frameOpacity);
         }
+        drawArrows(g);
         if (!PINNED.isEmpty()) {
             if (captured) {
                 SwooshBackdrop.BEHIND.capture(g);
@@ -298,6 +315,45 @@ public final class ScreenSwoosh {
         frameOffset = 0f;
         frameOpacity = 1f;
         frameDrawn();
+    }
+
+    static float shown(boolean here, boolean before, boolean leaving, float entered) {
+        if (here) {
+            return before || leaving ? 1f : entered;
+        }
+        return before && !leaving ? 1f - entered : 0f;
+    }
+
+    static void edgeArrow(GuiGraphics g, boolean right, Outgoing arrow) {
+        ARROWS[right ? 1 : 0] = arrow;
+        if (frame != g) {
+            arrow.draw(g, 1f);
+        }
+    }
+
+    private static void drawArrows(GuiGraphics g) {
+        for (int side = 0; side < ARROWS.length; side++) {
+            Outgoing here = ARROWS[side];
+            Outgoing before = fromArrows[side];
+            float solid = shown(here != null, before != null, phase == Phase.EXIT, frameOpacity);
+            if (solid > 0f) {
+                (here != null ? here : before).draw(g, solid);
+            }
+        }
+        g.flush();
+    }
+
+    static void still(GuiGraphics g, Runnable draw) {
+        float dx = frame == g ? offsetX() : 0f;
+        float dy = (frame == g ? offsetY() : 0f) + PanelSlide.shift();
+        if (dx == 0f && dy == 0f) {
+            draw.run();
+            return;
+        }
+        g.pose().pushPose();
+        g.pose().translate(-dx, -dy, 0f);
+        draw.run();
+        g.pose().popPose();
     }
 
     static void pinned(GuiGraphics g, Runnable draw) {
@@ -369,6 +425,7 @@ public final class ScreenSwoosh {
     // Held panels
     public static void drawPanels(GuiGraphics g, Screen screen) {
         heldPanels = List.of();
+        heldWells = List.of();
         if (!keepPanels) {
             return;
         }
@@ -377,15 +434,34 @@ public final class ScreenSwoosh {
             for (SwooshPanels.Panel p : fromPanels) {
                 GlassSkin.panel(g, p.x(), p.y(), p.width(), p.height(), 1f - opacity());
             }
+            drawWells(g, List.of());
             return;
         }
         for (SwooshPanels.Panel p : own) {
             GlassSkin.panel(g, p.x(), p.y(), p.width(), p.height());
         }
         heldPanels = own;
+        heldWells = wellsOf(screen);
+        drawWells(g, heldWells);
         if (outgoing != null) {
             outgoing.draw(g, 1f - opacity());
         }
+    }
+
+    private static void drawWells(GuiGraphics g, List<SwooshPanels.Panel> own) {
+        boolean leaving = phase == Phase.EXIT;
+        for (SwooshPanels.Panel w : own) {
+            GlassSkin.well(g, w, shown(true, fromWells.contains(w), leaving, opacity()));
+        }
+        for (SwooshPanels.Panel w : fromWells) {
+            if (!own.contains(w)) {
+                GlassSkin.well(g, w, shown(false, true, leaving, opacity()));
+            }
+        }
+    }
+
+    static boolean holdsWell(SwooshPanels.Panel well) {
+        return heldWells.contains(well);
     }
 
     static boolean holds(int x, int y, int width, int height) {
@@ -394,6 +470,10 @@ public final class ScreenSwoosh {
 
     private static List<SwooshPanels.Panel> panelsOf(Screen screen) {
         return screen instanceof SwooshPanels host ? host.swooshPanels() : List.of();
+    }
+
+    private static List<SwooshPanels.Panel> wellsOf(Screen screen) {
+        return screen instanceof SwooshPanels host ? host.swooshWells() : List.of();
     }
 
     // Offsets

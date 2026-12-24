@@ -426,7 +426,7 @@ final class GlassSidebar {
         }
 
         int ruleY = y + headerH();
-        g.fill(x + 1, ruleY, x + width - 1, ruleY + 1, GlassSkin.borderColor());
+        ScreenSwoosh.still(g, () -> g.fill(x + 1, ruleY, x + width - 1, ruleY + 1, GlassSkin.ruleColor()));
 
         // Jump rows
         if (jumpBottom > jumpTop) {
@@ -509,7 +509,8 @@ final class GlassSidebar {
 
         if (danger && hovered) {
             g.fill(x + 1, rowY, x + width - 1, rowY + rowH, MenuSkin.fade(DANGER, 0.3f));
-            g.fill(x + 1, rowY, x + 3, rowY + rowH, DANGER_LIT);
+        } else if (lit && usable) {
+            GlassSkin.markedRow(g, x + 1, rowY, width - 2, rowH, GlassSkin.accent(), 1f);
         }
 
         // Text color

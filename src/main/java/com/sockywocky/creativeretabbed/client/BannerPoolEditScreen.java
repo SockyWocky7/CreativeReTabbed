@@ -29,7 +29,6 @@ public class BannerPoolEditScreen extends Screen {
     // State
     private final ResourceLocation tabId;
     private final Set<String> pool;
-    private final Set<String> originalPool;
     private PoolList list;
     private Component hoverBannerTooltip;
     private String query = "";
@@ -51,7 +50,6 @@ public class BannerPoolEditScreen extends Screen {
         super(Component.translatable("creativeretabbed.bannerPool.title", label));
         this.tabId = tabId;
         this.pool = new LinkedHashSet<>(BannerPools.poolFor(tabId));
-        this.originalPool = Set.copyOf(this.pool);
     }
 
     // Layout
@@ -94,8 +92,7 @@ public class BannerPoolEditScreen extends Screen {
                 Component.translatable("creativeretabbed.banner.upload"), b -> upload()));
         addRenderableWidget(new GlassButton(panelX, cancelY, half, MenuLayout.ROW_H,
                 Component.translatable("creativeretabbed.bannerPool.save"), b -> save())
-                .style(GlassButton.Style.ACCENT)
-                .changed(() -> !pool.equals(originalPool)));
+                .style(GlassButton.Style.ACCENT));
         addRenderableWidget(new GlassButton(panelX + panelW - half, cancelY, half, MenuLayout.ROW_H,
                 Component.translatable("gui.cancel"), b -> onClose()));
     }
@@ -227,7 +224,7 @@ public class BannerPoolEditScreen extends Screen {
     }
 
     // Banner grid list
-    private class PoolList extends ContainerObjectSelectionList<PoolList.Row> {
+    private class PoolList extends GlassList<PoolList.Row> {
 
         // State
         private final ListGlide glide = new ListGlide();
