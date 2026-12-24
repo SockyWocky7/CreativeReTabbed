@@ -78,10 +78,14 @@ public final class RemoteCache {
         BannerTextures.invalidateRemoteCache();
         BoxTextures.invalidateRemoteCache();
         ReTabbed.LOGGER.info("[CRT] cleared {} cached remote file(s); fetching them again", removed);
+        syncAll();
+        return removed;
+    }
+
+    static void syncAll() {
         RemoteBanners.syncAsync();
         RemoteBannerPools.syncAsync();
         RemoteBoxTextures.syncAsync();
         TitleThemes.syncAsync();
-        return removed;
     }
 }

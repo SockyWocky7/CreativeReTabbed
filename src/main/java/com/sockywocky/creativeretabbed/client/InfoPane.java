@@ -119,49 +119,6 @@ final class InfoPane {
         } else {
             addCreditEntries(entries, textPage);
         }
-
-        if (DevMode.showsTools()) {
-            rows.add(Row.header(Component.translatable("creativeretabbed.settings.credits.devTools"), 0));
-            boolean local = textPage ? RemoteBoxTextures.isLocalTesting() : RemoteBanners.isLocalTesting();
-            rows.add(Row.action(Component.translatable("creativeretabbed.settings.credits.localTesting",
-                    Component.translatable(local ? "options.on" : "options.off")),
-                    () -> setLocalTesting(textPage, !local)));
-            if (local) {
-                rows.add(Row.action(Component.translatable("creativeretabbed.settings.credits.reloadLocal"),
-                        () -> reloadLocal(textPage)));
-            }
-            rows.add(Row.action(Component.translatable("creativeretabbed.settings.credits.openLegacy"),
-                    () -> ScreenNav.push(owner, () -> new CreditsScreen())));
-        }
-    }
-
-    // Dev tools
-    private void setLocalTesting(boolean textPage, boolean enabled) {
-        if (textPage) {
-            RemoteBoxTextures.setLocalTesting(enabled);
-            BoxTextures.invalidateRemoteCache();
-        } else {
-            RemoteBanners.setLocalTesting(enabled);
-            if (enabled) {
-                RemoteBannerPools.refreshLocal();
-            } else {
-                RemoteBannerPools.loadCacheFromDisk();
-            }
-            BannerTextures.invalidateRemoteCache();
-        }
-        build(Kind.CREDITS, font);
-    }
-
-    private void reloadLocal(boolean textPage) {
-        if (textPage) {
-            RemoteBoxTextures.refreshLocal();
-            BoxTextures.invalidateRemoteCache();
-        } else {
-            RemoteBanners.refreshLocal();
-            RemoteBannerPools.refreshLocal();
-            BannerTextures.invalidateRemoteCache();
-        }
-        build(Kind.CREDITS, font);
     }
 
     // Credits paging

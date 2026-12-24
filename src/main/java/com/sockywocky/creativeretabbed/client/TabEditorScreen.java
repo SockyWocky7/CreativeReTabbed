@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.lwjgl.glfw.GLFW;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 
@@ -47,7 +48,7 @@ import com.sockywocky.creativeretabbed.ReTabbed;
 import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 
-public class TabEditorScreen extends Screen {
+public class TabEditorScreen extends Screen implements SwooshPanels {
 
     // Constants
     private static final int CELL = ItemGridWidget.CELL;
@@ -174,14 +175,15 @@ public class TabEditorScreen extends Screen {
     private TabLayout.Entry menuBanner;
 
     private boolean resetting;
-    private boolean resetPainted;
+    private boolean resetDone;
     private long resetStart;
 
     // Boot and reset state
-    private static final long BOOT_MIN_MS = 500;
+    private static final long LOAD_MIN_MS = 700;
+    private static final long FIRST_LOAD_MIN_MS = 900;
+    private static boolean openedBefore;
     private static final int BOOT_FADE_MS = 380;
     private boolean booting = true;
-    private boolean bootPainted;
     private boolean bootLoaded;
     private long bootStart = -1L;
 
@@ -296,6 +298,32 @@ public class TabEditorScreen extends Screen {
 
     private static Mode currentMode() {
         return Config.tabEditorLayout() == Config.TabEditorLayout.SIDE_BAR ? Mode.SIDE_BAR : Mode.TOP_BAR;
+    }
+
+    private static final long SNAP_DELAY_MS = 900;
+    private boolean spillNext;
+    private long snapAt;
+
+    TabEditorScreen testSpill(boolean snap) {
+        spillNext = true;
+        snapAt = snap ? Long.MAX_VALUE : 0;
+        return this;
+    }
+
+    private void runSpillTest() {
+        long now = System.currentTimeMillis();
+        if (spillNext && tourReady() && !library.drawnIcons.isEmpty() && !ScreenSwoosh.busy()) {
+            spillNext = false;
+            shake.start(shakePanes());
+            Sfx.spill();
+            if (snapAt != 0) {
+                snapAt = now + SNAP_DELAY_MS;
+            }
+        }
+        if (snapAt != 0 && now >= snapAt) {
+            snapAt = 0;
+            shake.snap();
+        }
     }
 
     private boolean demo;
@@ -672,7 +700,10 @@ public class TabEditorScreen extends Screen {
     // Layout and widgets
     @Override
     protected void init() {
+        mode = currentMode();
         if (!bootLoaded) {
+            placeFrame(mode);
+            layoutPanes();
             return;
         }
         if (working == null) {
@@ -683,7 +714,6 @@ public class TabEditorScreen extends Screen {
             onClose();
             return;
         }
-        mode = currentMode();
         tipStart = System.currentTimeMillis();
         menu = null;
         moreButton = null;
@@ -876,7 +906,7 @@ public class TabEditorScreen extends Screen {
 
     private int minContentsCols() {
         TabLayout current = tab();
-        return current != null && current.sectionCount() > 0 ? BANNER_COLS : MIN_COLS;
+        return current == null || current.sectionCount() > 0 ? BANNER_COLS : MIN_COLS;
     }
 
     private int minContentsWidth() {
@@ -1187,8 +1217,8 @@ public class TabEditorScreen extends Screen {
             } else {
                 if (confirmed) {
                     resetting = true;
-                    resetPainted = false;
-                    resetStart = System.currentTimeMillis();
+                    resetDone = false;
+                    resetStart = -1L;
                 }
                 this.minecraft.setScreen(this);
             }
@@ -1204,22 +1234,27 @@ public class TabEditorScreen extends Screen {
         if (demo) {
             return;
         }
-        TabLayout current = tab();
-        if (current != null) {
-            Config.purgeTabSectionConfig(current.id());
+        try {
+            TabLayout current = tab();
+            if (current != null) {
+                Config.purgeTabSectionConfig(current.id());
+            }
+            TabLayoutStore.delete(tabId);
+            TabLayoutStore.flush();
+            working = null;
+            pendingLive = false;
+            CustomTabRegistry.invalidateIcon(tabId);
+            ReTabbed.releaseTab(tabId);
+            ReTabbed.organize(ClientRegistries.displayParams());
+        } finally {
+            resetDone = true;
+            history.clear();
+            activeSection = null;
+            endRename();
+            if (this.minecraft.screen == this) {
+                rebuildWidgets();
+            }
         }
-        TabLayoutStore.delete(tabId);
-        TabLayoutStore.flush();
-        working = null;
-        pendingLive = false;
-        CustomTabRegistry.invalidateIcon(tabId);
-        ReTabbed.releaseTab(tabId);
-        ReTabbed.organize(ClientRegistries.displayParams());
-        history.clear();
-        activeSection = null;
-        endRename();
-        resetting = false;
-        rebuildWidgets();
     }
 
     // Drop preview
@@ -1701,7 +1736,7 @@ public class TabEditorScreen extends Screen {
     // Mouse input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (resetting || booting || !carried.isEmpty()) {
+        if (loading() || !carried.isEmpty()) {
             return true;
         }
         boolean revert = shake.active() && button == 0 && overTip(mouseX, mouseY);
@@ -2084,7 +2119,7 @@ public class TabEditorScreen extends Screen {
     // Dragging
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        if (button != dragButton || booting) {
+        if (button != dragButton || loading()) {
             return true;
         }
 
@@ -2181,7 +2216,7 @@ public class TabEditorScreen extends Screen {
     // Mouse release
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button != dragButton || booting) {
+        if (button != dragButton || loading()) {
             return true;
         }
         shake.grabbing = false;
@@ -2294,7 +2329,7 @@ public class TabEditorScreen extends Screen {
 
     // Tour hooks
     private boolean tourReady() {
-        return bootLoaded && !booting && !resetting && menu == null && library != null
+        return bootLoaded && !loading() && menu == null && library != null
                 && tab() != null;
     }
 
@@ -2494,7 +2529,7 @@ public class TabEditorScreen extends Screen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        if (booting) {
+        if (loading()) {
             return true;
         }
         if (renameBox != null && renameBox.charTyped(codePoint, modifiers)) {
@@ -2506,7 +2541,7 @@ public class TabEditorScreen extends Screen {
     // Scroll input
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (booting) {
+        if (loading()) {
             return true;
         }
         if (pileOwns(mouseX, mouseY)) {
@@ -2675,66 +2710,97 @@ public class TabEditorScreen extends Screen {
         if (!demo) {
             super.renderBackground(g, mouseX, mouseY, partialTick);
         }
-        if (!resetting && tab() != null) {
-            renderFrame(g);
+        renderFrame(g);
+    }
+
+    @Override
+    public List<SwooshPanels.Panel> swooshPanels() {
+        int contentsLeft = contentsX - PANEL_PAD;
+        int libLeft = splitX() + SPLIT_W;
+        int panelH = panelBottom - PANEL_TOP;
+        return List.of(mode == Mode.TOP_BAR
+                        ? new Panel(8, STRIP_TOP, this.width - 16, STRIP_H)
+                        : new Panel(-1, -1, RAIL_W + 1, this.height + 2),
+                new Panel(contentsLeft, PANEL_TOP, splitX() + 1 - contentsLeft, panelH),
+                new Panel(libLeft, PANEL_TOP, frameRight - libLeft, panelH));
+    }
+
+    // Loading screens
+    private boolean loading() {
+        return booting || resetting;
+    }
+
+    private static boolean shownLongEnough(long start, long minMs) {
+        return Util.getMillis() - start >= (Config.ANIM_ENABLED.get() ? minMs : 0L);
+    }
+
+    private void paintLoading(GuiGraphics g, long start, float opacity) {
+        int centerX = contentsW >= libW ? contentsX + contentsW / 2 : libX + libW / 2;
+        LoadingSpinner.renderLabeled(g, centerX, (frameTop + frameBottom) / 2, Util.getMillis() - start, opacity);
+    }
+
+    private void loadWidgets() {
+        if (this.minecraft.screen == this) {
+            bootLoaded = true;
+            rebuildWidgets();
+        }
+    }
+
+    private void renderReset(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (resetStart < 0L) {
+            resetStart = Util.getMillis();
+        }
+        renderBackground(g, mouseX, mouseY, partialTick);
+        if (!resetDone) {
+            LoadingWork.show(g, this, s -> paintLoading(s, resetStart, 1f), this::performReset);
+            return;
+        }
+        paintLoading(g, resetStart, 1f);
+        if (shownLongEnough(resetStart, LOAD_MIN_MS)) {
+            resetting = false;
+            ScreenSwoosh.settle(BOOT_FADE_MS, (s, opacity) -> paintLoading(s, resetStart, opacity));
         }
     }
 
     private void renderBoot(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        long now = System.currentTimeMillis();
         if (bootStart < 0L) {
-            bootStart = now;
+            bootStart = Util.getMillis();
         }
         renderBackground(g, mouseX, mouseY, partialTick);
-        placeFrame(currentMode());
-        int span = paneSpan();
-        int minContents = minContentsWidth();
-        int contents = Mth.clamp(Math.round(span * splitFraction), minContents,
-                Math.max(minContents, span - MIN_PANE));
-        int library = span - contents;
-        int centerX = contents >= library ? frameLeft + contents / 2
-                : frameLeft + contents + SPLIT_W + libInset + library / 2;
-        int centerY = (frameTop + frameBottom) / 2;
-        LoadingSpinner.render(g, centerX, centerY, now - bootStart, 0xFFFFFFFF);
-        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
-                centerX, centerY + LoadingSpinner.labelOffset(), MenuSkin.tint(0xFF8A9AA8));
-        if (!bootPainted) {
-            bootPainted = true;
-            return;
-        }
         if (!bootLoaded) {
-            bootLoaded = true;
-            rebuildWidgets();
+            LoadingWork.show(g, this, s -> paintLoading(s, bootStart, 1f), this::loadWidgets);
             return;
         }
-        long hold = Config.ANIM_ENABLED.get() ? BOOT_MIN_MS : 0L;
-        if (now - bootStart >= hold) {
+        paintLoading(g, bootStart, 1f);
+        if (shownLongEnough(bootStart, openedBefore ? LOAD_MIN_MS : FIRST_LOAD_MIN_MS)) {
             booting = false;
-            ScreenSwoosh.reveal(BOOT_FADE_MS);
+            openedBefore = true;
+            ScreenSwoosh.settle(BOOT_FADE_MS, (s, opacity) -> paintLoading(s, bootStart, opacity));
         }
     }
 
     // Frame drawing
     private void renderFrame(GuiGraphics g) {
+        for (SwooshPanels.Panel p : swooshPanels()) {
+            GlassSkin.panel(g, p.x(), p.y(), p.width(), p.height());
+        }
+        if (loading()) {
+            return;
+        }
         int contentsLeft = contentsX - PANEL_PAD;
         int contentsRight = splitX() + 1;
         int libLeft = splitX() + SPLIT_W;
-        int panelH = panelBottom - PANEL_TOP;
         if (mode == Mode.TOP_BAR) {
-            GlassSkin.panel(g, 8, STRIP_TOP, this.width - 16, STRIP_H);
             int y = STRIP_TOP + (STRIP_H - TOOL) / 2;
             for (int x : stripDividers) {
                 g.fill(x, y + 3, x + 1, y + TOOL - 3, 0x60FFFFFF);
             }
         } else {
-            GlassSkin.panel(g, -1, -1, RAIL_W + 1, this.height + 2);
             int x = (RAIL_W - TOOL) / 2;
             for (int y : stripDividers) {
                 g.fill(x + 2, y, x + TOOL - 2, y + 1, 0x60FFFFFF);
             }
         }
-        GlassSkin.panel(g, contentsLeft, PANEL_TOP, contentsRight - contentsLeft, panelH);
-        GlassSkin.panel(g, libLeft, PANEL_TOP, frameRight - libLeft, panelH);
         if (mode != Mode.TOP_BAR) {
             return;
         }
@@ -2753,17 +2819,7 @@ public class TabEditorScreen extends Screen {
             return;
         }
         if (resetting) {
-            renderBackground(g, mouseX, mouseY, partialTick);
-            LoadingSpinner.renderCentered(g, 0, 0, this.width, this.height,
-                    System.currentTimeMillis() - resetStart);
-            g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
-                    this.width / 2, this.height / 2 + LoadingSpinner.labelOffset(),
-                    MenuSkin.tint(0xFF8A9AA8));
-            if (resetPainted) {
-                performReset();
-            } else {
-                resetPainted = true;
-            }
+            renderReset(g, mouseX, mouseY, partialTick);
             return;
         }
 
@@ -2797,6 +2853,7 @@ public class TabEditorScreen extends Screen {
         }
 
         setCursor(!dragging && !shake.broken() && overSplitter(mouseX, mouseY));
+        runSpillTest();
         strainDivider();
 
         g.enableScissor(contentsX, contentsY, contentsX + contentsW, contentsY + contentsH);

@@ -2,7 +2,6 @@ package com.sockywocky.creativeretabbed;
 
 import com.sockywocky.creativeretabbed.client.MenuTour;
 import com.sockywocky.creativeretabbed.client.TourMirror;
-import com.sockywocky.creativeretabbed.client.CreativeHint;
 import com.sockywocky.creativeretabbed.client.CreativePageButton;
 import com.sockywocky.creativeretabbed.client.CreativeTabTools;
 import com.sockywocky.creativeretabbed.client.SectionIndexPanel;
@@ -15,6 +14,7 @@ import com.sockywocky.creativeretabbed.client.ClearCacheCooldown;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
 import com.sockywocky.creativeretabbed.client.ColorEditorScreen;
 import com.sockywocky.creativeretabbed.client.DevMode;
+import com.sockywocky.creativeretabbed.client.DevPage;
 import com.sockywocky.creativeretabbed.client.GradientTextures;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
 import com.sockywocky.creativeretabbed.client.CollapseSync;
@@ -23,6 +23,7 @@ import com.sockywocky.creativeretabbed.client.ItemLibrary;
 import com.sockywocky.creativeretabbed.client.BannerTextures;
 import com.sockywocky.creativeretabbed.client.LegacyKeybinds;
 import com.sockywocky.creativeretabbed.client.LoadingSpinner;
+import com.sockywocky.creativeretabbed.client.LoadingWork;
 import com.sockywocky.creativeretabbed.client.MenuPixels;
 import com.sockywocky.creativeretabbed.client.MenuSkin;
 import com.sockywocky.creativeretabbed.client.ScreenSwoosh;
@@ -63,6 +64,7 @@ import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
@@ -112,11 +114,14 @@ public class ReTabbedClient {
     private static final KeyMapping SCREENSHOT_TEXT_KEY = new KeyMapping("key.creativeretabbed.screenshotText",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, "key.categories.creativeretabbed");
 
+    private static final KeyMapping DEV_PAGE_KEY = new KeyMapping("key.creativeretabbed.devPage",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F10, "key.categories.creativeretabbed");
+
     private static final List<KeyMapping> KEY_MAPPINGS = List.of(OPEN_CONFIG_KEY, EDIT_TAB_KEY, EDIT_TEXT_KEY,
-            TEXT_OVERLAY_KEY, SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY);
+            TEXT_OVERLAY_KEY, SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY, DEV_PAGE_KEY);
 
     private static final List<KeyMapping> DEV_KEY_MAPPINGS = List.of(EDIT_TEXT_KEY, TEXT_OVERLAY_KEY,
-            SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY);
+            SCREENSHOT_KEY, SCREENSHOT_TEXT_KEY, DEV_PAGE_KEY);
 
     // State
     private static boolean keybindsChecked = false;
@@ -193,11 +198,15 @@ public class ReTabbedClient {
             organizeAttempts = 0;
         });
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onClientTick);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) ->
+                LoadingWork.runPending());
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Pre event) -> {
             BannerTextures.beginFrame();
             IconAtlas.uploadPending(event.getGuiGraphics());
         });
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenRender);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ScreenEvent.Render.Post event) ->
+                ScreenSwoosh.crossfadeFrame(event.getGuiGraphics()));
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onHudRender);
         NeoForge.EVENT_BUS.addListener(ReTabbedClient::onScreenInit);
         NeoForge.EVENT_BUS.addListener((ScreenEvent.MouseScrolled.Pre event) ->
@@ -227,7 +236,6 @@ public class ReTabbedClient {
         if (screen instanceof CreativeModeInventoryScreen creative) {
             CreativePageButton.install(event, creative);
             CreativeTabTools.install(event, creative);
-            CreativeHint.installDevButtons(event, creative);
         }
         clearCacheButton = null;
         clearCacheLabel = null;
@@ -278,6 +286,11 @@ public class ReTabbedClient {
             return;
         }
         if (handleScreenshotKey(event.getScreen(), event.getKeyCode(), event.getScanCode())) {
+            event.setCanceled(true);
+            return;
+        }
+        if (DEV_PAGE_KEY.isActiveAndMatches(InputConstants.getKey(event.getKeyCode(), event.getScanCode()))
+                && DevPage.open(event.getScreen())) {
             event.setCanceled(true);
             return;
         }
@@ -407,7 +420,9 @@ public class ReTabbedClient {
         while (TEXT_OVERLAY_KEY.consumeClick()) {
             TextEditorOverlay.toggleBoxes();
         }
-        LoadingSpinner.tickPreview(mc);
+        while (DEV_PAGE_KEY.consumeClick()) {
+            DevPage.open(null);
+        }
 
         // Start remote data sync
         if (!remoteSyncStarted) {

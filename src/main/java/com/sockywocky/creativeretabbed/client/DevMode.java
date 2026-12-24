@@ -81,10 +81,6 @@ public final class DevMode {
         return unlocked;
     }
 
-    public static boolean showsTools() {
-        return isUnlocked() && !Config.devHideElements();
-    }
-
     private static void restore() {
         if (restored || !Config.spec().isLoaded()) {
             return;
@@ -97,6 +93,14 @@ public final class DevMode {
         unlocked = value;
         restored = true;
         Config.setDevUnlocked(value);
+        if (!value) {
+            DevPage.clearSession();
+        }
+    }
+
+    static void lock() {
+        setUnlocked(false);
+        Feedback.removed(Component.translatable("creativeretabbed.devmode.deactivated"));
     }
 
     // Local testing sync
@@ -155,8 +159,7 @@ public final class DevMode {
         if (shiftPressCount >= GESTURE_PRESSES) {
             shiftPressCount = 0;
             if (unlocked) {
-                setUnlocked(false);
-                Feedback.removed(Component.translatable("creativeretabbed.devmode.deactivated"));
+                lock();
             } else {
                 ScreenNav.push(current, DevCodeScreen::new);
             }

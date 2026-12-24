@@ -235,8 +235,8 @@ public final class ClientRegistries {
             }
             try {
                 primedWithoutWorld = ReTabbed.organize(primeParams);
-                primeFailed = !primedWithoutWorld;
             } finally {
+                primeFailed = !primedWithoutWorld;
                 primeQueue = null;
                 primeParams = null;
                 captures.clear();

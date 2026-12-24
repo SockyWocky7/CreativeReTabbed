@@ -9,7 +9,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -62,33 +61,6 @@ public class CreditsScreen extends Screen {
             list.add(entry);
         }
         addRenderableWidget(list);
-
-        // Developer tools
-        if (DevMode.showsTools()) {
-            addRenderableWidget(new GlassToggle(6, 6,
-                    Component.translatable("creativeretabbed.colors.credits.localTesting"),
-                    RemoteBanners.isLocalTesting(),
-                    checked -> {
-                        RemoteBanners.setLocalTesting(checked);
-                        if (checked) {
-                            RemoteBannerPools.refreshLocal();
-                        } else {
-                            RemoteBannerPools.loadCacheFromDisk();
-                        }
-                        BannerTextures.invalidateRemoteCache();
-                        rebuildWidgets();
-                    }));
-            Button refreshButton = addRenderableWidget(GlassButton.of(
-                            Component.translatable("creativeretabbed.colors.credits.refresh"),
-                            b -> {
-                                RemoteBanners.refreshLocal();
-                                RemoteBannerPools.refreshLocal();
-                                BannerTextures.invalidateRemoteCache();
-                                rebuildWidgets();
-                            })
-                    .bounds(6, 28, 100, 20).build());
-            refreshButton.active = RemoteBanners.isLocalTesting();
-        }
 
         // Footer buttons
         int doneY = MenuLayout.doneY(this.height);

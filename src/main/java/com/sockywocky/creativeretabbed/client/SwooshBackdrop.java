@@ -21,15 +21,23 @@ import net.minecraft.client.renderer.GameRenderer;
 
 public final class SwooshBackdrop {
 
+    public static final SwooshBackdrop BEHIND = new SwooshBackdrop();
+    static final SwooshBackdrop LAST_FRAME = new SwooshBackdrop();
+
     // State
-    private static RenderTarget copy;
+    private RenderTarget copy;
 
     // Construction
     private SwooshBackdrop() {}
 
     // Copying the frame
-    public static void capture(GuiGraphics g) {
+    public void capture(GuiGraphics g) {
+        copy = copyFrame(g, copy);
+    }
+
+    static RenderTarget copyFrame(GuiGraphics g, RenderTarget into) {
         g.flush();
+        RenderTarget copy = into;
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         int w = main.width;
         int h = main.height;
@@ -51,10 +59,11 @@ public final class SwooshBackdrop {
             RenderSystem.colorMask(true, true, true, true);
             RenderSystem.clearColor(0f, 0f, 0f, 0f);
         }
+        return copy;
     }
 
     // Drawing it back
-    public static void cover(GuiGraphics g, float alpha) {
+    public void cover(GuiGraphics g, float alpha) {
         g.flush();
         if (copy == null || alpha <= 0f) {
             return;

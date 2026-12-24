@@ -736,11 +736,6 @@ public class Config {
                     "mod's own lang file when the game is running from source, otherwise in a config override.")
             .define("textEditor", true);
 
-    public static final ModConfigSpec.BooleanValue DEV_HIDE_ELEMENTS = BUILDER
-            .comment("Hide the dev buttons, trays and overlays while keeping dev mode on. This section stays",
-                    "visible in All Settings so it can be switched back.")
-            .define("hideDevElements", false);
-
     public static final ModConfigSpec.BooleanValue DEV_LOCAL_TESTING = BUILDER
             .comment("Load community banners, pools and text boxes from the project folder instead of",
                     "the downloaded cache. Only works when the game runs from source.")
@@ -806,10 +801,6 @@ public class Config {
 
     public static boolean devTextEditor() {
         return DEV_TEXT_EDITOR.get();
-    }
-
-    public static boolean devHideElements() {
-        return DEV_HIDE_ELEMENTS.get();
     }
 
     public static boolean devLocalTesting() {

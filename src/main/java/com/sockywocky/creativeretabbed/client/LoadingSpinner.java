@@ -1,9 +1,5 @@
 package com.sockywocky.creativeretabbed.client;
 
-import org.lwjgl.glfw.GLFW;
-
-import com.mojang.blaze3d.platform.InputConstants;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -26,7 +22,6 @@ public final class LoadingSpinner {
 
     // State
     private static boolean previewOn;
-    private static boolean previewComboDown;
     private static long previewStart;
 
     // Construction
@@ -43,13 +38,25 @@ public final class LoadingSpinner {
 
     // Rendering
     public static void render(GuiGraphics g, int centerX, int centerY, long elapsedMs, int tint) {
+        render(g, centerX, centerY, elapsedMs, tint, 1f);
+    }
+
+    static void renderLabeled(GuiGraphics g, int centerX, int centerY, long elapsedMs, float opacity) {
+        render(g, centerX, centerY, elapsedMs, 0xFFFFFFFF, opacity);
+        if (opacity > 0.03f) {
+            g.drawCenteredString(Minecraft.getInstance().font, Component.translatable("creativeretabbed.tabs.loading"),
+                    centerX, centerY + labelOffset(), MenuSkin.fade(MenuSkin.tint(0xFF8A9AA8), opacity));
+        }
+    }
+
+    private static void render(GuiGraphics g, int centerX, int centerY, long elapsedMs, int tint, float opacity) {
         float lead = Math.floorMod(elapsedMs, STEP_MS * SQUARES) / (float) STEP_MS;
         for (int i = 0; i < SQUARES; i++) {
             float behind = lead - i;
             behind -= Mth.floor(behind / SQUARES) * SQUARES;
 
             float fade = 1f - behind / SQUARES;
-            int alpha = Mth.clamp(Math.round(fade * fade * 255f), 26, 255);
+            int alpha = Math.round(Mth.clamp(fade * fade * 255f, 26f, 255f) * opacity);
 
             int size = behind < 1f ? LEAD_SIZE : SIZE;
             int x = centerX + OFFSET_X[i] * RING - size / 2;
@@ -62,25 +69,21 @@ public final class LoadingSpinner {
         render(g, x + width / 2, y + height / 2, elapsedMs, 0xFFFFFFFF);
     }
 
-    // Dev preview toggle
-    public static void tickPreview(Minecraft mc) {
-        if (mc.screen == null || !DevMode.showsTools()) {
-            previewOn = false;
-            previewComboDown = false;
-            return;
-        }
-        long window = mc.getWindow().getWindow();
-        boolean combo = (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_ALT)
-                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_ALT))
-                && InputConstants.isKeyDown(window, GLFW.GLFW_KEY_L);
-        if (combo && !previewComboDown) {
-            previewOn = !previewOn;
-            previewStart = System.currentTimeMillis();
-        }
-        previewComboDown = combo;
+    static void preview() {
+        previewOn = true;
+        previewStart = System.currentTimeMillis();
+    }
+
+    static boolean closePreview() {
+        boolean was = previewOn;
+        previewOn = false;
+        return was;
     }
 
     public static void renderPreview(GuiGraphics g, Minecraft mc) {
+        if (!(mc.screen instanceof AllSettingsScreen)) {
+            previewOn = false;
+        }
         if (!previewOn) {
             return;
         }
@@ -96,8 +99,5 @@ public final class LoadingSpinner {
         g.pose().scale(PREVIEW_SCALE, PREVIEW_SCALE, 1f);
         render(g, 0, 0, System.currentTimeMillis() - previewStart, 0xFFFFFFFF);
         g.pose().popPose();
-
-        g.drawCenteredString(mc.font, Component.translatable("creativeretabbed.devmode.spinnerPreview"),
-                centerX, centerY + half + 6, MenuSkin.tint(0xFF8A9AA8));
     }
 }

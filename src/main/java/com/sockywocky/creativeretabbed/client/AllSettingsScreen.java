@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import com.sockywocky.creativeretabbed.Links;
 import com.sockywocky.creativeretabbed.Config;
@@ -70,6 +72,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private static final int COLOR_BOX_W = 74;
     private static final int SWATCH_W = 12;
     private static final int LIST_BUTTON_W = 84;
+    private static final int DEV_CELL_H = 20;
 
 
 
@@ -82,7 +85,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     // Pages and row kinds
     private enum Page { SETTINGS, CREDITS, BUGS }
 
-    private enum RowKind { HEADER, CARD, AUTO }
+    private enum RowKind { HEADER, CARD, AUTO, DEV }
 
     // Indent and colors
     private static final int AUTO_INDENT = 14;
@@ -90,6 +93,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     // State
     private final Screen parent;
+    private final ModContainer container;
 
     private final List<SettingsCatalog.Category> categories = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
@@ -136,6 +140,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private EditBox sliderEditBox;
     private SettingsCatalog.Option openChoice;
     private AutoCombineRows.Row openPicker;
+    private DevPage.Item openDev;
     private int choiceX;
     private int choiceY;
     private int choiceH;
@@ -147,6 +152,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     public AllSettingsScreen(Screen parent, ModContainer container) {
         super(Component.translatable("creativeretabbed.settings.title"));
         this.parent = parent;
+        this.container = container;
         this.sidebar = new GlassSidebar(container, this::onClose)
                 .title(this.title)
                 .theme("settings")
@@ -164,11 +170,15 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             categories.addAll(SettingsCatalog.build());
             builtUnlocked = DevMode.isUnlocked();
             int followed = categoryHolding(followKey);
+            if (followed >= 0) {
+                lastQuery = "";
+            }
             followKey = null;
             selected = followed >= 0 ? followed : Mth.clamp(lastCategory, 0, Math.max(0, categories.size() - 1));
             lastCategory = selected;
             query = lastQuery;
         }
+        MenuTour.test(null);
 
         for (SettingsCatalog.Category category : categories) {
             for (SettingsCatalog.Group group : category.groups()) {
@@ -226,13 +236,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         sidebar.rows().add(GlassSidebar.Row.gap());
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits.clearCache"),
                 RemoteCache::clearAllReporting));
-        if (DevMode.showsTools()) {
-            sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.devmode.markAllNew"), () -> {
-                BannerNotices.toggleTest();
-                rebuild();
-            }).active(BannerNotices::testing)
-                    .tooltip(Component.translatable("creativeretabbed.devmode.markAllNew.tooltip")));
-        }
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.tour.replay"),
                 AllSettingsScreen::replayTours)
                 .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));
@@ -275,11 +278,23 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         return this;
     }
 
+    void showDevPage() {
+        page = Page.SETTINGS;
+        selected = Math.max(0, categoryHolding(SettingsCatalog.DEV_SECTION));
+        lastCategory = selected;
+        clearSearch();
+        bar.reset();
+        rebuild();
+    }
+
     private int categoryHolding(String key) {
         if (key == null) {
             return -1;
         }
         for (int i = 0; i < categories.size(); i++) {
+            if (categories.get(i).key().equals(key)) {
+                return i;
+            }
             for (SettingsCatalog.Group group : categories.get(i).groups()) {
                 for (SettingsCatalog.Option option : group.options()) {
                     if (option.key().equals(key)) {
@@ -327,6 +342,12 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 return;
             }
             SettingsCatalog.Category category = categories.get(selected);
+            if (SettingsCatalog.DEV_SECTION.equals(category.key())) {
+                for (DevPage.Group group : DevPage.build(this, popup, container)) {
+                    addDevGroup(group.title(), group.items());
+                }
+                return;
+            }
             boolean autoPage = AutoCombineRows.CATEGORY.equals(category.key());
             boolean autoAdded = false;
             for (SettingsCatalog.Group group : category.groups()) {
@@ -351,6 +372,15 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         }
 
         for (SettingsCatalog.Category category : categories) {
+            if (SettingsCatalog.DEV_SECTION.equals(category.key())) {
+                for (DevPage.Group group : DevPage.build(this, popup, container)) {
+                    List<DevPage.Item> hits = group.matching(needle);
+                    if (!hits.isEmpty()) {
+                        addDevGroup(category.label().getString() + " / " + group.title(), hits);
+                    }
+                }
+                continue;
+            }
             for (SettingsCatalog.Group group : category.groups()) {
                 List<SettingsCatalog.Option> hits = new ArrayList<>();
                 for (SettingsCatalog.Option option : group.options()) {
@@ -398,6 +428,34 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         }
     }
 
+    private void addDevGroup(String title, List<DevPage.Item> items) {
+        rows.add(Row.header(Component.literal(title), 0));
+        int widest = 0;
+        for (DevPage.Item item : items) {
+            widest = Math.max(widest, CARD_PAD_X * 2 + this.font.width(item.label) + switch (item.kind) {
+                case TOGGLE -> 8 + TOGGLE_W;
+                case CHOICE -> 8 + devChoiceWidth(item);
+                case ACTION -> 0;
+            });
+        }
+        int columns = widest * 2 + CARD_GAP <= cardWidth() ? 2 : 1;
+        for (int i = 0; i < items.size(); i += columns) {
+            rows.add(Row.dev(items.subList(i, Math.min(items.size(), i + columns)), columns));
+        }
+    }
+
+    private int devChoiceWidth(DevPage.Item item) {
+        int widest = 0;
+        for (String choice : item.choices()) {
+            widest = Math.max(widest, this.font.width(devChoiceLabel(choice)));
+        }
+        return Mth.clamp(widest + 20, CHOICE_MIN_W, CHOICE_MAX_W);
+    }
+
+    private static String devChoiceLabel(String choice) {
+        return choice.isEmpty() ? choice : Character.toUpperCase(choice.charAt(0)) + choice.substring(1);
+    }
+
     // Value boxes
     private ValueBox createBox(SettingsCatalog.Option option) {
         int width = switch (option.kind()) {
@@ -425,6 +483,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             row.y = y;
             switch (row.kind) {
                 case HEADER -> row.height = GROUP_H;
+                case DEV -> row.height = DEV_CELL_H;
                 case CARD -> {
                     int controlW = controlWidth(row.option);
                     int textW = Math.max(40, width - CARD_PAD_X * 2 - controlW - 10);
@@ -518,6 +577,12 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         int mouseY = popup.isOpen() ? -1 : realMouseY;
         hoverTip = null;
 
+        if (builtUnlocked != DevMode.isUnlocked()) {
+            openChoice = null;
+            openPicker = null;
+            openDev = null;
+            rebuildWidgets();
+        }
         if (layoutForEditor != TextEditorOverlay.enabled()) {
             layoutRows();
         }
@@ -674,6 +739,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                     && mouseY >= y && mouseY < y + row.height;
             switch (row.kind) {
                 case HEADER -> renderHeader(g, row, x, y, width);
+                case DEV -> renderDevRow(g, row, x, y, width, mouseX, mouseY, overList, delta);
                 case CARD -> renderCard(g, row, x, y, width, mouseX, mouseY, hovered, delta);
                 case AUTO -> renderAutoCard(g, row, x, y, width, mouseX, mouseY, hovered, delta);
             }
@@ -817,6 +883,85 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 hoverTip = auto.description();
             }
         }
+    }
+
+    // Dev controls
+    private static int devCellX(Row row, int index, int x, int width) {
+        return x + index * (devCellW(row, width) + CARD_GAP);
+    }
+
+    private static int devCellW(Row row, int width) {
+        return (width - CARD_GAP * (row.columns - 1)) / row.columns;
+    }
+
+    private void renderDevRow(GuiGraphics g, Row row, int x, int y, int width, int mouseX, int mouseY,
+            boolean overList, float delta) {
+        int cellW = devCellW(row, width);
+        for (int i = 0; i < row.dev.size(); i++) {
+            renderDevCell(g, row.dev.get(i), devCellX(row, i, x, width), y, cellW, mouseX, mouseY, overList, delta);
+        }
+    }
+
+    private void renderDevCell(GuiGraphics g, DevPage.Item item, int x, int y, int width, int mouseX, int mouseY,
+            boolean overList, float delta) {
+        String reason = item.blocked();
+        boolean over = overList && inside(mouseX, mouseY, x, y, width, DEV_CELL_H);
+        boolean hovered = over && reason == null;
+        int color = reason == null ? titleTextColor() : GlassSkin.disabledTextColor();
+        int textY = y + (DEV_CELL_H - 8) / 2;
+        if (over && reason != null) {
+            hoverTip = Component.literal(reason);
+        }
+
+        if (item.kind == DevPage.Kind.ACTION) {
+            if (reason == null) {
+                widgetBox(g, x, y, width, DEV_CELL_H, hovered);
+            } else {
+                GlassSkin.disabledBox(g, x, y, width, DEV_CELL_H, 1f);
+            }
+            g.drawString(this.font, item.label, x + (width - this.font.width(item.label)) / 2, textY, color, shadow());
+            return;
+        }
+
+        g.fill(x, y, x + width, y + DEV_CELL_H, cardColor(hovered));
+        outline(g, x, y, width, DEV_CELL_H, cardBorder(hovered));
+        g.drawString(this.font, item.label, x + CARD_PAD_X, textY, color, shadow());
+        int right = x + width - CARD_PAD_X;
+        if (item.kind == DevPage.Kind.TOGGLE) {
+            toggle(g, right - TOGGLE_W, y + (DEV_CELL_H - TOGGLE_H) / 2, advanceToggle(item.key, item.on(), delta),
+                    hovered, reason == null ? 1f : 0.45f);
+        } else {
+            int boxW = devChoiceWidth(item);
+            GlassDropdown.box(g, this.font, right - boxW, y + (DEV_CELL_H - CHOICE_H) / 2, boxW, CHOICE_H,
+                    Component.literal(devChoiceLabel(item.picked())), hovered, openDev == item);
+        }
+    }
+
+    private boolean clickDev(Row row, int y, double mouseX, double mouseY) {
+        int width = cardWidth();
+        int cellW = devCellW(row, width);
+        for (int i = 0; i < row.dev.size(); i++) {
+            DevPage.Item item = row.dev.get(i);
+            int x = devCellX(row, i, contentX + 8, width);
+            if (!inside(mouseX, mouseY, x, y, cellW, DEV_CELL_H)) {
+                continue;
+            }
+            if (item.blocked() != null) {
+                return false;
+            }
+            Feedback.click();
+            if (item.kind != DevPage.Kind.CHOICE) {
+                item.press();
+                return true;
+            }
+            openDev = item;
+            choiceW = devChoiceWidth(item);
+            choiceX = x + cellW - CARD_PAD_X - choiceW;
+            choiceY = y + (DEV_CELL_H - CHOICE_H) / 2;
+            choiceH = CHOICE_H;
+            return true;
+        }
+        return false;
     }
 
     // Control drawing by option kind
@@ -1044,7 +1189,11 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     private void renderChoicePopup(GuiGraphics g, int mouseX, int mouseY) {
         if (openPicker != null) {
-            renderPickerPopup(g, mouseX, mouseY);
+            renderListPopup(g, openPicker.choices(), openPicker.picked(), AutoCombineRows::tabTitle, mouseX, mouseY);
+            return;
+        }
+        if (openDev != null) {
+            renderListPopup(g, openDev.choices(), openDev.picked(), AllSettingsScreen::devChoiceLabel, mouseX, mouseY);
             return;
         }
         if (openChoice == null) {
@@ -1066,42 +1215,41 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         GlassDropdown.end(g);
     }
 
-    private void renderPickerPopup(GuiGraphics g, int mouseX, int mouseY) {
-        List<String> choices = openPicker.choices();
+    private void renderListPopup(GuiGraphics g, List<String> choices, String picked, UnaryOperator<String> labels,
+            int mouseX, int mouseY) {
         int height = choices.size() * CHOICE_H + 2;
         int y = popupTop(height);
-        String picked = openPicker.picked();
         GlassDropdown.begin(g);
         GlassDropdown.panel(g, choiceX, y, choiceW, height);
         for (int i = 0; i < choices.size(); i++) {
             int rowY = y + 1 + i * CHOICE_H;
             boolean hovered = inside(mouseX, mouseY, choiceX, rowY, choiceW, CHOICE_H);
             GlassDropdown.row(g, choiceX, rowY, choiceW, CHOICE_H, hovered);
-            String label = AutoCombineRows.tabTitle(choices.get(i));
+            String label = labels.apply(choices.get(i));
             g.drawString(this.font, this.font.plainSubstrByWidth(label, choiceW - 10), choiceX + 5, rowY + 3,
                     GlassDropdown.rowText(choices.get(i).equals(picked), true), shadow());
         }
         GlassDropdown.end(g);
     }
 
-    private void handlePickerClick(double mouseX, double mouseY) {
-        List<String> choices = openPicker.choices();
+    private void handleListClick(List<String> choices, Consumer<String> pick, double mouseX, double mouseY) {
         int y = popupTop(choices.size() * CHOICE_H + 2);
         for (int i = 0; i < choices.size(); i++) {
             if (inside(mouseX, mouseY, choiceX, y + 1 + i * CHOICE_H, choiceW, CHOICE_H)) {
-                openPicker.pick(choices.get(i));
+                pick.accept(choices.get(i));
                 Feedback.click();
                 break;
             }
         }
         openPicker = null;
+        openDev = null;
         layoutRows();
     }
 
     // Mouse input
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (popup.mouseClicked(mouseX, mouseY, button)) {
+        if (LoadingSpinner.closePreview() || popup.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
         if (sliderEditOption != null && sliderEditBox != null
@@ -1109,7 +1257,11 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             closeSliderEdit(true);
         }
         if (openPicker != null) {
-            handlePickerClick(mouseX, mouseY);
+            handleListClick(openPicker.choices(), openPicker::pick, mouseX, mouseY);
+            return true;
+        }
+        if (openDev != null) {
+            handleListClick(openDev.choices(), openDev::pick, mouseX, mouseY);
             return true;
         }
         if (openChoice != null) {
@@ -1185,6 +1337,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             int y = listTop + row.y - offset;
             if (mouseY < y || mouseY >= y + row.height) {
                 continue;
+            }
+            if (row.kind == RowKind.DEV) {
+                return clickDev(row, y, mouseX, mouseY);
             }
             if (row.kind == RowKind.AUTO) {
                 return clickAuto(row, mouseX, mouseY);
@@ -1322,6 +1477,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             if (row.option != null) {
                 SettingsCatalog.stage(row.option, row.option.spec().correct(null));
             }
+            row.dev.forEach(DevPage.Item::reset);
         }
         if (!searching) {
             Config.batch(() -> {
@@ -1382,7 +1538,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (popup.mouseScrolled(scrollY) || openChoice != null || openPicker != null) {
+        if (popup.mouseScrolled(scrollY) || openChoice != null || openPicker != null || openDev != null) {
             return true;
         }
         if (sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
@@ -1405,12 +1561,13 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (popup.keyPressed(keyCode)) {
+        if (LoadingSpinner.closePreview() || popup.keyPressed(keyCode)) {
             return true;
         }
-        if ((openChoice != null || openPicker != null) && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+        if ((openChoice != null || openPicker != null || openDev != null) && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             openChoice = null;
             openPicker = null;
+            openDev = null;
             return true;
         }
         if (sliderEditOption != null) {
@@ -1466,6 +1623,8 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         final Component header;
         final SettingsCatalog.Option option;
         AutoCombineRows.Row auto;
+        List<DevPage.Item> dev = List.of();
+        int columns = 1;
         int color;
         List<FormattedCharSequence> title = List.of();
         List<FormattedCharSequence> description = List.of();
@@ -1495,6 +1654,13 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
         static Row card(SettingsCatalog.Option option) {
             return new Row(RowKind.CARD, null, option);
+        }
+
+        static Row dev(List<DevPage.Item> items, int columns) {
+            Row row = new Row(RowKind.DEV, null, null);
+            row.dev = items;
+            row.columns = columns;
+            return row;
         }
 
         static Row auto(AutoCombineRows.Row auto) {

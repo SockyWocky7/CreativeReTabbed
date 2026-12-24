@@ -9,7 +9,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
@@ -60,26 +59,6 @@ public class TextBannerCreditsScreen extends Screen {
             list.add(entry);
         }
         addRenderableWidget(list);
-
-        if (DevMode.showsTools()) {
-            addRenderableWidget(new GlassToggle(6, 6,
-                    Component.translatable("creativeretabbed.colors.textBannerCredits.localTesting"),
-                    RemoteBoxTextures.isLocalTesting(),
-                    checked -> {
-                        RemoteBoxTextures.setLocalTesting(checked);
-                        BoxTextures.invalidateRemoteCache();
-                        rebuildWidgets();
-                    }));
-            Button refreshButton = addRenderableWidget(GlassButton.of(
-                            Component.translatable("creativeretabbed.colors.textBannerCredits.refresh"),
-                            b -> {
-                                RemoteBoxTextures.refreshLocal();
-                                BoxTextures.invalidateRemoteCache();
-                                rebuildWidgets();
-                            })
-                    .bounds(6, 28, 100, 20).build());
-            refreshButton.active = RemoteBoxTextures.isLocalTesting();
-        }
 
         int doneY = MenuLayout.doneY(this.height);
         int iconW = MenuLayout.ROW_H;

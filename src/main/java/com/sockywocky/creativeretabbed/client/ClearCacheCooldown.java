@@ -22,6 +22,7 @@ public final class ClearCacheCooldown {
     // State
     private static long lastUsedMillis;
     private static boolean loaded;
+    static boolean enforced;
 
     // Construction
     private ClearCacheCooldown() {}
@@ -32,7 +33,7 @@ public final class ClearCacheCooldown {
     }
 
     public static long remainingMillis() {
-        if (DevMode.isUnlocked()) {
+        if (DevMode.isUnlocked() && !enforced) {
             return 0L;
         }
         long last = lastUsed();

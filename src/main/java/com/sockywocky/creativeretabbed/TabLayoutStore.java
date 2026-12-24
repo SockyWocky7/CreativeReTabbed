@@ -228,7 +228,12 @@ public final class TabLayoutStore {
         return used;
     }
 
+    public static boolean pretendFull;
+
     public static synchronized int freeSlotCount() {
+        if (pretendFull) {
+            return 0;
+        }
         int free = registeredSlots;
         for (ResourceLocation id : LAYOUTS.keySet()) {
             int slot = TabLayout.slotOf(id);

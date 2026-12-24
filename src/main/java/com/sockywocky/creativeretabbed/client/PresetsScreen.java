@@ -270,7 +270,7 @@ public class PresetsScreen extends Screen implements EmbeddedPane {
             onEmbeddedDone.run();
             return;
         }
-        ScreenSwoosh.surface(() -> parent);
+        ScreenSwoosh.surface(parent);
     }
 
     // Preset list with scroll glide

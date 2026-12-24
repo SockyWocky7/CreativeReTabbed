@@ -78,6 +78,7 @@ final class ItemShake {
     private float strain;
     private long strainNanos;
     private long brokenAt;
+    private boolean snapNext;
     boolean grabbing;
     private float handX;
     private float handY;
@@ -120,9 +121,10 @@ final class ItemShake {
         int crowded = speed(piles.get(0)) > speed(piles.get(1)) ? 0 : 1;
         boolean wild = speed(piles.get(crowded)) > WILD;
         strain = Mth.clamp(strain + (wild ? seconds / STRAIN_SECONDS : -seconds), 0f, 1f);
-        if (strain < 1f) {
+        if (strain < 1f && !snapNext) {
             return false;
         }
+        snapNext = false;
         brokenAt = System.currentTimeMillis();
         int toward = crowded == 0 ? 1 : -1;
         for (Loose item : piles.get(crowded)) {
@@ -225,6 +227,10 @@ final class ItemShake {
         }
     }
 
+    void snap() {
+        snapNext = true;
+    }
+
     void recall() {
         if (!active() || recalling()) {
             return;
@@ -242,6 +248,7 @@ final class ItemShake {
         recallStart = 0;
         strain = 0f;
         brokenAt = 0;
+        snapNext = false;
         grabbing = false;
     }
 

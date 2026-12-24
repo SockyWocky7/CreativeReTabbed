@@ -33,7 +33,7 @@ public final class TextEditorOverlay {
 
     // Enablement
     public static boolean enabled() {
-        return DevMode.showsTools() && Config.devTextEditor();
+        return DevMode.isUnlocked() && Config.devTextEditor();
     }
 
     public static boolean showingBoxes() {

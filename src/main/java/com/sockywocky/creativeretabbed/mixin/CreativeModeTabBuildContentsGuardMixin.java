@@ -8,6 +8,7 @@ import com.sockywocky.creativeretabbed.GuardLog;
 import com.sockywocky.creativeretabbed.LayoutApplier;
 import com.sockywocky.creativeretabbed.NativeHostHooks;
 import com.sockywocky.creativeretabbed.OriginalTabContents;
+import com.sockywocky.creativeretabbed.client.LoadingWork;
 
 import net.mcexpanded.fancytabsections.FTSInternal;
 import net.mcexpanded.fancytabsections.FancyTabSections;
@@ -61,5 +62,6 @@ public class CreativeModeTabBuildContentsGuardMixin {
         } catch (Throwable t) {
             GuardLog.report("could not rebuild a creative tab's search index", t);
         }
+        LoadingWork.pulse();
     }
 }

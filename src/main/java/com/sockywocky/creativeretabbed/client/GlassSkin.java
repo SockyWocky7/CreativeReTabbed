@@ -125,7 +125,9 @@ public final class GlassSkin {
         if (alpha >= 0.99f) {
             MenuSkin.contrastArea(g, x + 1, y + 1, width - 2, height - 2);
         } else {
-            g.fill(x + 1, y + 1, x + width - 1, y + height - 1, MenuSkin.fade(0xB0000000, alpha));
+            g.setColor(1f, 1f, 1f, alpha);
+            MenuSkin.contrastArea(g, x + 1, y + 1, width - 2, height - 2);
+            g.setColor(1f, 1f, 1f, 1f);
         }
         outline(g, x, y, width, height, MenuSkin.fade(0xFF000000, alpha));
     }

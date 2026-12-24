@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -38,8 +40,31 @@ public final class TitleThemes {
     private static volatile TitleThemeSet remote = TitleThemeSet.EMPTY;
     private static volatile TitleThemeSet local;
 
+    public static final String AUTO = "auto";
+    private static String picked = AUTO;
+
     // Construction
     private TitleThemes() {}
+
+    static String picked() {
+        return picked;
+    }
+
+    static void pick(String id) {
+        picked = id;
+        VERSION.incrementAndGet();
+    }
+
+    static List<String> choices() {
+        List<String> out = new ArrayList<>(List.of(AUTO, "none", "default"));
+        current().themes().forEach(theme -> out.add(theme.id()));
+        return out;
+    }
+
+    private static TitleThemeSet current() {
+        TitleThemeSet override = local;
+        return override != null ? override : remote;
+    }
 
     // Lookups
     public static int version() {
@@ -57,9 +82,8 @@ public final class TitleThemes {
     }
 
     private static String template(String screen) {
-        TitleThemeSet override = local;
-        TitleThemeSet set = override != null ? override : remote;
-        TitleThemeSet.Theme theme = set.active(LocalDate.now());
+        TitleThemeSet set = current();
+        TitleThemeSet.Theme theme = picked.equals(AUTO) ? set.active(LocalDate.now()) : set.named(picked);
         String template = theme == null ? null : theme.template(screen);
         return template == null || template.isBlank() ? null : template;
     }

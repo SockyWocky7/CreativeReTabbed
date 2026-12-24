@@ -128,7 +128,7 @@ public final class SettingsCatalog {
             place("advanced", CATEGORY + "advanced",
                     slot(GROUP + "iconCache", "cacheItemIcons")),
             place(DEV_SECTION, CONFIG + DEV_SECTION,
-                    slot(CONFIG + DEV_SECTION, "hideDevElements", "localTesting", "fakeUpdateAvailable",
+                    slot(CONFIG + DEV_SECTION, "localTesting", "fakeUpdateAvailable",
                             "unrestrictedBannerPools", "textEditor", "bannerDrawDiagnostics")));
 
     // Layout builders

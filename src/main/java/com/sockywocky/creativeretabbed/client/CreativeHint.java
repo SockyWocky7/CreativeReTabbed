@@ -14,12 +14,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
@@ -27,7 +24,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.item.CreativeModeTab;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.CreativeTabsScreenPage;
 
 import com.sockywocky.creativeretabbed.AutoCombines;
@@ -85,13 +81,6 @@ public final class CreativeHint {
     private static final long SLIDE_MS = 320L;
     private static final int SLIDE_PX = 10;
 
-    // Dev buttons
-    private static final int DEV_X = 4;
-    private static final int DEV_Y = 4;
-    private static final int DEV_W = 96;
-    private static final int DEV_H = 16;
-    private static final int DEV_GAP = 2;
-
     // Types
     public enum Kind { EDIT_TAB, EDIT_SECTIONS, REVIEW_AUTO, REARRANGE }
 
@@ -101,11 +90,6 @@ public final class CreativeHint {
     private record Rect(int x, int y, int w, int h) {
         boolean inside(int screenW, int screenH) {
             return x >= EDGE && y >= EDGE && x + w <= screenW - EDGE && y + h <= screenH - EDGE;
-        }
-
-        boolean overlaps(Rect other) {
-            return x < other.x + other.w && x + w > other.x
-                    && y < other.y + other.h && y + h > other.y;
         }
 
         boolean contains(double px, double py) {
@@ -154,7 +138,6 @@ public final class CreativeHint {
     private static boolean forced;
     private static boolean pinned;
     private static boolean swallowRelease;
-    private static Rect devColumn;
     private static boolean menu;
     private static IndexPanelSkin.Rect litTarget;
 
@@ -464,7 +447,7 @@ public final class CreativeHint {
             int tipY = above ? top - 1 : bottom;
             int y = above ? tipY - TAIL_H - height + 1 : tipY + TAIL_H;
             Rect rect = new Rect(x, y, width, height);
-            if (!rect.inside(screen.width, screen.height) || (devColumn != null && !menu && rect.overlaps(devColumn))) {
+            if (!rect.inside(screen.width, screen.height)) {
                 continue;
             }
             List<Tail> tails = new ArrayList<>();
@@ -767,55 +750,23 @@ public final class CreativeHint {
         return true;
     }
 
-    // Dev buttons
-    public static void installDevButtons(ScreenEvent.Init.Post event, CreativeModeInventoryScreen screen) {
-        devColumn = null;
-        if (!DevMode.showsTools()) {
-            return;
-        }
-        Tooltip showTip = Tooltip.create(Component.translatable("creativeretabbed.devmode.hints.show.tooltip"));
-        int y = DEV_Y;
-        event.addListener(devButton("creativeretabbed.devmode.hints.tab", y, showTip, b -> forceShow(Kind.EDIT_TAB)));
-        y += DEV_H + DEV_GAP;
-        event.addListener(devButton("creativeretabbed.devmode.hints.sections", y, showTip,
-                b -> forceShow(Kind.EDIT_SECTIONS)));
-        y += DEV_H + DEV_GAP;
-        event.addListener(devButton("creativeretabbed.devmode.hints.auto", y, showTip,
-                b -> forceShow(Kind.REVIEW_AUTO)));
-        y += DEV_H + DEV_GAP;
-        GlassButton pin = GlassButton.of(pinLabel(), b -> {
-                    pinned = !pinned;
-                    shownAt = System.currentTimeMillis();
-                    b.setMessage(pinLabel());
-                })
-                .bounds(DEV_X, y, DEV_W, DEV_H)
-                .tooltip(Tooltip.create(Component.translatable("creativeretabbed.devmode.hints.pin.tooltip")))
-                .build();
-        event.addListener(pin);
-        y += DEV_H;
-        devColumn = new Rect(0, 0, DEV_X + DEV_W + CLEARANCE, y + CLEARANCE);
-    }
-
-    private static GlassButton devButton(String key, int y, Tooltip tooltip, Button.OnPress onPress) {
-        return GlassButton.of(Component.translatable(key), onPress)
-                .bounds(DEV_X, y, DEV_W, DEV_H)
-                .tooltip(tooltip)
-                .build();
-    }
-
-    private static Component pinLabel() {
-        return CommonComponents.optionNameValue(Component.translatable("creativeretabbed.devmode.hints.pin"),
-                CommonComponents.optionStatus(pinned));
-    }
-
-    private static void forceShow(Kind kind) {
+    static void preview(Kind kind) {
         dismiss();
         if (kind == Kind.REVIEW_AUTO) {
             showAuto();
         } else {
-            ResourceLocation selected = selectedTabId();
-            build(selected, kind == Kind.EDIT_SECTIONS);
+            build(selectedTabId(), kind == Kind.EDIT_SECTIONS);
         }
+        lastTab = selectedTabId();
         forced = true;
+    }
+
+    static boolean pinned() {
+        return pinned;
+    }
+
+    static void pin(boolean value) {
+        pinned = value;
+        shownAt = System.currentTimeMillis();
     }
 }

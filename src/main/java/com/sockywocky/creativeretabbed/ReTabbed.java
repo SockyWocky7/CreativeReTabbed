@@ -25,6 +25,7 @@ import com.sockywocky.creativeretabbed.client.CollapseSync;
 import com.sockywocky.creativeretabbed.client.ClientRegistries;
 import com.sockywocky.creativeretabbed.client.GridInvariants;
 import com.sockywocky.creativeretabbed.client.LiveColors;
+import com.sockywocky.creativeretabbed.client.LoadingWork;
 import com.sockywocky.creativeretabbed.client.SectionArt;
 import com.sockywocky.creativeretabbed.client.nativesections.ForeignSections;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
@@ -595,6 +596,7 @@ public class ReTabbed {
                 continue;
             }
             logUnplaced(parent, result);
+            LoadingWork.pulse();
             if (!result.changed()) {
                 continue;
             }
@@ -625,6 +627,10 @@ public class ReTabbed {
     }
 
     // Reconcile helpers
+    public static boolean tabsCurrent() {
+        return builtUnderCurrentParams(ClientRegistries.displayParams());
+    }
+
     private static boolean builtUnderCurrentParams(CreativeModeTab.ItemDisplayParameters params) {
         CreativeModeTab.ItemDisplayParameters cached = CreativeModeTabsAccessor.getCachedParameters();
         return params != null && cached != null
@@ -1165,6 +1171,7 @@ public class ReTabbed {
             } catch (RuntimeException | LinkageError e) {
                 GuardLog.report("could not refresh a creative search bar", e);
             }
+            LoadingWork.pulse();
         }
         PerfLog.end("refreshSearchTrees", start, count);
     }

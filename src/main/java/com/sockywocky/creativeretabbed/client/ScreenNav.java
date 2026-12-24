@@ -16,13 +16,19 @@ public final class ScreenNav {
 
     // Navigation
     public static void push(Screen from, Supplier<Screen> to) {
+        if (ScreenSwoosh.busy()) {
+            return;
+        }
         STACK.push(from);
         ScreenSwoosh.drill(to);
     }
 
     public static void back() {
+        if (ScreenSwoosh.busy()) {
+            return;
+        }
         Screen previous = STACK.poll();
-        ScreenSwoosh.surface(() -> previous);
+        ScreenSwoosh.surface(previous);
         if (previous == null || !ours(previous)) {
             STACK.clear();
         }

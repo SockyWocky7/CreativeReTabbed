@@ -122,6 +122,7 @@ public final class ItemLibrary {
             }
             out.add(new Entry(key.toString(), key.getNamespace(), name,
                     name.toLowerCase(Locale.ROOT), stack));
+            LoadingWork.pulse();
         }
         out.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
         all = List.copyOf(out);

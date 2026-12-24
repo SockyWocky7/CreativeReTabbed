@@ -1,7 +1,6 @@
 package com.sockywocky.creativeretabbed.client;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -31,9 +30,10 @@ public final class ScreenSwoosh {
     // Own package and arming grace
     private static final String OWN_PACKAGE = "com.sockywocky.creativeretabbed.";
     private static final long ARM_GRACE_MS = 750;
+    private static final long COPY_GRACE_MS = 250;
 
     // Phase
-    private enum Phase { IDLE, EXIT, ENTER_ARMED, ENTER }
+    private enum Phase { IDLE, EXIT, COPY, ENTER_ARMED, ENTER }
 
     // State
     private static Phase phase = Phase.IDLE;
@@ -43,18 +43,22 @@ public final class ScreenSwoosh {
     private static Supplier<Screen> pending;
     private static boolean swapScheduled;
     private static boolean fadeOnly;
+    private static boolean crossfade;
     private static int enterMs = ENTER_MS;
 
     private static boolean keepPanels;
+    private static Outgoing outgoing;
     private static List<SwooshPanels.Panel> fromPanels = List.of();
-    private static List<HeldPanel> heldPanels = List.of();
+    private static List<SwooshPanels.Panel> heldPanels = List.of();
 
-    private record HeldPanel(SwooshPanels.Panel rest, SwooshPanels.Panel drawn) {}
+    interface Outgoing {
+        void draw(GuiGraphics g, float opacity);
+    }
 
     private static GuiGraphics frame;
     private static float frameOffset;
     private static float frameOpacity = 1f;
-    private static HeldPanel contentPanel;
+    private static SwooshPanels.Panel contentPanel;
     private static boolean rawScissor;
     private static final List<Runnable> PINNED = new ArrayList<>();
 
@@ -89,11 +93,44 @@ public final class ScreenSwoosh {
     }
 
     public static void drill(Supplier<Screen> next) {
-        start(next, DEPTH_SIGN * FORWARD, DEPTH_VERTICAL, false);
+        if (!busy()) {
+            Screen to = next.get();
+            changeDepth(to, Minecraft.getInstance().screen, DEPTH_SIGN * FORWARD);
+        }
     }
 
-    public static void surface(Supplier<Screen> next) {
-        start(next, DEPTH_SIGN * BACK, DEPTH_VERTICAL, false);
+    public static void surface(Screen previous) {
+        changeDepth(previous, previous, DEPTH_SIGN * BACK);
+    }
+
+    private static void changeDepth(Screen next, Screen outer, int dir) {
+        if (busy() || startCrossfade(() -> next, outer)) {
+            return;
+        }
+        boolean cut = next instanceof SwooshPanels;
+        boolean keep = cut || next != null && Minecraft.getInstance().screen instanceof SwooshPanels;
+        start(() -> next, dir, DEPTH_VERTICAL, keep);
+        if (!busy()) {
+            return;
+        }
+        fadeOnly = keep;
+        if (cut) {
+            swap();
+        }
+    }
+
+    private static boolean startCrossfade(Supplier<Screen> next, Screen other) {
+        if (busy() || !enabled() || other == null || ours(other) || Minecraft.getInstance().screen == null) {
+            return false;
+        }
+        crossfade = true;
+        keepPanels = false;
+        enterMs = ENTER_MS;
+        pending = next;
+        swapScheduled = false;
+        phase = Phase.COPY;
+        started = System.currentTimeMillis();
+        return true;
     }
 
     // Reveal without a screen swap
@@ -101,11 +138,22 @@ public final class ScreenSwoosh {
         reveal(ENTER_MS);
     }
 
-    public static void reveal(int fadeMs) {
+    static void settle(int fadeMs, Outgoing loading) {
+        if (busy() || !enabled()) {
+            return;
+        }
+        reveal(fadeMs);
+        keepPanels = true;
+        outgoing = loading;
+    }
+
+    private static void reveal(int fadeMs) {
         if (busy() || !enabled()) {
             return;
         }
         enterMs = fadeMs;
+        crossfade = false;
+        outgoing = null;
         direction = DEPTH_SIGN * FORWARD;
         vertical = DEPTH_VERTICAL;
         fadeOnly = true;
@@ -132,8 +180,10 @@ public final class ScreenSwoosh {
         direction = dir;
         vertical = onYAxis;
         fadeOnly = false;
+        crossfade = false;
+        outgoing = null;
         fromPanels = keep ? panelsOf(Minecraft.getInstance().screen) : List.of();
-        keepPanels = !fromPanels.isEmpty();
+        keepPanels = keep;
         enterMs = ENTER_MS;
         pending = next;
         swapScheduled = false;
@@ -149,23 +199,56 @@ public final class ScreenSwoosh {
         long now = System.currentTimeMillis();
         long elapsed = now - started;
         if (phase == Phase.EXIT) {
-            if (!swapScheduled && elapsed >= EXIT_MS) {
-                swapScheduled = true;
-                Supplier<Screen> next = pending;
-                pending = null;
-                Minecraft.getInstance().tell(() -> {
-                    phase = Phase.ENTER_ARMED;
-                    started = System.currentTimeMillis();
-                    Minecraft.getInstance().setScreen(next.get());
-                });
+            if (elapsed >= EXIT_MS) {
+                swap();
+            }
+        } else if (phase == Phase.COPY) {
+            if (!swapScheduled && elapsed >= COPY_GRACE_MS) {
+                crossfade = false;
+                swap();
             }
         } else if (phase == Phase.ENTER_ARMED) {
             if (!ours(Minecraft.getInstance().screen) && elapsed >= ARM_GRACE_MS) {
-                phase = Phase.IDLE;
+                stop();
             }
         } else if (elapsed >= enterMs) {
-            phase = Phase.IDLE;
+            stop();
         }
+    }
+
+    private static void swap() {
+        if (swapScheduled) {
+            return;
+        }
+        swapScheduled = true;
+        Supplier<Screen> next = pending;
+        pending = null;
+        Minecraft.getInstance().tell(() -> {
+            phase = Phase.ENTER_ARMED;
+            started = System.currentTimeMillis();
+            Minecraft.getInstance().setScreen(next.get());
+        });
+    }
+
+    private static void stop() {
+        phase = Phase.IDLE;
+        crossfade = false;
+        outgoing = null;
+    }
+
+    public static void crossfadeFrame(GuiGraphics g) {
+        if (!crossfade) {
+            return;
+        }
+        if (phase == Phase.COPY) {
+            if (!swapScheduled) {
+                SwooshBackdrop.LAST_FRAME.capture(g);
+                swap();
+            }
+            return;
+        }
+        SwooshBackdrop.LAST_FRAME.cover(g, 1f - fade());
+        frameDrawn();
     }
 
     private static void frameDrawn() {
@@ -177,7 +260,7 @@ public final class ScreenSwoosh {
 
     // Screen ownership
     public static boolean appliesTo(Screen screen) {
-        return busy() && ours(screen);
+        return busy() && !crossfade && ours(screen);
     }
 
     private static boolean ours(Screen screen) {
@@ -198,18 +281,18 @@ public final class ScreenSwoosh {
         heldPanels = List.of();
         g.flush();
         if (captured) {
-            SwooshBackdrop.cover(g, 1f - frameOpacity);
+            SwooshBackdrop.BEHIND.cover(g, 1f - frameOpacity);
         }
         if (!PINNED.isEmpty()) {
             if (captured) {
-                SwooshBackdrop.capture(g);
+                SwooshBackdrop.BEHIND.capture(g);
             }
             List<Runnable> draws = List.copyOf(PINNED);
             PINNED.clear();
             draws.forEach(Runnable::run);
             g.flush();
             if (captured) {
-                SwooshBackdrop.cover(g, 1f - frameOpacity);
+                SwooshBackdrop.BEHIND.cover(g, 1f - frameOpacity);
             }
         }
         frameOffset = 0f;
@@ -229,16 +312,12 @@ public final class ScreenSwoosh {
         pinned(g, () -> g.renderTooltip(font, font.split(tip, 200), mouseX, mouseY));
     }
 
-    // Clipping to the held panels
-    public static void beginClip(GuiGraphics g, Screen screen) {
-        if (heldPanels.isEmpty() || !(screen instanceof SwooshPanels host)) {
+    public static void beginClip(GuiGraphics g) {
+        if (heldPanels.isEmpty() || frameOffset == 0f) {
             return;
         }
-        HeldPanel content = heldAt(host.swooshPanels().getLast());
-        if (content != null) {
-            clipTo(g, content);
-            contentPanel = content;
-        }
+        contentPanel = heldPanels.getLast();
+        clipTo(g, contentPanel);
     }
 
     public static void endClip(GuiGraphics g) {
@@ -250,22 +329,20 @@ public final class ScreenSwoosh {
     }
 
     static void inPanel(GuiGraphics g, int x, int y, int width, int height, Runnable draw) {
-        HeldPanel panel = frame == g && contentPanel != null ? heldAt(new SwooshPanels.Panel(x, y, width, height)) : null;
-        if (panel == null) {
+        if (frame != g || contentPanel == null || !holds(x, y, width, height)) {
             draw.run();
             return;
         }
         g.flush();
         g.disableScissor();
-        clipTo(g, panel);
+        clipTo(g, new SwooshPanels.Panel(x, y, width, height));
         draw.run();
         g.flush();
         g.disableScissor();
         clipTo(g, contentPanel);
     }
 
-    private static void clipTo(GuiGraphics g, HeldPanel panel) {
-        SwooshPanels.Panel p = panel.drawn();
+    private static void clipTo(GuiGraphics g, SwooshPanels.Panel p) {
         rawScissor(g, p.x() + 1, p.y() + 1, p.x() + p.width() - 1, p.y() + p.height() - 1);
     }
 
@@ -296,45 +373,27 @@ public final class ScreenSwoosh {
             return;
         }
         List<SwooshPanels.Panel> own = panelsOf(screen);
-        if (own.size() != fromPanels.size()) {
+        if (own.isEmpty()) {
             for (SwooshPanels.Panel p : fromPanels) {
                 GlassSkin.panel(g, p.x(), p.y(), p.width(), p.height(), 1f - opacity());
             }
             return;
         }
-        List<HeldPanel> held = new ArrayList<>();
-        float glide = phase == Phase.EXIT ? 1f : opacity();
-        for (int i = 0; i < own.size(); i++) {
-            SwooshPanels.Panel a = fromPanels.get(i);
-            SwooshPanels.Panel b = own.get(i);
-            int left = Math.round(Mth.lerp(glide, a.x(), b.x()));
-            int top = Math.round(Mth.lerp(glide, a.y(), b.y()));
-            int right = Math.round(Mth.lerp(glide, a.x() + a.width(), b.x() + b.width()));
-            int bottom = Math.round(Mth.lerp(glide, a.y() + a.height(), b.y() + b.height()));
-            GlassSkin.panel(g, left, top, right - left, bottom - top);
-            held.add(new HeldPanel(b, new SwooshPanels.Panel(left, top, right - left, bottom - top)));
+        for (SwooshPanels.Panel p : own) {
+            GlassSkin.panel(g, p.x(), p.y(), p.width(), p.height());
         }
-        heldPanels = held;
+        heldPanels = own;
+        if (outgoing != null) {
+            outgoing.draw(g, 1f - opacity());
+        }
     }
 
     static boolean holds(int x, int y, int width, int height) {
-        return heldAt(new SwooshPanels.Panel(x, y, width, height)) != null;
-    }
-
-    private static HeldPanel heldAt(SwooshPanels.Panel rest) {
-        for (HeldPanel p : heldPanels) {
-            if (p.rest().equals(rest)) {
-                return p;
-            }
-        }
-        return null;
+        return heldPanels.contains(new SwooshPanels.Panel(x, y, width, height));
     }
 
     private static List<SwooshPanels.Panel> panelsOf(Screen screen) {
-        if (!(screen instanceof SwooshPanels host)) {
-            return List.of();
-        }
-        return host.swooshPanels().stream().sorted(Comparator.comparingInt(SwooshPanels.Panel::x)).toList();
+        return screen instanceof SwooshPanels host ? host.swooshPanels() : List.of();
     }
 
     // Offsets

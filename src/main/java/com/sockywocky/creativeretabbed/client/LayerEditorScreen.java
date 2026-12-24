@@ -267,6 +267,11 @@ public class LayerEditorScreen extends ColorEditorScreen {
                 && (which == Config.Tour.BANNER_COLOR || !colorTour.running());
     }
 
+    void testFill(LayerDraft.Fill fill) {
+        layer().setFill(fill);
+        settled = true;
+    }
+
     // Mirror setup
     static LayerEditorScreen mirror(ResourceLocation id, Component name, String bannerRef, int width, int height) {
         LayerEditorScreen screen = new LayerEditorScreen(id, name, false);

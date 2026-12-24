@@ -69,6 +69,8 @@ final class MenuPopup {
     private Kind open;
     private long openedAt;
     private MenuTour.Rect box;
+    private boolean test;
+    private String testNotes;
 
     // Wrapped text cache
     private List<Row> rows = List.of();
@@ -128,8 +130,16 @@ final class MenuPopup {
         }
     }
 
-    void openWelcome() {
-        show(Kind.WELCOME);
+    void test(String notes, Kind... kinds) {
+        test = true;
+        testNotes = notes;
+        queue.clear();
+        queue.addAll(List.of(kinds));
+        show(queue.poll());
+    }
+
+    private String version() {
+        return test ? UpdateCheck.FAKE_VERSION : UpdateCheck.latestVersion();
     }
 
     private void show(Kind kind) {
@@ -144,12 +154,17 @@ final class MenuPopup {
 
     // Closing
     private void close() {
-        if (open == Kind.UPDATE && UpdateCheck.available()) {
-            Config.setUpdateSeen(UpdateCheck.latestVersion());
-        } else if (open == Kind.WELCOME) {
-            Config.setWelcomeSeen(true);
+        if (!test) {
+            if (open == Kind.UPDATE && UpdateCheck.available()) {
+                Config.setUpdateSeen(UpdateCheck.latestVersion());
+            } else if (open == Kind.WELCOME) {
+                Config.setWelcomeSeen(true);
+            }
         }
         show(queue.poll());
+        if (open == null) {
+            test = false;
+        }
     }
 
     // Input
@@ -252,7 +267,7 @@ final class MenuPopup {
         int left = x + PAD;
         int cursor = y + PAD;
         Component title = update
-                ? Component.translatable(KEY + "update.title", UpdateCheck.latestVersion())
+                ? Component.translatable(KEY + "update.title", version())
                 : Component.translatable(KEY + "welcome.title");
         text(g, font, title.getVisualOrderText(), KEY + (update ? "update.title" : "welcome.title"),
                 left, cursor, GlassSkin.headingColor());
@@ -343,7 +358,7 @@ final class MenuPopup {
 
     // Body text
     private void wrap(Font font, int width) {
-        String text = open == Kind.UPDATE ? UpdateCheck.changelog()
+        String text = open == Kind.UPDATE ? (test ? testNotes : UpdateCheck.changelog())
                 : Language.getInstance().getOrDefault(KEY + "welcome.body");
         if (text.isBlank()) {
             text = Language.getInstance().getOrDefault(KEY + "update.noChangelog");

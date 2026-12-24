@@ -81,12 +81,12 @@ public abstract class ScreenSwooshMixin {
         if (first) {
             creativeretabbed$captured = true;
             ScreenSwoosh.drawPanels(g, (Screen) (Object) this);
-            SwooshBackdrop.capture(g);
+            SwooshBackdrop.BEHIND.capture(g);
         }
         g.pose().popPose();
         g.flush();
         if (first) {
-            ScreenSwoosh.beginClip(g, (Screen) (Object) this);
+            ScreenSwoosh.beginClip(g);
         }
     }
 

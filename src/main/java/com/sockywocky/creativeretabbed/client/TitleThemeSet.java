@@ -62,19 +62,27 @@ public final class TitleThemeSet {
         return problems;
     }
 
+    Theme named(String id) {
+        if (id.equalsIgnoreCase("default")) {
+            return fallback;
+        }
+        for (Theme theme : themes) {
+            if (theme.id().equalsIgnoreCase(id)) {
+                return theme;
+            }
+        }
+        return null;
+    }
+
     // Picking the active theme
     public Theme active(LocalDate today) {
         if (!force.isEmpty()) {
             if (force.equalsIgnoreCase("none")) {
                 return null;
             }
-            if (force.equalsIgnoreCase("default")) {
-                return fallback;
-            }
-            for (Theme theme : themes) {
-                if (theme.id().equalsIgnoreCase(force)) {
-                    return theme;
-                }
+            Theme forced = named(force);
+            if (forced != null || force.equalsIgnoreCase("default")) {
+                return forced;
             }
         }
         MonthDay day = MonthDay.from(today);

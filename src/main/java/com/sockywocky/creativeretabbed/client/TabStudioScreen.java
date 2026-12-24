@@ -84,6 +84,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private int rowCount;
     private long primeStart;
     private boolean primeWorkDone;
+    private long holdLoadingMs;
 
     // Layout mode and sidebar
     private GlassSidebar sidebar;
@@ -141,6 +142,11 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
                         .target(this::firstUneditedRect)
                         .extra("studio.edit.unedited", "tab", this::firstUneditedName)
                         .onEnter(() -> list.reveal(firstUneditedIndex())));
+    }
+
+    TabStudioScreen testLoading(long millis) {
+        holdLoadingMs = millis;
+        return this;
     }
 
     // Demo hooks
@@ -207,15 +213,28 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     @Override
     protected void init() {
         if (!contentsPrimed && !priming) {
-            priming = true;
-            primeWorkDone = false;
-            primeStart = System.currentTimeMillis();
+            startLoading();
         }
         if (list != null) {
             listScroll = list.getScrollAmount();
         }
 
         initPanels();
+    }
+
+    private void startLoading() {
+        boolean inWorld = this.minecraft.level != null;
+        if (holdLoadingMs > 0 || (inWorld ? !ReTabbed.tabsCurrent() : ClientRegistries.needsPriming())) {
+            priming = true;
+            primeWorkDone = false;
+            primeStart = Util.getMillis();
+            return;
+        }
+        if (inWorld) {
+            ClientRegistries.ensureTabContents();
+        }
+        contentsPrimed = true;
+        openedMillis = System.currentTimeMillis();
     }
 
     // Panel layout
@@ -342,9 +361,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     // Panels held during menu switches
     @Override
     public List<SwooshPanels.Panel> swooshPanels() {
-        if (priming) {
-            return List.of();
-        }
         return List.of(new Panel(sidebarX, panelTop, sidebarW, panelBottom - panelTop),
                 new Panel(contentX, panelTop, contentW, panelBottom - panelTop));
     }
@@ -387,11 +403,18 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     // Priming and rebuilding rows
     private void advancePriming() {
-        if (this.minecraft.level != null) {
-            ClientRegistries.ensureTabContents();
-            primeWorkDone = true;
-        } else {
-            primeWorkDone = ClientRegistries.advancePrime(PRIME_BUDGET_NANOS);
+        if (this.minecraft.screen != this) {
+            return;
+        }
+        boolean done = true;
+        try {
+            if (this.minecraft.level != null) {
+                ClientRegistries.ensureTabContents();
+            } else {
+                done = ClientRegistries.advancePrime(PRIME_BUDGET_NANOS);
+            }
+        } finally {
+            primeWorkDone = done;
         }
         if (primeWorkDone) {
             rebuildList();
@@ -600,9 +623,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         if (!demo) {
             super.renderBackground(g, mouseX, mouseY, partialTick);
         }
-        if (!priming) {
-            GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
-        }
+        GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
     }
 
     @Override
@@ -664,20 +685,23 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     // Loading screen
     private void renderPriming(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        g.drawCenteredString(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
-        long elapsed = System.currentTimeMillis() - primeStart;
-        LoadingSpinner.renderCentered(g, 0, listTop, this.width, listBottom - listTop, elapsed);
-        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
-                this.width / 2, listTop + (listBottom - listTop) / 2 + LoadingSpinner.labelOffset(),
-                0xFF8A9AA8);
-        if (!primeWorkDone) {
-            advancePriming();
-        }
+        GlassSkin.panel(g, sidebarX, panelTop, sidebarW, panelBottom - panelTop);
         if (primeWorkDone) {
+            paintPriming(g, 1f);
+        } else {
+            LoadingWork.show(g, this, s -> paintPriming(s, 1f), this::advancePriming);
+        }
+        if (primeWorkDone && Util.getMillis() - primeStart >= holdLoadingMs) {
             priming = false;
             contentsPrimed = true;
             openedMillis = System.currentTimeMillis();
+            ScreenSwoosh.settle((int) FADE_MS, this::paintPriming);
         }
+    }
+
+    private void paintPriming(GuiGraphics g, float opacity) {
+        LoadingSpinner.renderLabeled(g, contentX + contentW / 2, (panelTop + panelBottom) / 2,
+                Util.getMillis() - primeStart, opacity);
     }
 
     // Search bar

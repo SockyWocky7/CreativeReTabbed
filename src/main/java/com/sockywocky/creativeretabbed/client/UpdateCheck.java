@@ -53,7 +53,7 @@ public final class UpdateCheck {
             String changelog) {}
 
     // Dev override version
-    private static final String FAKE_VERSION = "9.9.9";
+    static final String FAKE_VERSION = "9.9.9";
 
     // Queries
     public static boolean available() {
@@ -65,12 +65,12 @@ public final class UpdateCheck {
     }
 
     static String changelog() {
-        return latest != null ? changelog : fakeAvailable() ? fakeChangelog() : "";
+        return latest != null ? changelog : fakeAvailable() ? sampleNotes(40) : "";
     }
 
-    private static String fakeChangelog() {
+    static String sampleNotes(int lines) {
         StringBuilder out = new StringBuilder("### Added\n");
-        for (int i = 1; i <= 40; i++) {
+        for (int i = 1; i <= lines; i++) {
             out.append("- Sample change ").append(i).append(i % 5 == 0
                     ? " with enough extra text to wrap onto a second line in the popup\n" : "\n");
         }
@@ -87,6 +87,11 @@ public final class UpdateCheck {
             return;
         }
         RemoteFetch.startDaemon("creativeretabbed-update-check", UpdateCheck::sync, STARTED);
+    }
+
+    static void recheck() {
+        STARTED.set(false);
+        syncAsync();
     }
 
     private static void sync() {
@@ -152,6 +157,9 @@ public final class UpdateCheck {
 
     private static String fetch(String id, String installed) {
         String url = API + id + "/version";
+        if (RemoteFetch.offline()) {
+            return null;
+        }
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(8))

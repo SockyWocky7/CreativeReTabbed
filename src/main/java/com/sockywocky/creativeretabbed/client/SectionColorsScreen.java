@@ -58,7 +58,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Layout constants
     private static final int SEARCH_H = 18;
-    private static final int TRAY_SIZE = 12;
     private static final int HISTORY_GAP = 2;
     private static final int INFO_PAD = 8;
 
@@ -100,7 +99,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private final Screen parent;
     private final ModContainer container;
 
-    private final String emptyStateText = EMPTY_STATE_LINES[new Random().nextInt(EMPTY_STATE_LINES.length)];
+    private String emptyStateText = EMPTY_STATE_LINES[new Random().nextInt(EMPTY_STATE_LINES.length)];
 
     private ColorList list;
     private boolean orderDirty;
@@ -111,6 +110,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     // Loading and priming
     private static final long PRIME_BUDGET_NANOS = 10_000_000L;
     private boolean priming;
+    private long holdLoadingMs;
+    private boolean pretendEmpty;
     private boolean primeWorkDone;
     private long primeStart;
     private List<SectionCatalog.Entry> pendingOrder;
@@ -154,7 +155,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private boolean borrowed;
     private boolean returnFromEditor;
     private boolean leaving;
-    private DevTray devTray;
     // Panel bounds
     private int sidebarX;
     private int sidebarW;
@@ -305,14 +305,13 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (editor == null) {
             SetupHistory.record();
         }
-        if (ClientRegistries.needsPriming() && !priming) {
+        if ((ClientRegistries.needsPriming() || holdLoadingMs > 0) && !priming) {
             priming = true;
-            primeWorkDone = false;
-            primeStart = System.currentTimeMillis();
+            primeWorkDone = !ClientRegistries.needsPriming();
+            primeStart = Util.getMillis();
         }
 
         searchBox = null;
-        devTray = null;
         undoButton = null;
         redoButton = null;
 
@@ -344,40 +343,18 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         int listBottom = panelBottom - 4;
 
         if (infoPage == null) {
-            // Search box, history buttons and dev tray
+            // Search box and history buttons
             searchX = contentX + GlassSidebar.TIDY_PAD;
             searchY = panelTop + 8;
             headerRight = contentX + contentW - TIDY_ROW_END;
             int redoX = headerRight - SEARCH_H;
             int undoX = redoX - HISTORY_GAP - SEARCH_H;
-            int searchRight = undoX - MenuLayout.SPACE_WIDE
-                    - (DevMode.showsTools() ? TRAY_SIZE + MenuLayout.SPACE_WIDE : 0);
+            int searchRight = undoX - MenuLayout.SPACE_WIDE;
             searchW = Math.max(60, searchRight - searchX);
             buildSearchBox(searchX, searchY, searchW, SEARCH_H);
             undoButton = addRenderableWidget(historyButton(undoX, ToolGlyph.UNDO, "creativeretabbed.undo.tooltip", false));
             redoButton = addRenderableWidget(historyButton(redoX, ToolGlyph.REDO, "creativeretabbed.redo.tooltip", true));
             refreshHistoryButtons();
-            if (DevMode.showsTools()) {
-                devTray = new DevTray("organizer")
-                        .add(Component.translatable("creativeretabbed.banner.screenshot"),
-                                () -> screenshotSelected(false),
-                                () -> selectedEntry != null)
-                        .add(Component.translatable("creativeretabbed.banner.screenshot.text"),
-                                () -> screenshotSelected(true),
-                                () -> selectedEntry != null)
-                        .add(Component.translatable("creativeretabbed.banner.style.copy"),
-                                () -> ColorPickerScreen.copyStyleFrom(selectedEntry.id()),
-                                () -> selectedEntry != null)
-                        .add(Component.translatable("creativeretabbed.banner.style.paste"),
-                                () -> ColorPickerScreen.pasteStyleOnto(selectedEntry.id()),
-                                () -> selectedEntry != null
-                                        && ColorPickerScreen.hasCopiedStyle()
-                                        && ColorPickerScreen.styleEditable(selectedEntry.id()))
-                        .add(Component.translatable("creativeretabbed.devmode.previewWelcome"),
-                                popup::openWelcome);
-                devTray.layout(this.font, undoX - MenuLayout.SPACE_WIDE,
-                        searchY + (SEARCH_H - TRAY_SIZE) / 2, TRAY_SIZE);
-            }
         } else {
             // Info page contents
             int infoTop = panelTop + MenuLayout.HEADER_TEXT - 7;
@@ -394,7 +371,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         list = new ColorList(this.minecraft, contentW - 2, listBottom - listTop, listTop, TIDY_ROW_PITCH);
         list.setX(contentX + 1);
 
-        allEntries = new ArrayList<>(SectionCatalog.colorables());
+        allEntries = new ArrayList<>(catalog());
         noSections = allEntries.isEmpty();
         list.setEntries(filterEntries(allEntries, searchQuery));
         if (infoPage == null) {
@@ -550,9 +527,47 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         rebuildWidgets();
     }
 
+    // Dev scenarios
+    static SectionCatalog.Entry lastSelected() {
+        for (SectionCatalog.Entry entry : SectionCatalog.colorables()) {
+            if (!entry.parent() && entry.id().equals(lastSelectedId)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    SectionColorsScreen testLoading(long millis) {
+        holdLoadingMs = millis;
+        return this;
+    }
+
+    SectionColorsScreen testEmpty(int line) {
+        pretendEmpty = true;
+        emptyStateText = EMPTY_STATE_LINES[Math.floorMod(line, EMPTY_STATE_LINES.length)];
+        return this;
+    }
+
+    SectionColorsScreen testPane(Screen shown) {
+        pane = shown;
+        return this;
+    }
+
+    SectionColorsScreen testEditor(SectionCatalog.Entry entry, LayerDraft.Fill fill) {
+        editOnly(entry.id(), entry.id(), entry.name());
+        if (editor instanceof LayerEditorScreen layers) {
+            layers.testFill(fill);
+        }
+        return this;
+    }
+
     // Section lookups
+    private List<SectionCatalog.Entry> catalog() {
+        return pretendEmpty ? List.of() : SectionCatalog.colorables();
+    }
+
     private List<SectionCatalog.Entry> mainSections() {
-        List<SectionCatalog.Entry> source = allEntries.isEmpty() ? SectionCatalog.colorables() : allEntries;
+        List<SectionCatalog.Entry> source = allEntries.isEmpty() ? catalog() : allEntries;
         List<SectionCatalog.Entry> out = new ArrayList<>();
         for (SectionCatalog.Entry entry : source) {
             if (entry.parent()) {
@@ -610,16 +625,12 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private void sectionsChanged() {
         SetupHistory.record();
-        allEntries = new ArrayList<>(SectionCatalog.colorables());
+        allEntries = new ArrayList<>(catalog());
         noSections = allEntries.isEmpty();
         buildSidebar();
     }
 
     // Pane state helpers
-    private boolean devTrayLive() {
-        return devTray != null && !priming && pane == null && editor == null && infoPage == null;
-    }
-
     private boolean paneOpen() {
         return pane != null || editor != null || infoPage != null;
     }
@@ -755,17 +766,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                         () -> openInfo(InfoPane.Kind.BUGS))
                 .active(() -> infoPage == InfoPane.Kind.BUGS));
 
-        if (DevMode.showsTools()) {
-            rows.add(GlassSidebar.Row.of(
-                            Component.translatable("creativeretabbed.colors.sidebar.assignBanners"),
-                            () -> ScreenNav.push(this, BannerAssignmentScreen::new))
-                    .trailing(() -> Component.translatable("creativeretabbed.colors.sidebar.dev")));
-            rows.add(GlassSidebar.Row.of(
-                            Component.translatable("creativeretabbed.colors.sidebar.replayHints"),
-                            this::replayHints)
-                    .tooltip(Component.translatable("creativeretabbed.colors.sidebar.replayHints.tooltip"))
-                    .trailing(() -> Component.translatable("creativeretabbed.colors.sidebar.dev")));
-        }
         sidebar.setBounds(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
     }
 
@@ -885,6 +885,28 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         super.removed();
     }
 
+    // Loading screen
+    private void advancePriming() {
+        if (this.minecraft.screen != this) {
+            return;
+        }
+        boolean done = true;
+        try {
+            done = ClientRegistries.advancePrime(PRIME_BUDGET_NANOS);
+        } finally {
+            primeWorkDone = done;
+        }
+    }
+
+    private void paintPriming(GuiGraphics g) {
+        g.drawCenteredString(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
+        LoadingSpinner.renderCentered(g, 0, listAreaTop, this.width, listAreaBottom - listAreaTop,
+                Util.getMillis() - primeStart);
+        g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
+                this.width / 2, listAreaTop + (listAreaBottom - listAreaTop) / 2 + LoadingSpinner.labelOffset(),
+                MenuSkin.tint(0xFF8A9AA8));
+    }
+
     // Rendering
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
@@ -896,27 +918,23 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     @Override
     public void render(GuiGraphics g, int realMouseX, int realMouseY, float partialTick) {
-        boolean overTray = (devTrayLive() && devTray.covers(realMouseX, realMouseY))
-                || popup.isOpen() || tour.covers(realMouseX, realMouseY)
+        boolean covered = popup.isOpen() || tour.covers(realMouseX, realMouseY)
                 || (editor != null && editor.tourCovers(realMouseX, realMouseY))
                 || (pane instanceof EmbeddedPane p && p.tourCovers(realMouseX, realMouseY));
-        int mouseX = overTray ? -1 : realMouseX;
-        int mouseY = overTray ? -1 : realMouseY;
+        int mouseX = covered ? -1 : realMouseX;
+        int mouseY = covered ? -1 : realMouseY;
 
         if (priming) {
             renderBackground(g, mouseX, mouseY, partialTick);
-            g.drawCenteredString(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
-            long elapsed = System.currentTimeMillis() - primeStart;
-            LoadingSpinner.renderCentered(g, 0, listAreaTop, this.width, listAreaBottom - listAreaTop, elapsed);
-            g.drawCenteredString(this.font, Component.translatable("creativeretabbed.tabs.loading"),
-                    this.width / 2, listAreaTop + (listAreaBottom - listAreaTop) / 2 + LoadingSpinner.labelOffset(),
-                    MenuSkin.tint(0xFF8A9AA8));
             if (!primeWorkDone) {
-                primeWorkDone = ClientRegistries.advancePrime(PRIME_BUDGET_NANOS);
-            }
-            if (primeWorkDone) {
-                priming = false;
-                rebuildWidgets();
+                LoadingWork.show(g, this, this::paintPriming, this::advancePriming);
+            } else {
+                paintPriming(g);
+                if (Util.getMillis() - primeStart >= holdLoadingMs) {
+                    holdLoadingMs = 0;
+                    priming = false;
+                    rebuildWidgets();
+                }
             }
             return;
         }
@@ -993,9 +1011,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         }
 
         renderArrows(g, mouseX, mouseY, delta);
-        if (devTrayLive()) {
-            devTray.render(g, this.font, realMouseX, realMouseY);
-        }
         renderPrompts(g, realMouseX, realMouseY);
 
         if (popupEntry != null) {
@@ -1287,7 +1302,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (popup.mouseScrolled(scrollY)) {
             return true;
         }
-        if ((devTrayLive() && devTray.covers(mouseX, mouseY)) || tour.covers(mouseX, mouseY)
+        if (tour.covers(mouseX, mouseY)
                 || (editor != null && editor.tourCovers(mouseX, mouseY))
                 || (pane instanceof EmbeddedPane p && p.tourCovers(mouseX, mouseY))) {
             return true;
@@ -1316,13 +1331,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return false;
         }
 
-        // Popup, tour and dev tray clicks
+        // Popup and tour clicks
         if (popup.mouseClicked(mouseX, mouseY, button) || tour.mouseClicked(mouseX, mouseY, button)
                 || (editor != null && editor.tourClicked(mouseX, mouseY, button))
                 || (pane instanceof EmbeddedPane p && p.tourClicked(mouseX, mouseY, button))) {
-            return true;
-        }
-        if (devTrayLive() && devTray.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
 
@@ -1541,7 +1553,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (HubHosts.settle()) {
             regroup();
         }
-        allEntries = new ArrayList<>(SectionCatalog.colorables());
+        allEntries = new ArrayList<>(catalog());
         recomposeOnLeave = true;
         orderDirty = false;
         pendingOrder = null;
@@ -1579,33 +1591,25 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         ReTabbed.refreshTabLayout(ClientRegistries.displayParams());
     }
 
-    // Screenshots and hints
+    // Screenshots
     public void quickScreenshot(boolean textOnly) {
         if (editor != null) {
             editor.quickScreenshot(textOnly);
         } else if (selectedEntry != null) {
-            screenshotSelected(textOnly);
+            screenshot(selectedEntry, textOnly);
         }
     }
 
-    private void screenshotSelected(boolean textOnly) {
-        SectionCatalog.Entry entry = selectedEntry;
-        if (entry == null) {
-            return;
-        }
-        Consumer<GuiGraphics> draw = g -> SectionBanner.drawResolved(g, this.font, -1, -1, entry.id(), entry.name());
+    static void screenshot(SectionCatalog.Entry entry, boolean textOnly) {
+        Font font = Minecraft.getInstance().font;
+        Consumer<GuiGraphics> draw = g -> SectionBanner.drawResolved(g, font, -1, -1, entry.id(), entry.name());
         String label = entry.name().getString();
         if (textOnly) {
             BannerScreenshot.captureText(SectionBanner.WIDTH, SectionBanner.HEIGHT, label,
-                    SectionBanner.screenshotTextBox(this.font, -1, -1, entry.id(), entry.name()), draw);
+                    SectionBanner.screenshotTextBox(font, -1, -1, entry.id(), entry.name()), draw);
         } else {
             BannerScreenshot.capture(SectionBanner.WIDTH, SectionBanner.HEIGHT, label, draw);
         }
-    }
-
-    private void replayHints() {
-        CreativeHint.replay();
-        Feedback.info(Component.translatable("creativeretabbed.colors.sidebar.replayHints.done"));
     }
 
     // Stale sections

@@ -210,6 +210,7 @@ public final class MenuTour {
     private static Config.Tour keepOnLeave;
     private static int generation;
     private static boolean suppressed;
+    private static Config.Tour testing;
 
     // Instance state
     private final Config.Tour tour;
@@ -219,6 +220,7 @@ public final class MenuTour {
     private boolean checked;
     private int checkedGeneration;
     private boolean skipAsk;
+    private boolean testRun;
     private int page = -1;
     private long enteredAt;
     private long advanceAt;
@@ -247,7 +249,8 @@ public final class MenuTour {
         layout = null;
         primary = null;
         secondary = null;
-        Config.setTourState(tour, Config.TourState.NEW);
+        save(Config.TourState.NEW);
+        endTest();
         checked = false;
     }
 
@@ -329,6 +332,24 @@ public final class MenuTour {
         Config.resetTours();
     }
 
+    // Dev runs
+    static void test(Config.Tour which) {
+        testing = which;
+    }
+
+    private void save(Config.TourState state) {
+        if (!testRun) {
+            Config.setTourState(tour, state);
+        }
+    }
+
+    private void endTest() {
+        if (testRun) {
+            testRun = false;
+            testing = null;
+        }
+    }
+
     // Replaying from the menu
     void replay() {
         hints.remove(tour);
@@ -351,6 +372,7 @@ public final class MenuTour {
         layout = null;
         primary = null;
         secondary = null;
+        endTest();
     }
 
     boolean covers(double mouseX, double mouseY) {
@@ -369,6 +391,21 @@ public final class MenuTour {
 
     // Start and page navigation
     private void maybeStart() {
+        if (testing != null) {
+            if (testing == tour && !testRun && page < 0 && ready.getAsBoolean()) {
+                testRun = true;
+                skipAsk = false;
+                checked = true;
+                checkedGeneration = generation;
+                int first = nextShown(0, 1);
+                if (first < 0) {
+                    endTest();
+                } else {
+                    enter(first);
+                }
+            }
+            return;
+        }
         if (suppressed || (checked && checkedGeneration == generation) || page >= 0 || pages.isEmpty()
                 || !ready.getAsBoolean()) {
             return;
@@ -456,20 +493,21 @@ public final class MenuTour {
     }
 
     private void accept() {
-        Config.setTourState(tour, Config.TourState.YES);
+        save(Config.TourState.YES);
         go(1);
     }
 
     private void decline() {
-        Config.setTourState(tour, Config.TourState.NO);
+        save(Config.TourState.NO);
         finish();
     }
 
     // Finishing
     private void finish() {
         if (page >= 0 && kindAt(page) == Kind.ASK) {
-            Config.setTourState(tour, Config.TourState.NO);
+            save(Config.TourState.NO);
         }
+        endTest();
         page = -1;
         layout = null;
         primary = null;

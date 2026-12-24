@@ -21,9 +21,19 @@ public final class RemoteFetch {
 
     // State
     private static final AtomicBoolean NETWORK_FAILURE_LOGGED = new AtomicBoolean();
+    private static volatile boolean offline;
 
     // Construction
     private RemoteFetch() {}
+
+    // Dev outage switch
+    static boolean offline() {
+        return offline;
+    }
+
+    static void setOffline(boolean value) {
+        offline = value;
+    }
 
     // Failure logging
     public static void logNetworkFailure(String what, Object target, Throwable e) {
@@ -95,6 +105,9 @@ public final class RemoteFetch {
 
     // Manifest fetching
     public static FetchResult fetchManifest(HttpClient client, String url, String etag, String logContext) {
+        if (offline) {
+            return null;
+        }
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(8))
@@ -129,6 +142,9 @@ public final class RemoteFetch {
 
     // Image downloads
     static boolean downloadPng(HttpClient client, String url, Path target, String label) {
+        if (offline) {
+            return false;
+        }
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(8))
