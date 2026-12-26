@@ -190,6 +190,7 @@ public final class DevPage {
                 action("Update, No Notes", () -> popup.test("", MenuPopup.Kind.UPDATE)),
                 action("Update, Then Thank-You", () -> popup.test(UpdateCheck.sampleNotes(3),
                         MenuPopup.Kind.UPDATE, MenuPopup.Kind.WELCOME)),
+                action("Clear Cache Warning", () -> popup.test("", MenuPopup.Kind.CLEAR_CACHE)),
                 action("Success Message", () -> Feedback.applied(Component.literal("Saved"))),
                 action("Error Message", () -> Feedback.error(Component.literal("Something went wrong"))),
                 action("Long Message", () -> Feedback.error(Component.literal(

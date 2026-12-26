@@ -26,7 +26,6 @@ public class ItemGridWidget extends AbstractWidget {
     // Constants
     public static final int CELL = 18;
     private static final int INSET = 1;
-    private static final int EDGE_FADE = 12;
     private static final long SLIDE_MS = 130;
     private static final long FADE_MS = 150;
     static final int HOVER = (0x55 << 24) | (GlassSkin.DEFAULT_ACCENT_LIT & 0x00FFFFFF);
@@ -405,16 +404,8 @@ public class ItemGridWidget extends AbstractWidget {
 
     // Edge fades and scrollbar
     private void renderEdgeFades(GuiGraphics g) {
-        int x1 = this.getX();
-        int x2 = this.getX() + this.width;
-        int top = this.getY();
-        int bottom = this.getY() + this.height;
-        if (scrollRow > 0) {
-            g.fillGradient(RenderType.guiOverlay(), x1, top, x2, top + EDGE_FADE, 0x90000000, 0x00000000, 0);
-        }
-        if (scrollRow < maxScrollRow()) {
-            g.fillGradient(RenderType.guiOverlay(), x1, bottom - EDGE_FADE, x2, bottom, 0x00000000, 0x90000000, 0);
-        }
+        ScrollEdge.fades(g, this.getX(), this.getY(), this.width, this.height, glideTopPx,
+                maxScrollRow() * CELL - glideTopPx);
     }
 
     // Scrollbar

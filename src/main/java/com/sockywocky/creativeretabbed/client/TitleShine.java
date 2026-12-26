@@ -8,12 +8,12 @@ import com.sockywocky.creativeretabbed.Config;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.FormattedCharSequence;
 
 final class TitleShine {
 
     // Constants
-    private static final long START_DELAY_MS = 1500L;
     private static final long PERIOD_MS = 5000L;
     private static final long SWEEP_MS = 650L;
     private static final int SLICES = 7;
@@ -23,6 +23,7 @@ final class TitleShine {
     private static final float HALO_ALPHA = 56.1f;
     private static final float CORE_ALPHA = 229.5f;
     private static final float WHITE_MIX = 0.65f;
+    private static final float HALO_ACCENT = 0.5f;
     private static final int MIN_ALPHA = 8;
 
     // Construction
@@ -33,26 +34,21 @@ final class TitleShine {
 
     // Drawing lines
     static void draw(GuiGraphics g, Font font, List<FormattedCharSequence> lines, int x, int y, int lineGap,
-            int color, boolean shadow, long sinceOpen) {
+            int color, boolean shadow) {
         int textY = y;
         for (FormattedCharSequence line : lines) {
             g.drawString(font, line, x, textY, color, shadow);
-            glint(g, font, line, x, textY, color, sinceOpen);
+            glint(g, font, line, x, textY, color);
             textY += lineGap;
         }
     }
 
     // Sweep rendering
-    static void glint(GuiGraphics g, Font font, FormattedCharSequence line, int x, int y, int color,
-            long sinceOpen) {
+    static void glint(GuiGraphics g, Font font, FormattedCharSequence line, int x, int y, int color) {
         if (!Config.animOn(Config.ANIM_TITLE_GLINT)) {
             return;
         }
-        long since = sinceOpen - START_DELAY_MS;
-        if (since < 0) {
-            return;
-        }
-        long phase = since % PERIOD_MS;
+        long phase = System.currentTimeMillis() % PERIOD_MS;
         if (phase >= SWEEP_MS) {
             return;
         }
@@ -87,6 +83,7 @@ final class TitleShine {
     private static void sweep(GuiGraphics g, Font font, List<Letter> letters, int x, int y, float center,
             float half) {
         int cursor = x;
+        int accent = GlassSkin.accent();
         for (Letter letter : letters) {
             int w = letter.width();
             float distance = Math.abs(cursor + w / 2f - center) / half;
@@ -94,7 +91,8 @@ final class TitleShine {
                 float strength = (float) Math.pow(Math.cos(distance * Math.PI / 2.0), 4.0);
                 int halo = Math.round(HALO_ALPHA * strength);
                 if (halo >= MIN_ALPHA) {
-                    int haloColor = (halo << 24) | letter.tint();
+                    int edge = FastColor.ARGB32.lerp(HALO_ACCENT, 0xFF000000 | letter.tint(), 0xFF000000 | accent);
+                    int haloColor = (halo << 24) | (edge & 0xFFFFFF);
                     g.drawString(font, letter.glyph(), cursor - 1, y, haloColor, false);
                     g.drawString(font, letter.glyph(), cursor + 1, y, haloColor, false);
                     g.drawString(font, letter.glyph(), cursor, y - 1, haloColor, false);

@@ -177,8 +177,6 @@ public final class MenuTour {
 
     // Constants
     private static final String KEY = ReTabbed.MODID + ".tour.";
-    private static final long DRAWN_WINDOW_MS = 250;
-    private static long drawnAt;
     private static final float Z = 360f;
     private static final int W = 168;
     private static final int W_MODAL = 210;
@@ -563,12 +561,6 @@ public final class MenuTour {
         return true;
     }
 
-    public static void scrolled(double amount) {
-        if (System.currentTimeMillis() - drawnAt < DRAWN_WINDOW_MS) {
-            GlassDropdown.pushSweep(amount);
-        }
-    }
-
     // Rendering
     void render(GuiGraphics g, Font font, int screenW, int screenH, int mouseX, int mouseY) {
         maybeStart();
@@ -584,7 +576,6 @@ public final class MenuTour {
         }
         layout = layout(font, screenW, screenH);
         Layout l = layout;
-        drawnAt = System.currentTimeMillis();
         g.pose().pushPose();
         g.pose().translate(0f, 0f, Z);
         g.setColor(1f, 1f, 1f, l.alpha());

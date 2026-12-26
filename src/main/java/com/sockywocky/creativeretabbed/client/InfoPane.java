@@ -56,6 +56,8 @@ final class InfoPane {
     private int creditsPage;
     private final double[] pageScroll = new double[2];
     private Set<String> creditSource;
+    private List<CreditsCatalog.Entry> creditEntries = List.of();
+    private String search = "";
     private int previewPx = 1;
     private int titleInset;
 
@@ -101,10 +103,30 @@ final class InfoPane {
         return hoverTip;
     }
 
+    // Credits search
+    void search(String text) {
+        if (text.equals(search)) {
+            return;
+        }
+        search = text;
+        resetScroll();
+        if (kind == Kind.CREDITS) {
+            rows.clear();
+            addCreditRows();
+            layout(font);
+        }
+    }
+
     // Credits rows
     private void buildCredits() {
         boolean textPage = creditsPage == 1;
         creditSource = textPage ? RemoteBoxTextures.availableFilenames() : RemoteBanners.availableFilenames();
+        creditEntries = textPage ? CreditsCatalog.textBannerRows() : CreditsCatalog.rows();
+        addCreditRows();
+    }
+
+    private void addCreditRows() {
+        boolean textPage = creditsPage == 1;
         rows.add(Row.intro(Component.translatable(textPage
                         ? "creativeretabbed.colors.textBannerCredits.description"
                         : "creativeretabbed.colors.credits.description")
@@ -113,11 +135,14 @@ final class InfoPane {
                 Component.translatable("creativeretabbed.settings.credits.discordLink"),
                 () -> openLink(Links.DISCORD)));
 
-        List<CreditsCatalog.Entry> entries = textPage ? CreditsCatalog.textBannerRows() : CreditsCatalog.rows();
-        if (entries.isEmpty()) {
-            rows.add(Row.note(Component.translatable(textPage
+        List<CreditsCatalog.Entry> entries = CreditsCatalog.matching(creditEntries, search);
+        if (creditEntries.isEmpty()) {
+            rows.add(Row.centeredNote(Component.translatable(textPage
                     ? "creativeretabbed.colors.textBannerCredits.empty"
                     : "creativeretabbed.colors.credits.empty"), GlassSkin.bodyTextColor()));
+        } else if (entries.isEmpty()) {
+            rows.add(Row.centeredNote(Component.translatable("creativeretabbed.settings.empty"),
+                    GlassSkin.bodyTextColor()));
         } else {
             addCreditEntries(entries, textPage);
         }
@@ -197,8 +222,8 @@ final class InfoPane {
             }
             y += row.height + (row.kind == RowKind.HEADER ? 0 : ROW_GAP);
         }
-        bar.content(y);
-        bar.bounds(x + width - 4 - Scrollbar.WIDTH, top, bottom - top);
+        bar.content(y + ScrollEdge.PAD);
+        bar.bounds(x + width - 1 - Scrollbar.WIDTH, top, bottom - top);
     }
 
     private void layoutIntro(Font font, Row row, int available) {
@@ -226,7 +251,8 @@ final class InfoPane {
 
     // Hit rectangles
     private int[] introLink(Font font, Row row, int rowX, int y) {
-        return new int[] {rowX + PAD_X + row.linkOffset, y + row.linkLine * LINE_H - 1, font.width(row.link),
+        int lineWidth = row.linkOffset + font.width(row.link);
+        return new int[] {rowX + (rowWidth() - lineWidth) / 2 + row.linkOffset, y + row.linkLine * LINE_H - 1, font.width(row.link),
                 LINE_H};
     }
 
@@ -282,6 +308,7 @@ final class InfoPane {
         if (kind == Kind.CREDITS) {
             renderTabs(g, font, mouseX, mouseY);
         }
+        bar.fades(g, x + 1, width - 2);
         bar.render(g, mouseX, mouseY);
     }
 
@@ -303,10 +330,15 @@ final class InfoPane {
     }
 
     private void renderNote(GuiGraphics g, Font font, Row row, int rowX, int y) {
-        int textY = y;
-        for (FormattedCharSequence line : row.description) {
-            g.drawString(font, line, rowX + PAD_X, textY, row.color, GlassSkin.shadow());
-            textY += LINE_H;
+        for (int i = 0; i < row.description.size(); i++) {
+            FormattedCharSequence line = row.description.get(i);
+            int lineX = rowX + PAD_X;
+            if (row.centered) {
+                boolean besideLink = row.kind == RowKind.INTRO && i == row.linkLine;
+                int lineWidth = besideLink ? row.linkOffset + font.width(row.link) : font.width(line);
+                lineX = rowX + (rowWidth() - lineWidth) / 2;
+            }
+            g.drawString(font, line, lineX, y + i * LINE_H, row.color, GlassSkin.shadow());
         }
     }
 
@@ -487,6 +519,7 @@ final class InfoPane {
         int linkLine;
         int linkOffset;
         int color;
+        boolean centered;
         List<FormattedCharSequence> description = List.of();
         int y;
         int height;
@@ -511,9 +544,16 @@ final class InfoPane {
             return row;
         }
 
+        static Row centeredNote(Component text, int color) {
+            Row row = note(text, color);
+            row.centered = true;
+            return row;
+        }
+
         static Row intro(Component text, Component link, Runnable action) {
             Row row = new Row(RowKind.INTRO, text, null, action, false);
             row.link = link;
+            row.centered = true;
             row.color = GlassSkin.bodyTextColor();
             return row;
         }

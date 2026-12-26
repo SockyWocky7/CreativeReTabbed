@@ -17,6 +17,7 @@ final class GlassArrow {
     private static final float SECONDS = 0.16f;
     private static final float DRIFT = 4f;
     private static final float REST_ALPHA = 0.55f;
+    private static final float HOVER_TINT = 0.4f;
 
     // State
     private static final float[] EDGE_EXPAND = new float[2];
@@ -55,12 +56,12 @@ final class GlassArrow {
         int side = right ? 1 : 0;
         float at = approach(EDGE_EXPAND[side], hovered, delta);
         EDGE_EXPAND[side] = at;
-        ScreenSwoosh.edgeArrow(g, right, (canvas, opacity) -> paint(canvas, x, y, right, at, hint, opacity));
+        ScreenSwoosh.edgeArrow(g, right, (canvas, opacity) -> paint(canvas, x, y, right, at, hint, opacity, true));
     }
 
     void render(GuiGraphics g, int x, int y, boolean right, boolean hovered, float delta) {
         expand = approach(expand, hovered, delta);
-        paint(g, x, y, right, expand, 0f, 1f);
+        paint(g, x, y, right, expand, 0f, 1f, false);
     }
 
     private static float approach(float expand, boolean hovered, float delta) {
@@ -72,11 +73,14 @@ final class GlassArrow {
         return expand < target ? Math.min(target, expand + step) : Math.max(target, expand - step);
     }
 
-    private static void paint(GuiGraphics g, int x, int y, boolean right, float expand, float hint, float opacity) {
+    private static void paint(GuiGraphics g, int x, int y, boolean right, float expand, float hint, float opacity,
+            boolean tinted) {
         float eased = expand * expand * (3f - 2f * expand);
         float drift = eased * DRIFT;
         float alpha = REST_ALPHA + (1f - REST_ALPHA) * Math.max(eased, hint);
-        int color = MenuSkin.mixColor(GlassSkin.bodyTextColor(), GlassSkin.titleTextColor(), eased);
+        int lit = tinted ? MenuSkin.mixColor(GlassSkin.titleTextColor(), GlassSkin.accent(), HOVER_TINT)
+                : GlassSkin.titleTextColor();
+        int color = MenuSkin.mixColor(GlassSkin.bodyTextColor(), lit, eased);
         if (hint > 0f) {
             color = MenuSkin.mixColor(color, GlassSkin.accentBright(), hint * 0.85f);
         }

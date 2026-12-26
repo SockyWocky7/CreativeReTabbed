@@ -7,6 +7,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 
 import com.google.gson.Gson;
@@ -78,6 +79,39 @@ public final class CreditsCatalog {
             }
         }
         return out;
+    }
+
+    // Searching by author or banner name
+    static List<Entry> matching(List<Entry> entries, String query) {
+        String needle = searchable(query);
+        if (needle.isEmpty()) {
+            return entries;
+        }
+        List<Entry> out = new ArrayList<>();
+        Entry author = null;
+        boolean wholeAuthor = false;
+        for (Entry entry : entries) {
+            if (entry.header()) {
+                author = entry;
+                wholeAuthor = searchable(entry.label()).contains(needle);
+            } else if (wholeAuthor || searchable(bannerName(entry.filename())).contains(needle)) {
+                if (author != null) {
+                    out.add(author);
+                    author = null;
+                }
+                out.add(entry);
+            }
+        }
+        return out;
+    }
+
+    private static String searchable(String text) {
+        return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("[\\s_-]+", "");
+    }
+
+    private static String bannerName(String filename) {
+        int dot = filename == null ? -1 : filename.lastIndexOf('.');
+        return dot > 0 ? filename.substring(0, dot) : filename;
     }
 
     // Source conversion

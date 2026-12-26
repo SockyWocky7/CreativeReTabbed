@@ -164,6 +164,11 @@ public final class Scrollbar {
         return true;
     }
 
+    void fades(GuiGraphics g, int x, int areaW) {
+        double at = scroll.displayed();
+        ScreenSwoosh.still(g, () -> ScrollEdge.fades(g, x, top, areaW, trackH, at, max() - at));
+    }
+
     // Rendering
     public void render(GuiGraphics g, int mouseX, int mouseY) {
         if (!scrollable()) {

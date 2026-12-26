@@ -73,6 +73,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private static final int SWATCH_W = 12;
     private static final int LIST_BUTTON_W = 84;
     private static final int DEV_CELL_H = 20;
+    private static final int CLEAR_BUTTON_W = 56;
 
 
 
@@ -85,7 +86,15 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     // Pages and row kinds
     private enum Page { SETTINGS, CREDITS, BUGS }
 
-    private enum RowKind { HEADER, CARD, AUTO, DEV }
+    private enum RowKind { HEADER, CARD, AUTO, DEV, CLEAR_CACHE }
+
+    // Clear cache card
+    private static final Component CLEAR_CACHE_GROUP =
+            Component.translatable("creativeretabbed.settings.group.bannerCache");
+    private static final Component CLEAR_CACHE =
+            Component.translatable("creativeretabbed.colors.credits.clearCache");
+    private static final Component CLEAR_CACHE_TEXT =
+            Component.translatable("creativeretabbed.colors.credits.clearCache.tooltip");
 
     // Indent and colors
     private static final int AUTO_INDENT = 14;
@@ -156,7 +165,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 .title(this.title)
                 .theme("settings")
                 .shine(true)
-                .onUpdate(popup::openUpdate)
                 .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                         Component.translatable("creativeretabbed.settings.openFolder"));
     }
@@ -194,9 +202,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         sidebarX = SIDE_GUTTER;
         contentX = sidebarX + sidebarW + PANEL_GAP;
 
-        listTop = panelY + SEARCH_H + MenuLayout.SPACE_WIDE * 2;
-        listBottom = panelY + panelH - 4;
-        bar.bounds(contentX + contentW - 4 - Scrollbar.WIDTH, listTop, listBottom - listTop);
+        listTop = panelY + GlassSidebar.TIDY_HEADER_H + 1;
+        listBottom = panelY + panelH - 1;
+        bar.bounds(contentX + contentW - 1 - Scrollbar.WIDTH, listTop, listBottom - listTop);
 
         int searchW = Math.max(60, contentW - 16 - RESET_W - MenuLayout.SPACE_WIDE);
         searchBox = new EditBox(this.font, contentX + 26, panelY + 13, Math.max(40, searchW - 24), SEARCH_H,
@@ -208,6 +216,10 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         searchBox.setResponder(value -> {
             if (!value.equals(query)) {
                 query = value;
+                if (page == Page.CREDITS) {
+                    infoPane.search(value);
+                    return;
+                }
                 lastQuery = value;
                 if (!value.trim().isEmpty()) {
                     page = Page.SETTINGS;
@@ -233,8 +245,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             }).active(() -> page == Page.SETTINGS && selected == index && query.trim().isEmpty()));
         }
         sidebar.rows().add(GlassSidebar.Row.gap());
-        sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits.clearCache"),
-                RemoteCache::clearAllReporting));
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.tour.replay"),
                 AllSettingsScreen::replayTours)
                 .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));
@@ -255,6 +265,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             infoPane.resetScroll();
             rebuild();
         }).active(() -> page == Page.BUGS));
+        sidebar.rows().add(GlassSidebar.Row.update(popup::openUpdate));
         sidebar.rows().add(GlassSidebar.Row.gap());
         GlassSidebar.Row discord = GlassSidebar.Row.of(Component.translatable("creativeretabbed.settings.discord"),
                 () -> Util.getPlatform().openUri(Links.DISCORD)).external();
@@ -324,10 +335,14 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         if (!searchBox.getValue().equals(query)) {
             searchBox.setValue(query);
         }
+        searchBox.setHint(Component.translatable(page == Page.CREDITS
+                ? "creativeretabbed.settings.credits.search"
+                : "creativeretabbed.settings.search"));
         if (page == Page.SETTINGS) {
             buildSettings();
         } else {
             infoPane.setBounds(contentX, listTop, contentW, listBottom - listTop);
+            infoPane.search(page == Page.CREDITS ? query : "");
             infoPane.build(page == Page.CREDITS ? InfoPane.Kind.CREDITS : InfoPane.Kind.BUGS, this.font);
         }
         layoutRows();
@@ -355,6 +370,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                     autoAdded = true;
                     addAutoRows(AutoCombineRows.build());
                 }
+            }
+            if (SettingsCatalog.ADVANCED.equals(category.key())) {
+                addClearCache(CLEAR_CACHE_GROUP);
             }
             return;
         }
@@ -394,6 +412,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                     addGroup(header, hits);
                 }
             }
+            if (SettingsCatalog.ADVANCED.equals(category.key()) && clearCacheMatches(needle)) {
+                addClearCache(Component.empty().append(category.label()).append(" / ").append(CLEAR_CACHE_GROUP));
+            }
         }
     }
 
@@ -419,6 +440,16 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 row.box = box;
             }
         }
+    }
+
+    private void addClearCache(Component header) {
+        rows.add(Row.header(header, 0));
+        rows.add(new Row(RowKind.CLEAR_CACHE, null, null));
+    }
+
+    private static boolean clearCacheMatches(String needle) {
+        return (CLEAR_CACHE.getString() + ' ' + CLEAR_CACHE_TEXT.getString())
+                .toLowerCase(Locale.ROOT).contains(needle);
     }
 
     private void addAutoRows(List<AutoCombineRows.Row> autos) {
@@ -476,7 +507,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         int width = cardWidth();
         boolean editing = TextEditorOverlay.enabled();
         layoutForEditor = editing;
-        int y = 0;
+        int y = ScrollEdge.PAD;
 
         for (Row row : rows) {
             row.y = y;
@@ -499,6 +530,13 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                             + (descLines == 0 ? 0 : (titleLines == 0 ? 0 : 3) + descLines * LINE_H);
                     row.height = Math.max(CARD_MIN_H, CARD_PAD_Y * 2 + row.textH);
                 }
+                case CLEAR_CACHE -> {
+                    int textW = Math.max(40, width - CARD_PAD_X * 2 - CLEAR_BUTTON_W - 10);
+                    row.title = wrap(CLEAR_CACHE, textW);
+                    row.description = wrap(CLEAR_CACHE_TEXT, textW);
+                    row.textH = (row.title.size() + row.description.size()) * LINE_H + 3;
+                    row.height = Math.max(CARD_MIN_H, CARD_PAD_Y * 2 + row.textH);
+                }
                 case AUTO -> {
                     int controlW = row.auto.isPicker() ? pickerWidth(row.auto) : TOGGLE_W;
                     int textW = Math.max(40, width - autoIndent(row) - CARD_PAD_X * 2 - controlW - 10);
@@ -513,7 +551,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             }
             y += row.height + (row.kind == RowKind.HEADER ? 0 : CARD_GAP);
         }
-        bar.content(y);
+        bar.content(y + ScrollEdge.PAD);
     }
 
     private List<FormattedCharSequence> wrap(Component text, int width) {
@@ -595,6 +633,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
 
         sidebar.render(g, this.font, mouseX, mouseY);
         panel(g, contentX, panelY, contentW, panelH);
+        ScreenSwoosh.still(g, () -> ScrollEdge.rule(g, contentX + 1, listTop - 1, contentW - 2));
 
         renderSearch(g, mouseX, mouseY);
         slide.begin(g, new Panel(contentX, panelY, contentW, panelH));
@@ -737,10 +776,12 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 case DEV -> renderDevRow(g, row, x, y, width, mouseX, mouseY, overList, delta);
                 case CARD -> renderCard(g, row, x, y, width, mouseX, mouseY, hovered, delta);
                 case AUTO -> renderAutoCard(g, row, x, y, width, mouseX, mouseY, hovered, delta);
+                case CLEAR_CACHE -> renderClearCache(g, row, x, y, width, mouseX, mouseY, hovered);
             }
         }
         g.disableScissor();
 
+        bar.fades(g, contentX + 1, contentW - 2);
         bar.render(g, mouseX, mouseY);
     }
 
@@ -801,6 +842,50 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         row.controlRight = right;
         row.controlMiddle = middle;
         renderControl(g, row, option, right, middle, mouseX, mouseY, delta);
+    }
+
+    private void renderClearCache(GuiGraphics g, Row row, int x, int y, int width, int mouseX, int mouseY,
+            boolean hovered) {
+        g.fill(x, y, x + width, y + row.height, cardColor(hovered));
+        outline(g, x, y, width, row.height, cardBorder(hovered));
+        int textY = y + (row.height - row.textH) / 2;
+        for (FormattedCharSequence line : row.title) {
+            g.drawString(this.font, line, x + CARD_PAD_X, textY, titleTextColor(), shadow());
+            textY += LINE_H;
+        }
+        textY += 3;
+        for (FormattedCharSequence line : row.description) {
+            g.drawString(this.font, line, x + CARD_PAD_X, textY, bodyTextColor(), shadow());
+            textY += LINE_H;
+        }
+
+        row.controlRight = x + width - CARD_PAD_X;
+        row.controlMiddle = y + row.height / 2;
+        int buttonX = row.controlRight - CLEAR_BUTTON_W;
+        int buttonY = row.controlMiddle - CHOICE_H / 2;
+        Component blocked = RemoteCache.blocked();
+        boolean over = hovered && inside(mouseX, mouseY, buttonX, buttonY, CLEAR_BUTTON_W, CHOICE_H);
+        if (blocked == null) {
+            widgetBox(g, buttonX, buttonY, CLEAR_BUTTON_W, CHOICE_H, over);
+        } else {
+            GlassSkin.disabledBox(g, buttonX, buttonY, CLEAR_BUTTON_W, CHOICE_H, 1f);
+            if (over) {
+                hoverTip = blocked;
+            }
+        }
+        Component label = Component.translatable("creativeretabbed.colors.credits.clearCache.button");
+        g.drawString(this.font, label, buttonX + (CLEAR_BUTTON_W - this.font.width(label)) / 2, buttonY + 3,
+                blocked == null ? GlassSkin.dangerTextColor(over) : GlassSkin.disabledTextColor(), shadow());
+    }
+
+    private boolean clickClearCache(Row row, double mouseX, double mouseY) {
+        if (!inside(mouseX, mouseY, row.controlRight - CLEAR_BUTTON_W, row.controlMiddle - CHOICE_H / 2,
+                CLEAR_BUTTON_W, CHOICE_H) || RemoteCache.blocked() != null) {
+            return false;
+        }
+        Feedback.click();
+        popup.openClearCache();
+        return true;
     }
 
     private static int autoIndent(Row row) {
@@ -1332,6 +1417,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             if (row.kind == RowKind.AUTO) {
                 return clickAuto(row, mouseX, mouseY);
             }
+            if (row.kind == RowKind.CLEAR_CACHE) {
+                return clickClearCache(row, mouseX, mouseY);
+            }
             if (row.kind != RowKind.CARD) {
                 return false;
             }
@@ -1486,7 +1574,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     // Drag, release, scroll and keys
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (popup.mouseDragged(mouseY) || sidebar.mouseDragged(mouseY)) {
+        if (popup.mouseDragged(mouseY)) {
             return true;
         }
         if (page != Page.SETTINGS) {
@@ -1513,7 +1601,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         popup.mouseReleased();
         bar.mouseReleased();
         infoPane.mouseReleased();
-        sidebar.mouseReleased();
         if (dragging != null) {
             glide(dragging).release();
             Config.save();

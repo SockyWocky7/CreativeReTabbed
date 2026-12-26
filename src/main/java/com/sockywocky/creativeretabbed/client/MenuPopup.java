@@ -25,13 +25,16 @@ final class MenuPopup {
 
     // Popup types
     enum Kind {
-        UPDATE(new WhiteTooltip.Palette(0xFF2F7A35, 0xFF225927), 240),
-        WELCOME(new WhiteTooltip.Palette(0xFF8C2620, 0xFF661B17), 210);
+        UPDATE("update", new WhiteTooltip.Palette(0xFF2F7A35, 0xFF225927), 240),
+        WELCOME("welcome", new WhiteTooltip.Palette(0xFF8C2620, 0xFF661B17), 210),
+        CLEAR_CACHE("clearCache", new WhiteTooltip.Palette(0xFFA8641A, 0xFF7A4712), 220);
 
+        final String key;
         final WhiteTooltip.Palette edge;
         final int width;
 
-        Kind(WhiteTooltip.Palette edge, int width) {
+        Kind(String key, WhiteTooltip.Palette edge, int width) {
+            this.key = key;
             this.edge = edge;
             this.width = width;
         }
@@ -130,6 +133,10 @@ final class MenuPopup {
         }
     }
 
+    void openClearCache() {
+        show(Kind.CLEAR_CACHE);
+    }
+
     void test(String notes, Kind... kinds) {
         test = true;
         testNotes = notes;
@@ -164,6 +171,14 @@ final class MenuPopup {
         show(queue.poll());
         if (open == null) {
             test = false;
+        }
+    }
+
+    private void clearCache() {
+        boolean real = !test;
+        close();
+        if (real) {
+            RemoteCache.clearAllReporting();
         }
     }
 
@@ -240,7 +255,8 @@ final class MenuPopup {
 
         // Sizes
         int headH = LINE_H + (update ? LINE_H + 2 : 2);
-        int signH = update ? 0 : LINE_H + 4;
+        boolean signed = kind == Kind.WELCOME;
+        int signH = signed ? LINE_H + 4 : 0;
         int fixedH = PAD + headH + inset * 2 + signH + SECTION_GAP + BUTTON_H + PAD;
         int bodyH = bodyHeight(contentH, fixedH, screenH);
         int h = fixedH + bodyH;
@@ -266,11 +282,11 @@ final class MenuPopup {
         // Heading
         int left = x + PAD;
         int cursor = y + PAD;
+        String titleKey = KEY + kind.key + ".title";
         Component title = update
-                ? Component.translatable(KEY + "update.title", version())
-                : Component.translatable(KEY + "welcome.title");
-        text(g, font, title.getVisualOrderText(), KEY + (update ? "update.title" : "welcome.title"),
-                left, cursor, GlassSkin.headingColor());
+                ? Component.translatable(titleKey, version())
+                : Component.translatable(titleKey);
+        text(g, font, title.getVisualOrderText(), titleKey, left, cursor, GlassSkin.headingColor());
         if (update) {
             text(g, font, Component.translatable(KEY + "update.installed", installed()).getVisualOrderText(),
                     KEY + "update.installed", left, cursor + LINE_H, GlassSkin.bodyTextColor());
@@ -293,18 +309,19 @@ final class MenuPopup {
                 if (row.bullet()) {
                     g.fill(rowX - 6, rowY + 3, rowX - 4, rowY + 5, GlassSkin.bodyTextColor());
                 }
-                text(g, font, row.text(), update ? null : KEY + "welcome.body", rowX, rowY, row.color());
+                text(g, font, row.text(), update ? null : bodyKey(kind), rowX, rowY, row.color());
             }
             rowY += row.height();
         }
         g.disableScissor();
+        bar.fades(g, left, x + w - PAD - left);
         bar.render(g, mouseX, mouseY);
         cursor += bodyH + inset;
 
         // Sign-off
-        if (!update) {
-            FormattedCharSequence signed = Component.translatable(KEY + "welcome.signed").getVisualOrderText();
-            text(g, font, signed, KEY + "welcome.signed", x + w - PAD - font.width(signed), cursor + 4,
+        if (signed) {
+            FormattedCharSequence name = Component.translatable(KEY + "welcome.signed").getVisualOrderText();
+            text(g, font, name, KEY + "welcome.signed", x + w - PAD - font.width(name), cursor + 4,
                     GlassSkin.titleTextColor());
         }
 
@@ -332,7 +349,10 @@ final class MenuPopup {
     }
 
     private void placeButtons(Font font) {
-        if (buttons.isEmpty()) {
+        if (buttons.isEmpty() && open == Kind.CLEAR_CACHE) {
+            buttons.add(button(font, "clearCache.confirm", this::clearCache).style(GlassButton.Style.DANGER));
+            buttons.add(button(font, "clearCache.cancel", this::close));
+        } else if (buttons.isEmpty()) {
             buttons.add(button(font, "ok", this::close));
             if (open == Kind.UPDATE) {
                 buttons.add(button(font, "modrinth", () -> Util.getPlatform().openUri(UpdateCheck.pageUrl())));
@@ -340,12 +360,12 @@ final class MenuPopup {
             }
         }
         int footY = box.y() + box.h() - PAD - BUTTON_H;
-        GlassButton ok = buttons.getFirst();
-        ok.setPosition(box.x() + box.w() - PAD - ok.getWidth(), footY);
-        int linkX = box.x() + PAD;
-        for (GlassButton link : buttons.subList(1, buttons.size())) {
-            link.setPosition(linkX, footY);
-            linkX += link.getWidth() + BUTTON_GAP;
+        GlassButton main = buttons.getFirst();
+        main.setPosition(box.x() + box.w() - PAD - main.getWidth(), footY);
+        int otherX = box.x() + PAD;
+        for (GlassButton other : buttons.subList(1, buttons.size())) {
+            other.setPosition(otherX, footY);
+            otherX += other.getWidth() + BUTTON_GAP;
         }
     }
 
@@ -357,9 +377,15 @@ final class MenuPopup {
     }
 
     // Body text
+    private static String bodyKey(Kind kind) {
+        boolean stays = kind == Kind.CLEAR_CACHE
+                && !(Config.fetchOnlineBanners() && Config.fetchOnlineBoxTextures());
+        return KEY + kind.key + (stays ? ".body.downloadsOff" : ".body");
+    }
+
     private void wrap(Font font, int width) {
         String text = open == Kind.UPDATE ? (test ? testNotes : UpdateCheck.changelog())
-                : Language.getInstance().getOrDefault(KEY + "welcome.body");
+                : Language.getInstance().getOrDefault(bodyKey(open));
         if (text.isBlank()) {
             text = Language.getInstance().getOrDefault(KEY + "update.noChangelog");
         }

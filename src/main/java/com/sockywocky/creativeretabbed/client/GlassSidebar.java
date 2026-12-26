@@ -5,6 +5,10 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
+import com.mojang.math.Axis;
+
+import com.sockywocky.creativeretabbed.Config;
+
 import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,21 +31,15 @@ final class GlassSidebar {
     static final int TIDY_PAD = 12;
     static final int TIDY_HEADER_H = 34;
     private static final int TIDY_TITLE_Y = 13;
-    private static final int TIDY_ROW_H = 17;
-    private static final int TIDY_SEP_H = 11;
-    private static final int SNUG_ROW_H = 15;
-    private static final int COMPACT_SEP_H = 4;
-    private static final int TIDY_VERSION_H = 38;
 
     // Drawing constants
     private static final int ICON = 14;
-    private static final int LINE_GAP = 11;
-    private static final int MAX_TIDY_JUMP_H = 6 * TIDY_ROW_H;
-    private static final int MIN_ROWS_AREA = 8 * ROW_H;
+    private static final long BOB_MS = 1400L;
+    private static final int CUE_NOTCH = 8;
     private static final int UPDATE_GREEN = 0xFF6ADE6A;
-    private static final String LOADER = "[NeoForge]";
-    private static final int LOADER_COLOR = 0xC8B06A36;
     private static final int UPDATE_GREEN_HOVER = 0xFFB4FFB4;
+    private static final String LOADER = "Neo";
+    private static final int LOADER_ORANGE = 0xFFE27B30;
     private static final int DANGER = GlassSkin.DANGER;
     private static final int DANGER_LIT = GlassSkin.DANGER_LIT;
 
@@ -50,7 +48,7 @@ final class GlassSidebar {
     private static final int GLYPH_GAP = 12;
 
     // Row types
-    enum Tone { NORMAL, DANGER }
+    enum Tone { NORMAL, DANGER, UPDATE }
 
     enum Glyph { NONE, HEART, BUG }
 
@@ -66,6 +64,7 @@ final class GlassSidebar {
         private Supplier<Component> trailing;
         private BooleanSupplier active;
         private BooleanSupplier enabled;
+        private BooleanSupplier shown;
         private Component tooltip;
         private Component disabledTooltip;
         private Row second;
@@ -83,6 +82,12 @@ final class GlassSidebar {
 
         static Row of(Component label, Runnable action) {
             return new Row(label, action, false);
+        }
+
+        static Row update(Runnable action) {
+            Row row = of(Component.translatable("creativeretabbed.settings.update"), action).tone(Tone.UPDATE);
+            row.shown = UpdateCheck::available;
+            return row;
         }
 
         static Row heading(Component label) {
@@ -139,6 +144,10 @@ final class GlassSidebar {
         }
 
         // Row state
+        private boolean visible() {
+            return shown == null || shown.getAsBoolean();
+        }
+
         private boolean usable() {
             return enabled == null || enabled.getAsBoolean();
         }
@@ -148,16 +157,15 @@ final class GlassSidebar {
         }
     }
 
-    // Rows and scrollbars
+    // Rows and scrolling
     private final List<Row> rows = new ArrayList<>();
     private final List<Row> jumpRows = new ArrayList<>();
-    private final Scrollbar bar = new Scrollbar().width(2);
-    private final Scrollbar jumpBar = new Scrollbar().width(2);
+    private final Scrollbar bar = new Scrollbar();
+    private final Scrollbar jumpBar = new Scrollbar();
     private final ModContainer container;
     private final Runnable onDone;
 
     // Callbacks and title state
-    private Runnable onUpdate;
     private Runnable onFolder;
     private Component folderTooltip;
     private Component title = Component.empty();
@@ -165,9 +173,7 @@ final class GlassSidebar {
     private String themeKey;
     private int themeVersion = -1;
     private boolean shine;
-    private int mainRowH = TIDY_ROW_H;
-    private int mainSepH = TIDY_SEP_H;
-    private final long openedAt = System.currentTimeMillis();
+    private SidebarFit fit = SidebarFit.of(0, 0, 0, 0, 0);
     private List<FormattedCharSequence> titleLines = List.of();
     private int titleTextW;
     private int baseHeaderH = TIDY_HEADER_H;
@@ -183,9 +189,7 @@ final class GlassSidebar {
     private int jumpTop;
     private int jumpBottom;
     private int versionTop;
-    private int updateY;
     private int doneY;
-    private int contentH;
     private Component hoverTip;
 
     // Construction
@@ -234,11 +238,7 @@ final class GlassSidebar {
     }
 
     private int heightOf(Row row) {
-        return row.divider ? TIDY_SEP_H : TIDY_ROW_H;
-    }
-
-    private int mainHeight(Row row) {
-        return row.divider ? mainSepH : mainRowH;
+        return !row.visible() ? 0 : row.divider ? fit.sepH() : fit.rowH();
     }
 
     private int titleTop() {
@@ -276,11 +276,6 @@ final class GlassSidebar {
     }
 
     // Callback setters
-    GlassSidebar onUpdate(Runnable value) {
-        this.onUpdate = value;
-        return this;
-    }
-
     GlassSidebar onFolder(Runnable value, Component tooltip) {
         this.onFolder = value;
         this.folderTooltip = tooltip;
@@ -310,44 +305,34 @@ final class GlassSidebar {
 
     void layout() {
         doneY = y + height - TIDY_PAD - MenuLayout.ROW_H;
-        updateY = doneY - MenuLayout.ROW_H - 4;
-        versionTop = (UpdateCheck.available() ? updateY : doneY) - TIDY_VERSION_H;
-        listBottom = versionTop - 5;
-
         jumpTop = y + headerH() + 5;
-        int room = Math.max(ROW_H * 2, listBottom - jumpTop - MIN_ROWS_AREA);
-        int jumpContent = 0;
-        for (Row row : jumpRows) {
-            jumpContent += heightOf(row);
-        }
-        int jumpH = jumpRows.isEmpty() ? 0 : Math.min(MAX_TIDY_JUMP_H, room);
-        jumpH = Math.min(jumpH, jumpContent);
-        jumpBottom = jumpTop + jumpH;
-        listTop = jumpH > 0 ? jumpBottom + TIDY_SEP_H : jumpTop;
-        jumpBar.bounds(x + width - 4, jumpTop, jumpH);
-        jumpBar.content(jumpContent);
 
-        mainRowH = TIDY_ROW_H;
-        mainSepH = TIDY_SEP_H;
-        contentH = mainContentH();
-        while (contentH > listBottom - listTop && (mainRowH > ROW_H || mainSepH > COMPACT_SEP_H)) {
-            if (mainRowH > SNUG_ROW_H) {
-                mainRowH--;
-            } else if (mainSepH > COMPACT_SEP_H) {
-                mainSepH--;
-            } else {
-                mainRowH--;
+        int gaps = 0;
+        int mainRows = 0;
+        for (Row row : rows) {
+            if (row.divider) {
+                gaps++;
+            } else if (row.visible()) {
+                mainRows++;
             }
-            contentH = mainContentH();
         }
-        bar.bounds(x + width - 4, listTop, listBottom - listTop);
-        bar.content(contentH);
+        int extra = headerH() - baseHeaderH;
+        fit = SidebarFit.of(doneY - 5 - jumpTop + extra, extra, jumpRows.size(), mainRows, gaps);
+
+        versionTop = doneY - SidebarFit.versionHeight(fit.version());
+        jumpBottom = jumpTop + fit.jumpH();
+        listTop = jumpBottom + fit.dividerH();
+        listBottom = listTop + fit.mainH();
+        jumpBar.bounds(x + width, jumpTop, fit.jumpH());
+        jumpBar.content(contentHeight(jumpRows));
+        bar.bounds(x + width, listTop, fit.mainH());
+        bar.content(contentHeight(rows));
     }
 
-    private int mainContentH() {
+    private int contentHeight(List<Row> list) {
         int total = 0;
-        for (Row row : rows) {
-            total += mainHeight(row);
+        for (Row row : list) {
+            total += heightOf(row);
         }
         return total;
     }
@@ -399,7 +384,7 @@ final class GlassSidebar {
         }
         if (shine) {
             TitleShine.draw(g, font, titleLines, textLeft, titleTop(), TITLE_LINE_H,
-                    GlassSkin.titleTextColor(), GlassSkin.shadow(), System.currentTimeMillis() - openedAt);
+                    GlassSkin.titleTextColor(), GlassSkin.shadow());
         } else {
             int titleY = titleTop();
             for (FormattedCharSequence line : titleLines) {
@@ -441,16 +426,26 @@ final class GlassSidebar {
                 jumpY += rowH;
             }
             g.disableScissor();
-            jumpBar.render(g, mouseX, mouseY);
-            int dividerY = jumpBottom + TIDY_SEP_H / 2;
-            g.fill(textLeft, dividerY, x + width - TIDY_PAD, dividerY + 1, GlassSkin.borderColor());
+            jumpBar.fades(g, x + 1, width - 2);
+            int dividerY = jumpBottom + fit.dividerH() / 2;
+            int right = x + width - TIDY_PAD;
+            int middle = x + width / 2;
+            int notch = fit.jumpCut() ? CUE_NOTCH : 0;
+            g.fill(textLeft, dividerY, middle - notch, dividerY + 1, GlassSkin.borderColor());
+            g.fill(middle + notch, dividerY, right, dividerY + 1, GlassSkin.borderColor());
+            if (fit.jumpCut()) {
+                cue(g, jumpBar, middle, dividerY, mouseX, mouseY);
+            }
         }
 
         // Main rows
         g.enableScissor(x + 1, listTop, x + width - 1, listBottom);
         int rowY = listTop - bar.offset();
         for (Row row : rows) {
-            int rowH = mainHeight(row);
+            int rowH = heightOf(row);
+            if (rowH == 0) {
+                continue;
+            }
             if (row.divider) {
                 int lineY = rowY + rowH / 2;
                 g.fill(textLeft, lineY, x + width - TIDY_PAD, lineY + 1, GlassSkin.borderColor());
@@ -472,9 +467,11 @@ final class GlassSidebar {
         }
         g.disableScissor();
 
-        renderScrollbar(g, mouseX, mouseY);
+        if (fit.mainCut()) {
+            bar.fades(g, x + 1, width - 2);
+            cue(g, bar, x + width / 2, listBottom + SidebarFit.CUE_H / 2, mouseX, mouseY);
+        }
         renderVersion(g, font, textLeft);
-        renderUpdate(g, font, mouseX, mouseY, textLeft);
         renderDone(g, font, mouseX, mouseY, textLeft);
     }
 
@@ -482,7 +479,7 @@ final class GlassSidebar {
     int[] rowBounds(Row target) {
         int rowY = listTop - bar.offset();
         for (Row row : rows) {
-            int rowH = mainHeight(row);
+            int rowH = heightOf(row);
             if (row == target) {
                 return rowY >= listTop && rowY + rowH <= listBottom ? new int[] {x, rowY, width, rowH} : null;
             }
@@ -497,6 +494,7 @@ final class GlassSidebar {
         boolean lit = row.lit();
         boolean usable = row.usable();
         boolean danger = row.tone == Tone.DANGER && usable;
+        boolean update = row.tone == Tone.UPDATE;
         if (row.heading) {
             hovered = false;
         }
@@ -509,6 +507,9 @@ final class GlassSidebar {
 
         if (danger && hovered) {
             g.fill(x + 1, rowY, x + width - 1, rowY + rowH, MenuSkin.fade(DANGER, 0.3f));
+        } else if (update) {
+            g.fill(x + 1, rowY, x + width - 1, rowY + rowH,
+                    MenuSkin.fade(UPDATE_GREEN, hovered ? 0.3f : 0.16f));
         } else if (lit && usable) {
             GlassSkin.markedRow(g, x + 1, rowY, width - 2, rowH, GlassSkin.accent(), 1f);
         }
@@ -521,6 +522,8 @@ final class GlassSidebar {
             color = 0xFF5E5E5E;
         } else if (danger) {
             color = hovered ? DANGER_LIT : 0xFFB0B0B0;
+        } else if (update) {
+            color = hovered ? UPDATE_GREEN_HOVER : UPDATE_GREEN;
         } else if (lit) {
             color = GlassSkin.accent();
         } else if (hovered) {
@@ -531,6 +534,9 @@ final class GlassSidebar {
 
         if (hovered && row.tooltip != null) {
             hoverTip = row.tooltip;
+        }
+        if (hovered && update) {
+            hoverTip = Component.translatable("creativeretabbed.popup.update.tooltip", UpdateCheck.latestVersion());
         }
 
         int textY = rowY + (rowH - 7) / 2;
@@ -564,47 +570,54 @@ final class GlassSidebar {
         }
     }
 
-    private void renderScrollbar(GuiGraphics g, int mouseX, int mouseY) {
-        bar.render(g, mouseX, mouseY);
+    private void cue(GuiGraphics g, Scrollbar list, int centerX, int centerY, int mouseX, int mouseY) {
+        boolean more = moreBelow(list);
+        ToolGlyph glyph = ToolGlyph.DROPDOWN;
+        int color = overCue(mouseX, mouseY, centerX, centerY) ? GlassSkin.accentBright() : GlassSkin.accent();
+        int bob = more && Config.ANIM_ENABLED.get() && System.currentTimeMillis() % BOB_MS < BOB_MS / 2 ? 1 : 0;
+        int left = centerX - glyph.width() / 2;
+        int top = centerY - glyph.height() / 2 + bob;
+        if (more) {
+            glyph.draw(g, left, top, color, false);
+            return;
+        }
+        g.pose().pushPose();
+        g.pose().translate(left + glyph.width(), top + glyph.height(), 0f);
+        g.pose().mulPose(Axis.ZP.rotationDegrees(180f));
+        glyph.draw(g, 0, 0, color, false);
+        g.pose().popPose();
+    }
+
+    private static boolean moreBelow(Scrollbar list) {
+        return list.target() < list.max() - 0.5d;
+    }
+
+    private static boolean overCue(double mouseX, double mouseY, int centerX, int centerY) {
+        return inside(mouseX, mouseY, centerX - CUE_NOTCH, centerY - SidebarFit.CUE_H / 2, CUE_NOTCH * 2,
+                SidebarFit.CUE_H);
+    }
+
+    private boolean clickCue(Scrollbar list, boolean cut, int pageH, double mouseX, double mouseY, int centerX,
+            int centerY) {
+        if (!cut || !overCue(mouseX, mouseY, centerX, centerY)) {
+            return false;
+        }
+        Feedback.click();
+        list.setTarget(moreBelow(list) ? list.target() + Math.max(fit.rowH(), pageH - fit.rowH()) : 0);
+        return true;
     }
 
     // Footer
     private void renderVersion(GuiGraphics g, Font font, int textLeft) {
-        int color = 0xFF808080;
-        int room = innerWidth();
-        g.drawString(font, font.plainSubstrByWidth(container.getModInfo().getDisplayName(), room),
-                textLeft, versionTop, color, GlassSkin.shadow());
-        g.drawString(font, font.plainSubstrByWidth("v" + container.getModInfo().getVersion(), room),
-                textLeft, versionTop + LINE_GAP, color, GlassSkin.shadow());
-        String game = "MC " + SharedConstants.getCurrentVersion().getName() + " ";
-        String line = font.plainSubstrByWidth(game + LOADER, room);
-        int lineY = versionTop + LINE_GAP * 2;
-        if (line.length() <= game.length()) {
-            g.drawString(font, line, textLeft, lineY, color, GlassSkin.shadow());
-        } else {
-            g.drawString(font, game, textLeft, lineY, color, GlassSkin.shadow());
-            g.drawString(font, line.substring(game.length()), textLeft + font.width(game), lineY,
-                    LOADER_COLOR, GlassSkin.shadow());
-        }
-    }
-
-    private void renderUpdate(GuiGraphics g, Font font, int mouseX, int mouseY, int textLeft) {
-        if (!UpdateCheck.available() || onUpdate == null) {
+        if (!fit.version()) {
             return;
         }
-        int room = innerWidth();
-        boolean hovered = inside(mouseX, mouseY, textLeft, updateY, room, MenuLayout.ROW_H);
-        GlassSkin.widgetBox(g, textLeft, updateY, room, MenuLayout.ROW_H, hovered);
-        String label = font.plainSubstrByWidth(
-                Component.translatable("creativeretabbed.settings.update").getString(), room - 16);
-        int color = hovered ? UPDATE_GREEN_HOVER : UPDATE_GREEN;
-        int textWidth = font.width(label);
-        int textX = textLeft + (room - textWidth - 9) / 2;
-        g.drawString(font, label, textX, updateY + 5, color, GlassSkin.shadow());
-        linkArrow(g, textX + textWidth + 3, updateY + 5, color);
-        if (hovered) {
-            hoverTip = Component.translatable("creativeretabbed.popup.update.tooltip",
-                    UpdateCheck.latestVersion());
+        String line = font.plainSubstrByWidth("v" + container.getModInfo().getVersion() + "  MC "
+                + SharedConstants.getCurrentVersion().getName(), innerWidth());
+        g.drawString(font, line, textLeft, versionTop, 0xFF808080, GlassSkin.shadow());
+        int loaderX = font.width(line + "  ");
+        if (loaderX + font.width(LOADER) <= innerWidth()) {
+            g.drawString(font, LOADER, textLeft + loaderX, versionTop, LOADER_ORANGE, GlassSkin.shadow());
         }
     }
 
@@ -620,7 +633,10 @@ final class GlassSidebar {
 
     // Input
     boolean mouseClicked(double mouseX, double mouseY) {
-        if (jumpBar.mouseClicked(mouseX, mouseY) || bar.mouseClicked(mouseX, mouseY)) {
+        if (clickCue(jumpBar, fit.jumpCut(), fit.jumpH(), mouseX, mouseY, x + width / 2,
+                jumpBottom + fit.dividerH() / 2)
+                || clickCue(bar, fit.mainCut(), fit.mainH(), mouseX, mouseY, x + width / 2,
+                        listBottom + SidebarFit.CUE_H / 2)) {
             return true;
         }
         // Jump list rows
@@ -643,12 +659,6 @@ final class GlassSidebar {
         // Footer buttons and title theme
         int room = innerWidth();
         int textLeft = innerX();
-        if (UpdateCheck.available() && onUpdate != null
-                && inside(mouseX, mouseY, textLeft, updateY, room, MenuLayout.ROW_H)) {
-            Feedback.click();
-            onUpdate.run();
-            return true;
-        }
         if (inside(mouseX, mouseY, textLeft, doneY, room, MenuLayout.ROW_H)) {
             Feedback.click();
             onDone.run();
@@ -672,7 +682,7 @@ final class GlassSidebar {
         }
         int rowY = listTop - bar.displayed();
         for (Row row : rows) {
-            int rowH = mainHeight(row);
+            int rowH = heightOf(row);
             if (!row.divider && mouseY >= rowY && mouseY < rowY + rowH) {
                 Row hit = row.second != null && mouseX >= innerX() + innerWidth() / 2 ? row.second : row;
                 if (hit.action != null && hit.usable()) {
@@ -697,15 +707,6 @@ final class GlassSidebar {
         }
         bar.wheel(scrollY);
         return true;
-    }
-
-    boolean mouseDragged(double mouseY) {
-        return jumpBar.mouseDragged(mouseY) || bar.mouseDragged(mouseY);
-    }
-
-    void mouseReleased() {
-        jumpBar.mouseReleased();
-        bar.mouseReleased();
     }
 
     boolean contains(double mouseX, double mouseY) {

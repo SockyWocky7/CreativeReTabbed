@@ -249,8 +249,8 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
         listX = contentX + 1;
         listW = contentW - 2;
-        listTop = panelTop + GlassSidebar.TIDY_HEADER_H + 2;
-        listBottom = panelBottom - 4;
+        listTop = panelTop + GlassSidebar.TIDY_HEADER_H + 1;
+        listBottom = panelBottom - 1;
         searchX = contentX + listPad;
         searchY = panelTop + MenuLayout.SPACE_WIDE;
         int headerRight = contentX + contentW - MenuLayout.SPACE_WIDE * 2;
@@ -280,6 +280,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     private void buildList(int rowWidth) {
         list = new TabList(this.minecraft, listW, listBottom - listTop, listTop, ROW_H, rowWidth);
         list.setX(listX);
+        list.toBorder();
         addRenderableWidget(list);
         rebuildList();
         list.setScrollAmount(listScroll);
@@ -292,8 +293,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
                     this::onClose)
                     .title(this.title)
                     .theme("studio")
-                    .shine(true)
-                    .onUpdate(popup::openUpdate);
+                    .shine(true);
         }
         List<GlassSidebar.Row> rows = sidebar.rows();
         rows.clear();
@@ -315,6 +315,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.tour.replay"),
                         AllSettingsScreen::replayTours)
                 .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));
+        rows.add(GlassSidebar.Row.update(popup::openUpdate));
         sidebar.setBounds(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
     }
 
@@ -572,7 +573,7 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (popup.mouseDragged(mouseY) || (panels() && sidebar.mouseDragged(mouseY))) {
+        if (popup.mouseDragged(mouseY)) {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -581,9 +582,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         popup.mouseReleased();
-        if (panels()) {
-            sidebar.mouseReleased();
-        }
         return super.mouseReleased(mouseX, mouseY, button);
     }
 

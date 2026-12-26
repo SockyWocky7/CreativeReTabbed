@@ -122,7 +122,6 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     private static final int DROP_WASH = 0x24AA2E24;
     private static final int DROP_WASH_HOT = 0x60AA2E24;
 
-    private static final int EDGE_FADE = 16;
 
     // Tab and widget state
     private final ResourceLocation tabId;
@@ -179,9 +178,9 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     private long resetStart;
 
     // Boot and reset state
-    private static final long LOAD_MIN_MS = 700;
-    private static final long FIRST_LOAD_MIN_MS = 900;
-    private static boolean openedBefore;
+    private static final long RESET_MIN_MS = 700;
+    private static final long[] BOOT_MIN_MS = {900, 500, 300};
+    private static int timesOpened;
     private static final int BOOT_FADE_MS = 380;
     private boolean booting = true;
     private boolean bootLoaded;
@@ -2765,7 +2764,7 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     }
 
     private static boolean shownLongEnough(long start, long minMs) {
-        return Util.getMillis() - start >= (Config.ANIM_ENABLED.get() ? minMs : 0L);
+        return Util.getMillis() - start >= minMs;
     }
 
     private void paintLoading(GuiGraphics g, long start, float opacity) {
@@ -2790,7 +2789,7 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
             return;
         }
         paintLoading(g, resetStart, 1f);
-        if (shownLongEnough(resetStart, LOAD_MIN_MS)) {
+        if (shownLongEnough(resetStart, RESET_MIN_MS)) {
             resetting = false;
             ScreenSwoosh.settle(BOOT_FADE_MS, (s, opacity) -> paintLoading(s, resetStart, opacity));
         }
@@ -2806,9 +2805,9 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
             return;
         }
         paintLoading(g, bootStart, 1f);
-        if (shownLongEnough(bootStart, openedBefore ? LOAD_MIN_MS : FIRST_LOAD_MIN_MS)) {
+        if (shownLongEnough(bootStart, BOOT_MIN_MS[Math.min(timesOpened, BOOT_MIN_MS.length - 1)])) {
             booting = false;
-            openedBefore = true;
+            timesOpened++;
             ScreenSwoosh.settle(BOOT_FADE_MS, (s, opacity) -> paintLoading(s, bootStart, opacity));
         }
     }
@@ -3289,16 +3288,8 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     // Chrome drawing
     private void renderChrome(GuiGraphics g) {
         int maxScroll = maxContentsScroll();
-        int fadeL = contentsX + INSET;
-        int fadeR = contentsX + INSET + gridW;
-        if (contentsScroll > 0) {
-            g.fillGradient(RenderType.guiOverlay(), fadeL, contentsY, fadeR, contentsY + EDGE_FADE,
-                    0x90000000, 0x00000000, 0);
-        }
-        if (contentsScroll < maxScroll) {
-            g.fillGradient(RenderType.guiOverlay(), fadeL, contentsY + contentsH - EDGE_FADE, fadeR,
-                    contentsY + contentsH, 0x00000000, 0x90000000, 0);
-        }
+        double scrolled = contentsScrollGlide.displayed();
+        ScrollEdge.fades(g, contentsX + INSET, contentsY, gridW, contentsH, scrolled, maxScroll - scrolled);
         if (maxScroll > 0) {
             int trackX = contentsX + contentsW - 6;
             int thumbH = Math.max(16, Math.round((float) contentsH * contentsH / Math.max(1, contentsHeightPx)));

@@ -39,15 +39,22 @@ public final class RemoteCache {
         return removed;
     }
 
-    // Clear button handling
-    public static void clearAllReporting() {
+    static Component blocked() {
         if (RemoteBanners.isLocalTesting()) {
-            Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.localTesting"));
-            return;
+            return Component.translatable("creativeretabbed.colors.credits.clearCache.localTesting");
         }
         if (!ClearCacheCooldown.ready()) {
-            Feedback.error(Component.translatable("creativeretabbed.colors.credits.clearCache.cooldown",
-                    ClearCacheCooldown.remainingLabel()));
+            return Component.translatable("creativeretabbed.colors.credits.clearCache.cooldown",
+                    ClearCacheCooldown.remainingLabel());
+        }
+        return null;
+    }
+
+    // Clear button handling
+    public static void clearAllReporting() {
+        Component blocked = blocked();
+        if (blocked != null) {
+            Feedback.error(blocked);
             return;
         }
         ClearCacheCooldown.markUsed();

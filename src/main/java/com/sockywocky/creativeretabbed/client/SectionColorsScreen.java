@@ -59,7 +59,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     // Layout constants
     private static final int SEARCH_H = 18;
     private static final int HISTORY_GAP = 2;
-    private static final int INFO_PAD = 8;
 
     private static final int SIDE_GUTTER = 26;
 
@@ -337,8 +336,8 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         // Panel layout
         layoutPanels();
 
-        int listTop = panelTop + GlassSidebar.TIDY_HEADER_H + 2;
-        int listBottom = panelBottom - 4;
+        int listTop = panelTop + GlassSidebar.TIDY_HEADER_H + 1;
+        int listBottom = panelBottom - 1;
 
         if (infoPage == null) {
             // Search box and history buttons
@@ -356,7 +355,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         } else {
             // Info page contents
             int infoTop = panelTop + MenuLayout.HEADER_TEXT - 7;
-            infoPane.setBounds(contentX, infoTop, contentW, panelBottom - INFO_PAD - infoTop);
+            infoPane.setBounds(contentX, infoTop, contentW, panelBottom - 1 - infoTop);
             infoPane.titleInset(backArrowX() - contentX + GlassArrow.W + 8);
             infoPane.build(infoPage, this.font);
         }
@@ -368,6 +367,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
         list = new ColorList(this.minecraft, contentW - 2, listBottom - listTop, listTop, TIDY_ROW_PITCH);
         list.setX(contentX + 1);
+        list.toBorder();
 
         allEntries = new ArrayList<>(catalog());
         noSections = allEntries.isEmpty();
@@ -704,7 +704,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                     .theme("creative")
                     .shine(true)
                     .formerName()
-                    .onUpdate(popup::openUpdate)
                     .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                             Component.translatable("creativeretabbed.settings.openFolder"));
         }
@@ -763,6 +762,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         rows.add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.bugReport"),
                         () -> openInfo(InfoPane.Kind.BUGS))
                 .active(() -> infoPage == InfoPane.Kind.BUGS));
+        rows.add(GlassSidebar.Row.update(popup::openUpdate));
 
         sidebar.setBounds(sidebarX, panelTop, sidebarW, panelBottom - panelTop);
     }
@@ -1271,8 +1271,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (popup.mouseDragged(mouseY)
-                || (sidebar != null && sidebar.mouseDragged(mouseY))) {
+        if (popup.mouseDragged(mouseY)) {
             return true;
         }
         if (pane != null) {
@@ -1289,9 +1288,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (sidebar != null) {
-            sidebar.mouseReleased();
-        }
         popup.mouseReleased();
         infoPane.mouseReleased();
         if (pane != null) {

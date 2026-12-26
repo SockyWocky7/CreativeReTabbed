@@ -451,11 +451,11 @@ public final class ScreenSwoosh {
     private static void drawWells(GuiGraphics g, List<SwooshPanels.Panel> own) {
         boolean leaving = phase == Phase.EXIT;
         for (SwooshPanels.Panel w : own) {
-            GlassSkin.well(g, w, shown(true, fromWells.contains(w), leaving, opacity()));
+            GlassSkin.well(g, w, false, shown(true, fromWells.contains(w), leaving, opacity()));
         }
         for (SwooshPanels.Panel w : fromWells) {
             if (!own.contains(w)) {
-                GlassSkin.well(g, w, shown(false, true, leaving, opacity()));
+                GlassSkin.well(g, w, false, shown(false, true, leaving, opacity()));
             }
         }
     }

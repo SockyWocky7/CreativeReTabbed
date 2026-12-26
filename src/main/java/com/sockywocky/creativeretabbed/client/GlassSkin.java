@@ -1,11 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -113,23 +109,20 @@ public final class GlassSkin {
         return lit ? accent() : borderColor();
     }
 
-    static void well(GuiGraphics g, SwooshPanels.Panel p, float alpha) {
+    static void well(GuiGraphics g, SwooshPanels.Panel p, boolean lowerLine, float alpha) {
         if (alpha <= 0.01f) {
             return;
         }
         if (alpha < 0.99f) {
             g.setColor(1f, 1f, 1f, alpha);
         }
-        boolean inWorld = Minecraft.getInstance().level != null;
         MenuSkin.contrastArea(g, p.x(), p.y(), p.width(), p.height());
-        RenderSystem.enableBlend();
-        g.blit(inWorld ? Screen.INWORLD_HEADER_SEPARATOR : Screen.HEADER_SEPARATOR,
-                p.x(), p.y() - 2, 0f, 0f, p.width(), 2, 32, 2);
-        g.blit(inWorld ? Screen.INWORLD_FOOTER_SEPARATOR : Screen.FOOTER_SEPARATOR,
-                p.x(), p.y() + p.height(), 0f, 0f, p.width(), 2, 32, 2);
-        RenderSystem.disableBlend();
         if (alpha < 0.99f) {
             g.setColor(1f, 1f, 1f, 1f);
+        }
+        ScrollEdge.rule(g, p.x(), p.y() - 1, p.width(), alpha);
+        if (lowerLine) {
+            ScrollEdge.rule(g, p.x(), p.y() + p.height(), p.width(), alpha);
         }
     }
 

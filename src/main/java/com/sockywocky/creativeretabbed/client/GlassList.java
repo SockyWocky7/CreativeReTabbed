@@ -16,9 +16,15 @@ abstract class GlassList<E extends ContainerObjectSelectionList.Entry<E>> extend
             ResourceLocation.withDefaultNamespace("widget/scroller_background");
     private static final int SCROLLER_MIN_H = 32;
 
+    private boolean toBorder;
+
     // Construction
     GlassList(Minecraft mc, int width, int height, int top, int itemHeight) {
         super(mc, width, height, top, itemHeight);
+    }
+
+    void toBorder() {
+        toBorder = true;
     }
 
     // Backing
@@ -30,12 +36,15 @@ abstract class GlassList<E extends ContainerObjectSelectionList.Entry<E>> extend
     protected void renderListBackground(GuiGraphics g) {
         SwooshPanels.Panel well = well();
         if (!ScreenSwoosh.holdsWell(well)) {
-            ScreenSwoosh.still(g, () -> GlassSkin.well(g, well, 1f));
+            ScreenSwoosh.still(g, () -> GlassSkin.well(g, well, !toBorder, 1f));
         }
     }
 
     @Override
-    protected void renderListSeparators(GuiGraphics g) {}
+    protected void renderListSeparators(GuiGraphics g) {
+        ScreenSwoosh.still(g, () -> ScrollEdge.fades(g, getX(), getY(), getWidth(), getHeight(),
+                getScrollAmount(), getMaxScroll() - getScrollAmount()));
+    }
 
     @Override
     protected boolean scrollbarVisible() {

@@ -57,9 +57,9 @@ public class SettingsListScreen extends Screen {
         panelY = OUTER;
         panelH = this.height - OUTER * 2;
         description = this.font.split(option.description(), panelW - OUTER * 2);
-        listTop = panelY + HEADER_H + Math.min(2, description.size()) * 10;
+        listTop = panelY + HEADER_H - 3 + Math.min(2, description.size()) * 10;
         listBottom = panelY + panelH - FOOTER_H;
-        bar.bounds(panelX + panelW - 6 - SCROLLBAR_W, listTop, listBottom - listTop);
+        bar.bounds(panelX + panelW - 1 - SCROLLBAR_W, listTop, listBottom - listTop);
 
         for (String value : existing) {
             entries.add(addEntry(value));
@@ -87,7 +87,11 @@ public class SettingsListScreen extends Screen {
     }
 
     private double contentHeight() {
-        return entries.size() * (ROW_H + ROW_GAP) + ROW_H + ROW_GAP;
+        return ScrollEdge.PAD + entries.size() * (ROW_H + ROW_GAP) + BOX_H + ScrollEdge.PAD;
+    }
+
+    private int rowY(int index, int offset) {
+        return listTop + ScrollEdge.PAD + index * (ROW_H + ROW_GAP) - offset;
     }
 
     private void clampScroll() {
@@ -116,7 +120,8 @@ public class SettingsListScreen extends Screen {
             g.drawString(this.font, description.get(i), panelX + OUTER, descY, bodyColor(), shadow());
             descY += 10;
         }
-        g.fill(panelX + 1, listTop - 4, panelX + panelW - 1, listTop - 3, border());
+        ScrollEdge.rule(g, panelX + 1, listTop - 1, panelW - 2);
+        ScrollEdge.rule(g, panelX + 1, listBottom, panelW - 2);
 
         bar.content(contentHeight());
         int offset = bar.offset();
@@ -124,7 +129,7 @@ public class SettingsListScreen extends Screen {
         int width = rowWidth();
         int x = panelX + OUTER;
         for (int i = 0; i < entries.size(); i++) {
-            int y = listTop + i * (ROW_H + ROW_GAP) - offset;
+            int y = rowY(i, offset);
             EntryBox box = entries.get(i);
             if (y + ROW_H < listTop - 4 || y > listBottom + 4) {
                 box.visible = false;
@@ -148,7 +153,7 @@ public class SettingsListScreen extends Screen {
             cross(g, removeX + 5, box.frameY + 5, hovered ? 0xFFFF8080 : titleColor());
         }
 
-        int addY = listTop + entries.size() * (ROW_H + ROW_GAP) - offset;
+        int addY = rowY(entries.size(), offset);
         boolean addHovered = hover(mouseX, mouseY, x, addY, width, BOX_H)
                 && mouseY >= listTop && mouseY < listBottom;
         widgetBox(g, x, addY, width, BOX_H, addHovered);
@@ -157,6 +162,7 @@ public class SettingsListScreen extends Screen {
                 titleColor(), shadow());
         g.disableScissor();
 
+        bar.fades(g, panelX + 1, panelW - 2);
         bar.render(g, mouseX, mouseY);
 
         int buttonW = (panelW - OUTER * 3) / 2;
@@ -215,7 +221,7 @@ public class SettingsListScreen extends Screen {
             int width = rowWidth();
             int x = panelX + OUTER;
             for (int i = 0; i < entries.size(); i++) {
-                int y = listTop + i * (ROW_H + ROW_GAP) - offset + (ROW_H - BOX_H) / 2;
+                int y = rowY(i, offset) + (ROW_H - BOX_H) / 2;
                 if (hover(mouseX, mouseY, x + width - REMOVE_W, y, REMOVE_W, BOX_H)) {
                     Feedback.click();
                     removeWidget(entries.remove(i));
@@ -223,7 +229,7 @@ public class SettingsListScreen extends Screen {
                     return true;
                 }
             }
-            int addY = listTop + entries.size() * (ROW_H + ROW_GAP) - offset;
+            int addY = rowY(entries.size(), offset);
             if (hover(mouseX, mouseY, x, addY, width, BOX_H)) {
                 Feedback.click();
                 EntryBox box = addEntry(SettingsCatalog.newElement(option));
@@ -298,10 +304,6 @@ public class SettingsListScreen extends Screen {
     // Colors
     private static int accent() {
         return GlassSkin.accent();
-    }
-
-    private static int border() {
-        return 0xFF6E6E6E;
     }
 
     private static int titleColor() {

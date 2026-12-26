@@ -44,6 +44,7 @@ public final class SettingsCatalog {
     private static final String PREFIX = ReTabbed.MODID + ".configuration.";
     private static final String CHOICE_PREFIX = ReTabbed.MODID + ".choice.";
     public static final String DEV_SECTION = "devmode";
+    static final String ADVANCED = "advanced";
     private static final long SLIDER_SPAN_LIMIT = 4096L;
 
     private static final Set<String> LIVE_CATEGORIES = Set.of("absorption", "autoCombines", "appearance", "saved");
@@ -126,7 +127,7 @@ public final class SettingsCatalog {
                     slot(GROUP + "updates", "checkForUpdates"),
                     slot(GROUP + "communityBanners", "showNewBanners", "fetchOnlineBanners"),
                     slot(GROUP + "communityText", "fetchOnlineBoxTextures")),
-            place("advanced", CATEGORY + "advanced",
+            place(ADVANCED, CATEGORY + "advanced",
                     slot(GROUP + "iconCache", "cacheItemIcons")),
             place(DEV_SECTION, CONFIG + DEV_SECTION,
                     slot(CONFIG + DEV_SECTION, "localTesting", "fakeUpdateAvailable",
