@@ -227,7 +227,7 @@ public final class ClientRegistries {
                         captures.put(tab, event);
                     }
                 } catch (Throwable t) {
-                    GuardLog.report("could not build contents for a creative tab", t);
+                    GuardLog.reportTab(BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab), tab, t);
                 }
                 if (System.nanoTime() >= deadline) {
                     return false;

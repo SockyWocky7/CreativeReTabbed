@@ -47,8 +47,7 @@ public class CreativeModeTabBuildContentsGuardMixin {
         } catch (Throwable t) {
             failed = true;
             NativeHostHooks.noteBuildFailed(id);
-            GuardLog.report("Suppressed a crash while rebuilding a creative tab's contents (some addon's "
-                    + "listener is broken); leaving that tab as-is instead of crashing the game", t);
+            GuardLog.reportTab(id, self, t);
         }
         try {
             NativeHostHooks.repairSearch(self);
@@ -60,7 +59,7 @@ public class CreativeModeTabBuildContentsGuardMixin {
                 }
             }
         } catch (Throwable t) {
-            GuardLog.report("could not rebuild a creative tab's search index", t);
+            GuardLog.report("could not rebuild the search index of creative tab " + id, t);
         }
         LoadingWork.pulse();
     }

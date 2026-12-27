@@ -841,8 +841,7 @@ public class ReTabbed {
                         dirtySearch.add(tab);
                     }
                 } catch (Throwable t) {
-                    GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
-                            t);
+                    GuardLog.reportTab(id, tab, t);
                 }
             }
         } finally {
@@ -1115,8 +1114,7 @@ public class ReTabbed {
                     }
                     completed++;
                 } catch (Throwable t) {
-                    GuardLog.report("creative tab " + id + " threw while rebuilding its contents; leaving it as-is",
-                            t);
+                    GuardLog.reportTab(id, tab, t);
                 }
             }
             LOGGER.debug("[CRT] forceRebuild: {}/{} tab(s) completed without throwing", completed, order.size());

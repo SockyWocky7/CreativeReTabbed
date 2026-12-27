@@ -9,6 +9,7 @@ import com.sockywocky.creativeretabbed.GuardLog;
 import com.sockywocky.creativeretabbed.ReTabbed;
 
 import net.neoforged.bus.api.Event;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.EventHooks;
 
 @Mixin(value = EventHooks.class, priority = 2000, remap = false)
@@ -21,8 +22,11 @@ public abstract class CreativeTabEventDispatchResilienceMixin {
         try {
             original.call(event);
         } catch (Throwable t) {
-            GuardLog.report("A creative tab's BuildCreativeModeTabContentsEvent listener (from some other "
-                    + "mod) threw; keeping that tab's already-generated items instead of losing all of them", t);
+            if (event instanceof BuildCreativeModeTabContentsEvent contents) {
+                GuardLog.reportTab(contents.getTabKey().location(), contents.getTab(), t);
+            } else {
+                GuardLog.report("another mod's creative tab listener failed", t);
+            }
             ReTabbed.recoverAbortedDispatch(event);
         }
         ReTabbed.applyLayoutAfterDispatch(event);
