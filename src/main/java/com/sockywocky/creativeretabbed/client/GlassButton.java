@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
+import java.util.function.IntBinaryOperator;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -10,13 +12,14 @@ import net.minecraft.network.chat.Component;
 public class GlassButton extends Button {
 
     // Visual styles
-    public enum Style { BOX, ACCENT, DANGER }
+    public enum Style { BOX, ACCENT, DANGER, TEXT }
 
     // Constants
     private static final int TEXT_PAD = 6;
 
     // State
     private Style style = Style.BOX;
+    private IntBinaryOperator textTint;
 
     // Construction
     public GlassButton(int x, int y, int width, int height, Component label, OnPress onPress) {
@@ -31,6 +34,11 @@ public class GlassButton extends Button {
     public GlassButton style(Style value) {
         this.style = value;
         return this;
+    }
+
+    GlassButton textOnly(IntBinaryOperator colors) {
+        this.textTint = colors;
+        return style(Style.TEXT);
     }
 
     // Rendering
@@ -49,11 +57,20 @@ public class GlassButton extends Button {
             switch (style) {
                 case ACCENT -> GlassSkin.accentBox(g, x, y, w, h, hovered, a);
                 case DANGER -> GlassSkin.dangerBox(g, x, y, w, h, hovered, a);
+                case TEXT -> { }
                 default -> GlassSkin.widgetBox(g, x, y, w, h, hovered, a);
             }
         }
 
         Font font = Minecraft.getInstance().font;
+        if (style == Style.TEXT) {
+            int textX = x + (w - font.width(getMessage())) / 2;
+            int lineY = y + (h - 8) / 2;
+            g.drawString(font, UpdateGlow.tint(font, getMessage().getVisualOrderText(), textX, lineY,
+                    UpdateGlow.lit(textTint, hovered)), textX, lineY, MenuSkin.fade(0xFFFFFFFF, a),
+                    GlassSkin.shadow());
+            return;
+        }
         int room = Math.max(0, w - TEXT_PAD * 2);
         int color = MenuSkin.fade(textColor(hovered), a);
         int textY = y + (h - 8) / 2;

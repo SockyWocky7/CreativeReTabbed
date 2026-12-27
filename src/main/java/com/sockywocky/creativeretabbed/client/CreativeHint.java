@@ -299,23 +299,19 @@ public final class CreativeHint {
 
     // Opening
     private static void open(CreativeModeInventoryScreen screen, Row row) {
-        Minecraft mc = Minecraft.getInstance();
         if (row.kind() == Kind.REVIEW_AUTO) {
-            ModList.get().getModContainerById(ReTabbed.MODID).ifPresent(container -> {
-                ScreenSwoosh.reveal();
-                mc.setScreen(autoSettings(screen, container));
-            });
+            ModList.get().getModContainerById(ReTabbed.MODID).ifPresent(container ->
+                    ScreenSwoosh.drill(() -> autoSettings(screen, container)));
             return;
         }
         if (row.kind() == Kind.EDIT_SECTIONS || row.kind() == Kind.REARRANGE) {
-            ModList.get().getModContainerById(ReTabbed.MODID).ifPresent(container -> {
-                ScreenSwoosh.reveal();
+            ModList.get().getModContainerById(ReTabbed.MODID).ifPresent(container -> ScreenSwoosh.drill(() -> {
                 SectionColorsScreen next = new SectionColorsScreen(screen, container);
                 if (tabId != null) {
                     next.focusTab(tabId);
                 }
-                mc.setScreen(next);
-            });
+                return next;
+            }));
             return;
         }
         if (tabId != null) {

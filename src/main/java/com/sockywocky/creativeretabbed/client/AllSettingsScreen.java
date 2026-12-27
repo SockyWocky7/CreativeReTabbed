@@ -112,7 +112,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private final Map<String, SliderGlide> sliderGlides = new HashMap<>();
     private final Map<ModConfigSpec.ConfigValue<?>, Object> openedWith = new IdentityHashMap<>();
     private final InfoPane infoPane = new InfoPane(this);
-    private final PanelSlide slide = new PanelSlide();
+    private final PageMotion motion = new PageMotion();
     private final GlassSidebar sidebar;
 
     // Remembered between opens
@@ -234,7 +234,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         for (int i = 0; i < categories.size(); i++) {
             int index = i;
             sidebar.rows().add(GlassSidebar.Row.of(categories.get(i).label(), () -> {
-                slide.play(navIndex(), index);
+                motion.play(navIndex(), index);
                 page = Page.SETTINGS;
                 selected = index;
                 lastCategory = selected;
@@ -249,7 +249,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
                 .tooltip(Component.translatable("creativeretabbed.tour.replay.tooltip")));
         sidebar.rows().add(GlassSidebar.Row.gap());
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.colors.credits"), () -> {
-            slide.play(navIndex(), categories.size());
+            motion.play(navIndex(), categories.size());
             page = Page.CREDITS;
             clearSearch();
             bar.reset();
@@ -257,7 +257,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             rebuild();
         }).active(() -> page == Page.CREDITS).bannerNotices());
         sidebar.rows().add(GlassSidebar.Row.of(Component.translatable("creativeretabbed.bugreport.title"), () -> {
-            slide.play(navIndex(), categories.size() + 1);
+            motion.play(navIndex(), categories.size() + 1);
             page = Page.BUGS;
             clearSearch();
             bar.reset();
@@ -315,6 +315,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         return -1;
     }
 
+    // Pages in sidebar order
     private int navIndex() {
         return switch (page) {
             case CREDITS -> categories.size();
@@ -635,7 +636,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         ScreenSwoosh.still(g, () -> ScrollEdge.rule(g, contentX + 1, listTop - 1, contentW - 2));
 
         renderSearch(g, mouseX, mouseY);
-        slide.begin(g, new Panel(contentX, panelY, contentW, panelH));
+        motion.begin(g, new Panel(contentX + 1, listTop, contentW - 2, listBottom - listTop));
         if (page == Page.SETTINGS) {
             renderRows(g, mouseX, mouseY, delta);
         } else {
@@ -646,7 +647,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         for (Renderable renderable : this.renderables) {
             renderable.render(g, mouseX, mouseY, partialTick);
         }
-        slide.end(g);
+        motion.end(g);
 
         renderBackArrow(g, mouseX, mouseY, delta);
         renderChoicePopup(g, mouseX, mouseY);

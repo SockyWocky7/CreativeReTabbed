@@ -169,7 +169,7 @@ public final class DevPage {
         return List.of(
                 toggle("Local Testing", Config.DEV_LOCAL_TESTING),
                 toggle("Simulate Offline", RemoteFetch::offline, RemoteFetch::setOffline),
-                toggle("Fake Update", Config.DEV_FAKE_UPDATE),
+                fakeUpdate(),
                 toggle("Mark All Banners New", BannerNotices::testing, on -> BannerNotices.toggleTest()),
                 toggle("Unrestricted Banner Pools", Config.DEV_ALL_BANNER_POOLS),
                 toggle("No Free Tab Slots", () -> TabLayoutStore.pretendFull, on -> TabLayoutStore.pretendFull = on),
@@ -178,6 +178,18 @@ public final class DevPage {
                 toggle("Text Editor", Config.DEV_TEXT_EDITOR),
                 toggle("Text Outlines", TextEditorOverlay::showingBoxes, on -> TextEditorOverlay.toggleBoxes())
                         .needs(() -> TextEditorOverlay.enabled() ? null : "Turn on Text Editor first"));
+    }
+
+    private static Item fakeUpdate() {
+        Item item = toggle("Fake Update", Config.DEV_FAKE_UPDATE);
+        Consumer<Boolean> set = item.set;
+        item.set = on -> {
+            if (on) {
+                Config.setUpdateHidden("");
+            }
+            set.accept(on);
+        };
+        return item;
     }
 
     private static List<Item> popups(MenuPopup popup) {
@@ -252,6 +264,7 @@ public final class DevPage {
                     Config.batch(() -> {
                         Config.setWelcomeSeen(false);
                         Config.setUpdateSeen("");
+                        Config.setUpdateHidden("");
                         Config.setAutoNoticeShows(0);
                         CreativeHint.replay();
                         MenuTour.replayAll();

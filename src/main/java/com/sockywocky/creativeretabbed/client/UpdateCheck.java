@@ -64,6 +64,16 @@ public final class UpdateCheck {
         return latest != null ? latest : fakeAvailable() ? FAKE_VERSION : null;
     }
 
+    static boolean noticeShown() {
+        return available() && !latestVersion().equals(Config.updateHidden());
+    }
+
+    static void hideNotice() {
+        if (available()) {
+            Config.setUpdateHidden(latestVersion());
+        }
+    }
+
     static String changelog() {
         return latest != null ? changelog : fakeAvailable() ? sampleNotes(40) : "";
     }

@@ -55,7 +55,7 @@ public abstract class ScreenSwooshMixin {
         }
         ScreenSwoosh.beginFrame(g);
         g.pose().pushPose();
-        g.pose().translate(ScreenSwoosh.offsetX(), ScreenSwoosh.offsetY(), 0f);
+        g.pose().translate(ScreenSwoosh.offsetX(), 0f, 0f);
     }
 
     // Keep the background still
@@ -68,7 +68,7 @@ public abstract class ScreenSwooshMixin {
         }
         g.flush();
         g.pose().pushPose();
-        g.pose().translate(-ScreenSwoosh.offsetX(), -ScreenSwoosh.offsetY(), 0f);
+        g.pose().translate(-ScreenSwoosh.offsetX(), 0f, 0f);
     }
 
     @Inject(method = "renderBackground", at = @At("RETURN"))

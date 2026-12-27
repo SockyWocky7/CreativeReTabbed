@@ -21,12 +21,10 @@ public final class ScreenSwoosh {
     public static final int BACK = -1;
 
     // Timing and travel
-    private static final int EXIT_MS = 90;
-    private static final int ENTER_MS = 200;
+    static final int EXIT_MS = 90;
+    static final int ENTER_MS = 200;
     private static final float TRAVEL = 24f;
-    private static final float HELD_TRAVEL = 8f;
-    private static final boolean DEPTH_VERTICAL = true;
-    private static final int DEPTH_SIGN = 1;
+    static final float HELD_TRAVEL = 8f;
 
     // Own package and arming grace
     private static final String OWN_PACKAGE = "com.sockywocky.creativeretabbed.";
@@ -40,7 +38,6 @@ public final class ScreenSwoosh {
     private static Phase phase = Phase.IDLE;
     private static long started;
     private static int direction = FORWARD;
-    private static boolean vertical;
     private static Supplier<Screen> pending;
     private static boolean swapScheduled;
     private static boolean fadeOnly;
@@ -91,35 +88,35 @@ public final class ScreenSwoosh {
     }
 
     public static void push(Supplier<Screen> next, boolean keepPanels) {
-        start(next, FORWARD, false, keepPanels);
+        start(next, FORWARD, keepPanels);
     }
 
     public static void pull(Supplier<Screen> next, boolean keepPanels) {
-        start(next, BACK, false, keepPanels);
+        start(next, BACK, keepPanels);
     }
 
     public static void drill(Supplier<Screen> next) {
         if (!busy()) {
             Screen to = next.get();
-            changeDepth(to, Minecraft.getInstance().screen, DEPTH_SIGN * FORWARD);
+            changeDepth(to, Minecraft.getInstance().screen);
         }
     }
 
     public static void surface(Screen previous) {
-        changeDepth(previous, previous, DEPTH_SIGN * BACK);
+        changeDepth(previous, previous);
     }
 
-    private static void changeDepth(Screen next, Screen outer, int dir) {
+    private static void changeDepth(Screen next, Screen outer) {
         if (busy() || startCrossfade(() -> next, outer)) {
             return;
         }
         boolean cut = next instanceof SwooshPanels;
         boolean keep = cut || next != null && Minecraft.getInstance().screen instanceof SwooshPanels;
-        start(() -> next, dir, DEPTH_VERTICAL, keep);
+        start(() -> next, FORWARD, keep);
         if (!busy()) {
             return;
         }
-        fadeOnly = keep;
+        fadeOnly = true;
         if (cut) {
             swap();
         }
@@ -161,8 +158,6 @@ public final class ScreenSwoosh {
         enterMs = fadeMs;
         crossfade = false;
         outgoing = null;
-        direction = DEPTH_SIGN * FORWARD;
-        vertical = DEPTH_VERTICAL;
         fadeOnly = true;
         keepPanels = false;
         fromPanels = List.of();
@@ -175,7 +170,7 @@ public final class ScreenSwoosh {
     }
 
     // Start helper
-    private static void start(Supplier<Screen> next, int dir, boolean onYAxis, boolean keep) {
+    private static void start(Supplier<Screen> next, int dir, boolean keep) {
         if (next == null) {
             return;
         }
@@ -187,7 +182,6 @@ public final class ScreenSwoosh {
             return;
         }
         direction = dir;
-        vertical = onYAxis;
         fadeOnly = false;
         crossfade = false;
         outgoing = null;
@@ -286,8 +280,12 @@ public final class ScreenSwoosh {
     public static void beginFrame(GuiGraphics g) {
         frame = g;
         frameOpacity = fade();
+        frameOffset = wholePixels(travelOffset());
+    }
+
+    static float wholePixels(float offset) {
         double scale = Minecraft.getInstance().getWindow().getGuiScale();
-        frameOffset = (float) (Math.round(travelOffset() * scale) / scale);
+        return (float) (Math.round(offset * scale) / scale);
     }
 
     public static void endFrame(GuiGraphics g, boolean captured) {
@@ -345,7 +343,7 @@ public final class ScreenSwoosh {
 
     static void still(GuiGraphics g, Runnable draw) {
         float dx = frame == g ? offsetX() : 0f;
-        float dy = (frame == g ? offsetY() : 0f) + PanelSlide.shift();
+        float dy = PageMotion.shift(g);
         if (dx == 0f && dy == 0f) {
             draw.run();
             return;
@@ -403,11 +401,11 @@ public final class ScreenSwoosh {
     }
 
     public static boolean slideScissor(GuiGraphics g, int x0, int y0, int x1, int y1) {
-        if (frame != g || rawScissor || frameOffset == 0f) {
+        int dx = frame == g ? Math.round(offsetX()) : 0;
+        int dy = Math.round(PageMotion.shift(g));
+        if (rawScissor || dx == 0 && dy == 0) {
             return false;
         }
-        int dx = Math.round(offsetX());
-        int dy = Math.round(offsetY());
         rawScissor(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
         return true;
     }
@@ -476,13 +474,9 @@ public final class ScreenSwoosh {
         return screen instanceof SwooshPanels host ? host.swooshWells() : List.of();
     }
 
-    // Offsets
+    // Offset
     public static float offsetX() {
-        return vertical ? 0f : frameOffset;
-    }
-
-    public static float offsetY() {
-        return vertical ? frameOffset : 0f;
+        return frameOffset;
     }
 
     // Travel and opacity
@@ -522,15 +516,15 @@ public final class ScreenSwoosh {
     }
 
     // Easing helpers
-    private static float progress(long elapsed, long span) {
+    static float progress(long elapsed, long span) {
         return Mth.clamp(elapsed / (float) Math.max(1L, span), 0f, 1f);
     }
 
-    private static float exitCurve(float t) {
+    static float exitCurve(float t) {
         return t * t;
     }
 
-    private static float enterCurve(float t) {
+    static float enterCurve(float t) {
         float inv = 1f - t;
         return 1f - inv * inv * inv;
     }

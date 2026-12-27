@@ -147,7 +147,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     // Hint tip state
     private GlassSidebar sidebar;
     private final InfoPane infoPane = new InfoPane(this);
-    private final PanelSlide slide = new PanelSlide();
+    private final PageMotion motion = new PageMotion();
     private InfoPane.Kind infoPage;
     private Screen pane;
     private ColorEditorScreen editor;
@@ -475,41 +475,39 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         listCenterX = contentX + contentW / 2;
     }
 
-    // Pane navigation
+    private static final int NAV_LIST = 0;
+    private static final int NAV_EDITOR = 6;
+
+    private static int navOf(Screen shown) {
+        return shown instanceof AddSectionScreen ? 1 : shown instanceof PresetsScreen ? 2 : 3;
+    }
+
+    private static int navOf(InfoPane.Kind kind) {
+        return kind == InfoPane.Kind.CREDITS ? 4 : 5;
+    }
+
     private int contentNav() {
         if (editor != null) {
-            return 6;
+            return NAV_EDITOR;
         }
-        if (infoPage == InfoPane.Kind.BUGS) {
-            return 5;
+        if (infoPage != null) {
+            return navOf(infoPage);
         }
-        if (infoPage == InfoPane.Kind.CREDITS) {
-            return 4;
-        }
-        if (pane instanceof AccentColorScreen) {
-            return 3;
-        }
-        if (pane instanceof PresetsScreen) {
-            return 2;
-        }
-        if (pane instanceof AddSectionScreen) {
-            return 1;
-        }
-        return 0;
+        return pane != null ? navOf(pane) : NAV_LIST;
     }
 
     private void navTo(int target) {
-        slide.play(contentNav(), target);
+        motion.play(contentNav(), target);
     }
 
     private void openEmbedded(Supplier<ColorEditorScreen> next) {
+        navTo(NAV_EDITOR);
         if (editor != null) {
             editor.leaveEmbedded();
             editor = null;
         }
         returnFromEditor = false;
         lastScroll = list != null ? list.getScrollAmount() : lastScroll;
-        navTo(6);
         infoPage = null;
         editor = next.get();
         rebuildWidgets();
@@ -520,7 +518,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             returnToCaller();
             return;
         }
-        navTo(0);
+        navTo(NAV_LIST);
         editor = null;
         rebuildWidgets();
     }
@@ -585,6 +583,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
     private void jumpToSection(ResourceLocation id) {
         returnFromEditor = false;
         if (infoPage != null || pane != null || editor != null) {
+            navTo(NAV_LIST);
             infoPage = null;
             pane = null;
             if (editor != null) {
@@ -611,7 +610,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Opening and closing panes
     private void openPane(Screen next) {
-        navTo(next instanceof AddSectionScreen ? 1 : next instanceof PresetsScreen ? 2 : 3);
+        navTo(navOf(next));
         if (editor != null) {
             editor.leaveEmbedded();
             editor = null;
@@ -667,7 +666,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (pane == null) {
             return;
         }
-        navTo(0);
+        navTo(NAV_LIST);
         pane = null;
         rebuildWidgets();
     }
@@ -676,7 +675,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage == kind) {
             return;
         }
-        navTo(kind == InfoPane.Kind.BUGS ? 5 : 4);
+        navTo(navOf(kind));
         pane = null;
         if (editor != null) {
             editor.leaveEmbedded();
@@ -691,7 +690,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage == null) {
             return;
         }
-        navTo(0);
+        navTo(NAV_LIST);
         infoPage = null;
         rebuildWidgets();
     }
@@ -911,6 +910,9 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (!priming) {
             GlassSkin.panel(g, contentX, panelTop, contentW, panelBottom - panelTop);
         }
+        if (!priming && !paneOpen()) {
+            motion.begin(g, pageArea());
+        }
     }
 
     @Override
@@ -951,17 +953,17 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 sidebar.layout();
                 sidebar.render(g, this.font, mouseX, mouseY);
             }
-            slide.begin(g, contentPanel());
+            motion.begin(g, pageArea());
             if (pane != null) {
                 pane.render(g, mouseX, mouseY, partialTick);
             } else {
                 editor.render(g, mouseX, mouseY, partialTick);
             }
-            slide.end(g);
+            renderBackArrow(g, mouseX, mouseY, delta);
+            motion.end(g);
             if (!borrowed) {
                 renderArrows(g, mouseX, mouseY, delta);
             }
-            renderBackArrow(g, mouseX, mouseY, delta);
             if (editor != null) {
                 ScreenSwoosh.pinned(g, () -> editor.renderTour(g, realMouseX, realMouseY));
             } else if (pane instanceof EmbeddedPane p) {
@@ -978,19 +980,12 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (infoPage != null) {
             sidebar.layout();
             sidebar.render(g, this.font, mouseX, mouseY);
-            slide.begin(g, contentPanel());
+            motion.begin(g, pageArea());
             infoPane.render(g, this.font, mouseX, mouseY);
-            slide.end(g);
             hoverPreviewTooltip = infoPane.hoverTip();
-        } else {
-            renderContentChrome(g, mouseX, mouseY);
-            sidebar.layout();
-            sidebar.render(g, this.font, mouseX, mouseY);
-        }
-
-        if (infoPage != null) {
-            renderArrows(g, mouseX, mouseY, delta);
             renderBackArrow(g, mouseX, mouseY, delta);
+            motion.end(g);
+            renderArrows(g, mouseX, mouseY, delta);
             renderPrompts(g, realMouseX, realMouseY);
             Component paneTip = hoverPreviewTooltip != null ? hoverPreviewTooltip : sidebar.hoverTip();
             if (paneTip != null) {
@@ -999,6 +994,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             return;
         }
 
+        renderContentChrome(g, mouseX, mouseY);
         if (noSections) {
             renderEmptyState(g);
         } else if (list.children().isEmpty()) {
@@ -1006,7 +1002,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             g.drawCenteredString(this.font, Component.translatable("creativeretabbed.colors.search.none"),
                     listCenterX, y, 0xFFAAAAAA);
         }
+        motion.end(g);
 
+        sidebar.layout();
+        sidebar.render(g, this.font, mouseX, mouseY);
         renderArrows(g, mouseX, mouseY, delta);
         renderPrompts(g, realMouseX, realMouseY);
 
@@ -1056,6 +1055,10 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     private SwooshPanels.Panel contentPanel() {
         return new Panel(contentX, panelTop, contentW, panelBottom - panelTop);
+    }
+
+    private SwooshPanels.Panel pageArea() {
+        return new Panel(contentX + 1, panelTop + 1, contentW - 2, panelBottom - panelTop - 2);
     }
 
     @Override
@@ -1670,7 +1673,7 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
 
     // Resetting everything
     private void showList() {
-        navTo(0);
+        navTo(NAV_LIST);
         leaveEditor();
         pane = null;
         infoPage = null;
@@ -1719,9 +1722,16 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
             returnToCaller();
             return;
         }
-        leaveEditor();
+        if (ScreenSwoosh.busy()) {
+            return;
+        }
+        leaving = true;
         ScreenNav.clear();
-        this.minecraft.setScreen(parent);
+        if (parent == null) {
+            this.minecraft.setScreen(null);
+        } else {
+            ScreenSwoosh.surface(parent);
+        }
     }
 
     private void returnToCaller() {
@@ -1875,13 +1885,11 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
                 dragAutoScroll(mouseY);
                 retarget(mouseY);
             }
-            SectionColorsScreen.this.slide.begin(g, contentPanel());
             hintSeen = false;
             super.renderWidget(g, mouseX, mouseY, partialTick);
             if (!hintSeen) {
                 hintRowId = null;
             }
-            SectionColorsScreen.this.slide.end(g);
 
             if (dragRow != null && dragActive) {
                 int left = getRowLeft();

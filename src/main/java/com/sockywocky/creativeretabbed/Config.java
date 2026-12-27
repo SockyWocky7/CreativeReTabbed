@@ -442,9 +442,16 @@ public class Config {
             .define("allAnimations", true);
 
     public static final ModConfigSpec.BooleanValue ANIM_MENU_SLIDE = BUILDER
-            .comment("Menus sliding out the way you are heading and the next one arriving from behind it. Off",
+            .comment("Main menus sliding sideways into each other, and other screens and panels crossfading. Off",
                     "switches screens instantly.")
             .define("menuSlide", true);
+
+    public enum PageTransition { FADE, SLIDE }
+
+    public static final ModConfigSpec.EnumValue<PageTransition> PAGE_TRANSITION = BUILDER
+            .comment("How pages change inside the section list and All Settings: FADE (default) blends one into",
+                    "the next, SLIDE moves them up or down in sidebar order. Needs menuSlide on.")
+            .defineEnum("pageTransition", PageTransition.FADE);
 
     public static final ModConfigSpec.BooleanValue ANIM_MENU_ENTRANCE = BUILDER
             .comment("The section list's opening sequence: the title sliding down, then buttons, rules and",
@@ -710,6 +717,10 @@ public class Config {
     public static final ModConfigSpec.ConfigValue<String> UPDATE_SEEN = BUILDER
             .comment("The last version whose update popup was closed. Newer versions show it again.")
             .define("updateSeen", "");
+
+    public static final ModConfigSpec.ConfigValue<String> UPDATE_HIDDEN = BUILDER
+            .comment("The version whose update notice was hidden with its X. Newer versions show it again.")
+            .define("updateHidden", "");
 
     // Auto-combine notice counter
     public static final ModConfigSpec.IntValue AUTO_NOTICE_SHOWS = BUILDER
@@ -2001,6 +2012,15 @@ public class Config {
 
     public static void setUpdateSeen(String version) {
         UPDATE_SEEN.set(version);
+        save();
+    }
+
+    public static String updateHidden() {
+        return UPDATE_HIDDEN.get();
+    }
+
+    public static void setUpdateHidden(String version) {
+        UPDATE_HIDDEN.set(version);
         save();
     }
 

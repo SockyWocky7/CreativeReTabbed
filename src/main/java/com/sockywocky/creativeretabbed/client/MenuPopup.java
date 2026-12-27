@@ -25,8 +25,8 @@ final class MenuPopup {
 
     // Popup types
     enum Kind {
-        UPDATE("update", new WhiteTooltip.Palette(0xFF2F7A35, 0xFF225927), 240),
-        WELCOME("welcome", new WhiteTooltip.Palette(0xFF8C2620, 0xFF661B17), 210),
+        UPDATE("update", null, 240),
+        WELCOME("welcome", null, 210),
         CLEAR_CACHE("clearCache", new WhiteTooltip.Palette(0xFFA8641A, 0xFF7A4712), 220);
 
         final String key;
@@ -41,11 +41,14 @@ final class MenuPopup {
     }
 
     // Wrapped body line
-    private record Row(FormattedCharSequence text, int indent, int color, boolean bullet, int height) {}
+    private record Row(FormattedCharSequence text, int indent, int color, boolean heading, boolean bullet,
+            int height) {}
 
     // Constants
     private static final String KEY = ReTabbed.MODID + ".popup.";
     private static final float Z = 400f;
+    private static final int LINK_PAD = 2;
+    private static final int LINK_GAP = 8;
     private static final int PAD = 7;
     private static final int LINE_H = 10;
     private static final int GAP_H = 5;
@@ -116,7 +119,7 @@ final class MenuPopup {
             return;
         }
         checked = true;
-        if (UpdateCheck.available() && !UpdateCheck.latestVersion().equals(Config.updateSeen())) {
+        if (UpdateCheck.noticeShown() && !UpdateCheck.latestVersion().equals(Config.updateSeen())) {
             queue.add(Kind.UPDATE);
         }
         if (!Config.welcomeSeen()) {
@@ -277,7 +280,13 @@ final class MenuPopup {
         g.setColor(1f, 1f, 1f, alpha);
         g.fill(0, 0, screenW, screenH, DIM);
         TextProbe.occlude(0, 0, screenW, screenH, g.pose().last().pose());
-        MenuTour.box(g, x, y, w, h, kind.edge);
+        if (update) {
+            GlassDropdown.panel(g, x + 1, y + 1, w - 2, h - 2, UpdateGlow.EDGE);
+        } else if (kind == Kind.WELCOME) {
+            ThankYouPanel.render(g, x + 1, y + 1, w - 2, h - 2, age);
+        } else {
+            MenuTour.box(g, x, y, w, h, kind.edge);
+        }
 
         // Heading
         int left = x + PAD;
@@ -309,7 +318,9 @@ final class MenuPopup {
                 if (row.bullet()) {
                     g.fill(rowX - 6, rowY + 3, rowX - 4, rowY + 5, GlassSkin.bodyTextColor());
                 }
-                text(g, font, row.text(), update ? null : bodyKey(kind), rowX, rowY, row.color());
+                FormattedCharSequence line = update && row.heading()
+                        ? UpdateGlow.tint(font, row.text(), rowX, rowY, this::glowAt) : row.text();
+                text(g, font, line, update ? null : bodyKey(kind), rowX, rowY, row.color());
             }
             rowY += row.height();
         }
@@ -353,19 +364,20 @@ final class MenuPopup {
             buttons.add(button(font, "clearCache.confirm", this::clearCache).style(GlassButton.Style.DANGER));
             buttons.add(button(font, "clearCache.cancel", this::close));
         } else if (buttons.isEmpty()) {
-            buttons.add(button(font, "ok", this::close));
+            buttons.add(button(font, "ok", this::close).style(GlassButton.Style.ACCENT));
             if (open == Kind.UPDATE) {
-                buttons.add(button(font, "modrinth", () -> Util.getPlatform().openUri(UpdateCheck.pageUrl())));
-                buttons.add(button(font, "curseforge", () -> Util.getPlatform().openUri(Links.CURSEFORGE)));
+                buttons.add(link(font, "modrinth", UpdateCheck.pageUrl()));
+                buttons.add(link(font, "curseforge", Links.CURSEFORGE));
             }
         }
         int footY = box.y() + box.h() - PAD - BUTTON_H;
         GlassButton main = buttons.getFirst();
         main.setPosition(box.x() + box.w() - PAD - main.getWidth(), footY);
-        int otherX = box.x() + PAD;
+        boolean links = open == Kind.UPDATE;
+        int otherX = box.x() + PAD + (links ? BOX_PAD - LINK_PAD : 0);
         for (GlassButton other : buttons.subList(1, buttons.size())) {
             other.setPosition(otherX, footY);
-            otherX += other.getWidth() + BUTTON_GAP;
+            otherX += other.getWidth() + (links ? LINK_GAP : BUTTON_GAP);
         }
     }
 
@@ -374,6 +386,14 @@ final class MenuPopup {
         return GlassButton.of(label, b -> action.run())
                 .size(Math.max(34, font.width(label) + 14), BUTTON_H)
                 .build();
+    }
+
+    private GlassButton link(Font font, String key, String url) {
+        Component label = Component.translatable(KEY + key);
+        return GlassButton.of(label, b -> Util.getPlatform().openUri(url))
+                .size(font.width(label) + LINK_PAD * 2, BUTTON_H)
+                .build()
+                .textOnly(this::glowAt);
     }
 
     // Body text
@@ -397,19 +417,24 @@ final class MenuPopup {
         List<Row> out = new ArrayList<>();
         for (PopupText.Line line : PopupText.parse(text)) {
             if (line.style() == PopupText.Style.GAP) {
-                out.add(new Row(null, 0, 0, false, GAP_H));
+                out.add(new Row(null, 0, 0, false, false, GAP_H));
                 continue;
             }
             boolean bullet = line.style() == PopupText.Style.BULLET;
             int indent = bullet ? BULLET_INDENT : 0;
-            int color = line.style() == PopupText.Style.HEADING ? GlassSkin.accent() : GlassSkin.titleTextColor();
+            boolean heading = line.style() == PopupText.Style.HEADING;
+            int color = heading && open != Kind.UPDATE ? GlassSkin.accent() : GlassSkin.titleTextColor();
             boolean first = true;
             for (FormattedCharSequence part : font.split(Component.literal(line.text()), width - indent)) {
-                out.add(new Row(part, indent, color, bullet && first, LINE_H));
+                out.add(new Row(part, indent, color, heading, bullet && first, LINE_H));
                 first = false;
             }
         }
         rows = out;
+    }
+
+    private int glowAt(int px, int py) {
+        return UpdateGlow.over(box.x() + 1, box.y() + 1, box.w() - 2, box.h() - 2).applyAsInt(px, py);
     }
 
     private static String installed() {

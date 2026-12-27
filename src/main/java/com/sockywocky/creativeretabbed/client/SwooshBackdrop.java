@@ -23,6 +23,7 @@ public final class SwooshBackdrop {
 
     public static final SwooshBackdrop BEHIND = new SwooshBackdrop();
     static final SwooshBackdrop LAST_FRAME = new SwooshBackdrop();
+    static final SwooshBackdrop LAST_PANEL = new SwooshBackdrop();
 
     // State
     private RenderTarget copy;
@@ -35,14 +36,21 @@ public final class SwooshBackdrop {
         copy = copyFrame(g, copy);
     }
 
+    void captureShown() {
+        copy = copyFrom(Minecraft.getInstance().getMainRenderTarget().frameBufferId, copy);
+    }
+
     static RenderTarget copyFrame(GuiGraphics g, RenderTarget into) {
         g.flush();
+        return copyFrom(GlStateManager.getBoundFramebuffer(), into);
+    }
+
+    private static RenderTarget copyFrom(int source, RenderTarget into) {
         RenderTarget copy = into;
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         int w = main.width;
         int h = main.height;
         try (GlScope scope = GlScope.capture()) {
-            int source = GlStateManager.getBoundFramebuffer();
             if (copy == null) {
                 copy = new TextureTarget(w, h, false, Minecraft.ON_OSX);
             } else if (copy.width != w || copy.height != h) {

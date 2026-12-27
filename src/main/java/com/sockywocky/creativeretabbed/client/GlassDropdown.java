@@ -1,5 +1,7 @@
 package com.sockywocky.creativeretabbed.client;
 
+import java.util.function.IntBinaryOperator;
+
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import org.joml.Matrix4f;
 
@@ -29,8 +31,10 @@ final class GlassDropdown {
     private static final long SWEEP_PASS_MS = 5_000;
     private static final long SWEEP_REST_MS = 6_000;
     private static final float SWEEP_HALF = 0.45f;
+    private static final long TURN_MS = 24_000;
+    private static final float LIGHT_REACH = 0.4f;
 
-    record Palette(int light, int dark, int fill, boolean rainbow, int hint, boolean sweeping) {
+    record Palette(int light, int dark, int fill, boolean rainbow, int hint, boolean sweeping, boolean turning) {
 
         Palette(int light, int dark, int fill) {
             this(light, dark, fill, false, 0);
@@ -40,8 +44,16 @@ final class GlassDropdown {
             this(light, dark, fill, rainbow, hint, false);
         }
 
+        Palette(int light, int dark, int fill, boolean rainbow, int hint, boolean sweeping) {
+            this(light, dark, fill, rainbow, hint, sweeping, false);
+        }
+
+        static Palette turning(int light, int dark) {
+            return new Palette(light, dark, WhiteTooltip.BACKGROUND, false, 0, false, true);
+        }
+
         private boolean varied() {
-            return rainbow || hint != 0;
+            return rainbow || turning || hint != 0;
         }
 
         int colorAt(int px, int py, int x, int y, int width, int height) {
@@ -49,7 +61,8 @@ final class GlassDropdown {
             if (rainbow) {
                 color = rainbowAt(px, py);
             } else {
-                float at = (px - x + py - y) / (float) Math.max(1, width + height);
+                float at = turning ? turnedAt(px, py, x, y, width, height, drift(TURN_MS))
+                        : (px - x + py - y) / (float) Math.max(1, width + height);
                 color = FastColor.ARGB32.lerp(Mth.clamp(at, 0f, 1f), light, dark);
                 if (hint != 0) {
                     color = FastColor.ARGB32.lerp(sweeping ? sweepAt(at) : patchAt(px, py), color, hint);
@@ -88,15 +101,18 @@ final class GlassDropdown {
     }
 
     static void panel(GuiGraphics g, int x, int y, int width, int height, Palette palette) {
+        backing(g, x, y, width, height, palette.fill());
+        edge(g, x, y, width, height, palette);
+    }
+
+    static void backing(GuiGraphics g, int x, int y, int width, int height, int fill) {
         int right = x + width;
         int bottom = y + height;
-        int fill = palette.fill();
         g.fill(x, y, right, bottom, fill);
         g.fill(x, y - 1, right, y, fill);
         g.fill(x, bottom, right, bottom + 1, fill);
         g.fill(x - 1, y, x, bottom, fill);
         g.fill(right, y, right + 1, bottom, fill);
-        edge(g, x, y, width, height, palette);
     }
 
     static void outline(GuiGraphics g, int x, int y, int width, int height, Palette palette) {
@@ -110,24 +126,33 @@ final class GlassDropdown {
     }
 
     private static void edge(GuiGraphics g, int x, int y, int width, int height, Palette palette) {
+        edge(g, x, y, width, height, palette.varied() ? HUE_STEP : Math.max(width, height),
+                (px, py) -> palette.colorAt(px, py, x, y, width, height));
+    }
+
+    static void edge(GuiGraphics g, int x, int y, int width, int height, IntBinaryOperator colors) {
+        edge(g, x, y, width, height, HUE_STEP, colors);
+    }
+
+    private static void edge(GuiGraphics g, int x, int y, int width, int height, int step,
+            IntBinaryOperator colors) {
         int right = x + width;
         int bottom = y + height;
-        int step = palette.varied() ? HUE_STEP : Math.max(width, height);
         VertexConsumer buffer = g.bufferSource().getBuffer(RenderType.gui());
         Matrix4f pose = g.pose().last().pose();
         for (int left = x; left < right; left += step) {
             int end = Math.min(left + step, right);
             for (int row : new int[] {y, bottom - 1}) {
-                int from = palette.colorAt(left, row, x, y, width, height);
-                int to = palette.colorAt(end, row, x, y, width, height);
+                int from = colors.applyAsInt(left, row);
+                int to = colors.applyAsInt(end, row);
                 strip(buffer, pose, left, row, end, row + 1, from, from, to, to);
             }
         }
         for (int top = y + 1; top < bottom - 1; top += step) {
             int end = Math.min(top + step, bottom - 1);
             for (int column : new int[] {x, right - 1}) {
-                int from = palette.colorAt(column, top, x, y, width, height);
-                int to = palette.colorAt(column, end, x, y, width, height);
+                int from = colors.applyAsInt(column, top);
+                int to = colors.applyAsInt(column, end);
                 strip(buffer, pose, column, top, column + 1, end, from, to, to, from);
             }
         }
@@ -146,12 +171,27 @@ final class GlassDropdown {
     private static float sweepAt(float at) {
         float pass = Config.ANIM_ENABLED.get()
                 ? (System.currentTimeMillis() % (SWEEP_PASS_MS + SWEEP_REST_MS)) / (float) SWEEP_PASS_MS : 0.5f;
-        if (pass >= 1f) {
+        return bandAt(at, pass);
+    }
+
+    static float bandAt(float at, float pass) {
+        if (pass <= 0f || pass >= 1f) {
             return 0f;
         }
         float center = Mth.lerp(pass, -SWEEP_HALF, 1f + SWEEP_HALF);
         float off = Math.abs(at - center) / SWEEP_HALF;
         return off >= 1f ? 0f : 0.5f + 0.5f * Mth.cos(off * Mth.PI);
+    }
+
+    static float turnedAt(int px, int py, int x, int y, int width, int height, float turn) {
+        float half = Math.max(1, width + height);
+        float along = Mth.frac(turn) * 2f * half;
+        float lightX = Mth.clamp(along < half ? along : half + width - along, 0f, width);
+        float lightY = Mth.clamp(along < half ? along - width : 2f * half - along, 0f, height);
+        float dx = px - x - lightX;
+        float dy = py - y - lightY;
+        float off = Mth.sqrt(dx * dx + dy * dy) / (LIGHT_REACH * half);
+        return off >= 1f ? 1f : 0.5f - 0.5f * Mth.cos(off * Mth.PI);
     }
 
     private static int rainbowAt(int x, int y) {

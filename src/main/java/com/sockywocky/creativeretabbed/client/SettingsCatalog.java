@@ -51,7 +51,7 @@ public final class SettingsCatalog {
 
     // Keys hidden from the settings screens
     private static final Set<String> HIDDEN_KEYS = Set.of(
-            "autoNoticeShows", "welcomeSeen", "updateSeen", "tabGroupsMigrated", "tabHintSeen", "sectionHintSeen", "easterEggMenu", "menuTour", "studioTour",
+            "autoNoticeShows", "welcomeSeen", "updateSeen", "updateHidden", "tabGroupsMigrated", "tabHintSeen", "sectionHintSeen", "easterEggMenu", "menuTour", "studioTour",
             "editorTour", "arrangerTour", "bannerTour", "bannerImageTour", "bannerColorTour", "addSectionTour",
             "defaultBannerColor", "defaultBannerGradient", "tintedTextBox", "defaultBoxColor", "defaultBoxDarken",
             "defaultBoxOpacity", "defaultTextColor", "defaultTextGradient", "twoToneText", "defaultTextSecondaryColor",
@@ -115,7 +115,7 @@ public final class SettingsCatalog {
             place(AutoCombineRows.CATEGORY, CATEGORY + "autoCombines",
                     slot(GROUP + "autoMain", "sameModDetection", "classicCreateOnlyCombines")),
             place("animations", CONFIG + "animations",
-                    slot(GENERAL, "allAnimations", "menuSlide", "smoothScroll"),
+                    slot(GENERAL, "allAnimations", "menuSlide", "smoothScroll", "pageTransition"),
                     slot(CONFIG + "creative", "tabMotion", "itemHighlightFade"),
                     slot(GROUP + "sectionList", "menuEntrance", "titleGlint"),
                     slot(GROUP + "tabEditor", "itemSlide", "itemPop", "paneResize", "controlTips"),
