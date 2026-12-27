@@ -177,9 +177,7 @@ public final class DevPage {
                 toggle("Banner Draw Log", Config.BANNER_DRAW_DIAGNOSTICS),
                 toggle("Text Editor", Config.DEV_TEXT_EDITOR),
                 toggle("Text Outlines", TextEditorOverlay::showingBoxes, on -> TextEditorOverlay.toggleBoxes())
-                        .needs(() -> TextEditorOverlay.enabled() ? null : "Turn on Text Editor first"),
-                choice("Title Theme", TitleThemes::choices, TitleThemes::picked, TitleThemes::pick)
-                        .needs(() -> Config.seasonalTitles() ? null : "Turn on seasonal titles first"));
+                        .needs(() -> TextEditorOverlay.enabled() ? null : "Turn on Text Editor first"));
     }
 
     private static List<Item> popups(MenuPopup popup) {
@@ -340,7 +338,6 @@ public final class DevPage {
         RemoteBoxTextures.refreshLocal();
         BannerTextures.invalidateRemoteCache();
         BoxTextures.invalidateRemoteCache();
-        TitleThemes.reloadLocal();
         Feedback.info(Component.literal("Local files reloaded"));
     }
 
@@ -396,7 +393,6 @@ public final class DevPage {
         RemoteFetch.setOffline(false);
         TabLayoutStore.pretendFull = false;
         ClearCacheCooldown.enforced = false;
-        TitleThemes.pick(TitleThemes.AUTO);
         CreativeHint.pin(false);
         MenuTour.test(null);
         if (BannerNotices.testing()) {

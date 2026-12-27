@@ -172,9 +172,6 @@ var generateLangVariants = tasks.register("generateLangVariants", Copy) {
 sourceSets.main.resources.srcDir langVariantDir
 tasks.named('processResources', ProcessResources).configure {
     dependsOn generateLangVariants
-    from('title_themes.json') {
-        into "assets/${mod_id}"
-    }
 }
 neoForge.ideSyncTask generateLangVariants
 

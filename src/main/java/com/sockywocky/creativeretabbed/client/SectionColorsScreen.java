@@ -701,7 +701,6 @@ public class SectionColorsScreen extends Screen implements SwooshPanels {
         if (sidebar == null) {
             sidebar = new GlassSidebar(container, this::onClose)
                     .title(Component.translatable("creativeretabbed.colors.sidebar.title"))
-                    .theme("creative")
                     .shine(true)
                     .formerName()
                     .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),

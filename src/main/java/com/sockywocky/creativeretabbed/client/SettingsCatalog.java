@@ -108,7 +108,6 @@ public final class SettingsCatalog {
                             "indexPanelStyle", "fabricPageArrows"),
                     slot(GROUP + "recipeViewers", "recipeViewerSmoothScroll")),
             place("menus", CONFIG + "menus",
-                    slot(GENERAL, "seasonalTitles"),
                     slot(GROUP + "sectionList", "organizerBannerRows", "colorsSidebarSide"),
                     slot(GROUP + "tabEditor", "libraryGroupByMod"),
                     slot(GROUP + "arranger", "tabEditorLayout"),

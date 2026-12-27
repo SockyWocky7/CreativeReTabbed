@@ -169,13 +169,9 @@ final class GlassSidebar {
     private Runnable onFolder;
     private Component folderTooltip;
     private Component title = Component.empty();
-    private Component baseTitle = Component.empty();
-    private String themeKey;
-    private int themeVersion = -1;
     private boolean shine;
     private SidebarFit fit = SidebarFit.of(0, 0, 0, 0, 0);
     private List<FormattedCharSequence> titleLines = List.of();
-    private int titleTextW;
     private int baseHeaderH = TIDY_HEADER_H;
     private FormerName formerName;
 
@@ -207,29 +203,11 @@ final class GlassSidebar {
         return value;
     }
 
-    // Title and theme
+    // Title
     GlassSidebar title(Component value) {
-        this.baseTitle = value;
         this.title = value;
         this.titleLines = List.of();
-        this.themeVersion = -1;
         return this;
-    }
-
-    GlassSidebar theme(String key) {
-        this.themeKey = key;
-        this.themeVersion = -1;
-        TitleThemes.reloadLocal();
-        return this;
-    }
-
-    private void refreshTheme() {
-        if (themeKey == null || themeVersion == TitleThemes.version()) {
-            return;
-        }
-        themeVersion = TitleThemes.version();
-        title = TitleThemes.apply(themeKey, baseTitle);
-        titleLines = List.of();
     }
 
     GlassSidebar shine(boolean value) {
@@ -268,10 +246,6 @@ final class GlassSidebar {
         }
         List<FormattedCharSequence> wrapped = font.split(title, room);
         titleLines = wrapped.size() > MAX_TITLE_LINES ? wrapped.subList(0, MAX_TITLE_LINES) : wrapped;
-        titleTextW = 0;
-        for (FormattedCharSequence line : titleLines) {
-            titleTextW = Math.max(titleTextW, font.width(line));
-        }
         baseHeaderH = TIDY_HEADER_H + Math.max(0, titleLines.size() - 1) * TITLE_LINE_H;
     }
 
@@ -369,7 +343,6 @@ final class GlassSidebar {
 
         // Header title and former name
         int textLeft = innerX();
-        refreshTheme();
         if (titleLines.isEmpty()) {
             measureTitle(font);
             layout();
@@ -656,7 +629,7 @@ final class GlassSidebar {
             }
             return true;
         }
-        // Footer buttons and title theme
+        // Footer buttons
         int room = innerWidth();
         int textLeft = innerX();
         if (inside(mouseX, mouseY, textLeft, doneY, room, MenuLayout.ROW_H)) {
@@ -668,12 +641,6 @@ final class GlassSidebar {
                 && inside(mouseX, mouseY, x + width - TIDY_PAD - ICON, y + 10, ICON, ICON)) {
             Feedback.click();
             onFolder.run();
-            return true;
-        }
-        if (themeKey != null && !titleLines.isEmpty() && TitleThemes.hasLook(themeKey)
-                && inside(mouseX, mouseY, textLeft - 2, titleTop() - 2, titleTextW + 4, titleLines.size() * TITLE_LINE_H + 2)) {
-            Feedback.click();
-            TitleThemes.toggle();
             return true;
         }
         // Main list rows

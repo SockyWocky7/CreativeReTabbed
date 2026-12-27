@@ -292,7 +292,6 @@ public class TabStudioScreen extends Screen implements SwooshPanels {
             sidebar = new GlassSidebar(ModList.get().getModContainerById(ReTabbed.MODID).orElseThrow(),
                     this::onClose)
                     .title(this.title)
-                    .theme("studio")
                     .shine(true);
         }
         List<GlassSidebar.Row> rows = sidebar.rows();

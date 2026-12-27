@@ -163,7 +163,6 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
         this.container = container;
         this.sidebar = new GlassSidebar(container, this::onClose)
                 .title(this.title)
-                .theme("settings")
                 .shine(true)
                 .onFolder(() -> Util.getPlatform().openPath(FMLPaths.CONFIGDIR.get()),
                         Component.translatable("creativeretabbed.settings.openFolder"));

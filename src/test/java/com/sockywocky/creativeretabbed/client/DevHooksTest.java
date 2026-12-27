@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -26,16 +25,6 @@ class DevHooksTest {
         assertNull(RemoteFetch.fetchManifest(client, "https://example.invalid/a.json", null, "test"));
         assertFalse(RemoteFetch.downloadPng(client, "https://example.invalid/a.png", target, "test"));
         assertFalse(Files.exists(target));
-    }
-
-    @Test
-    void namedThemeIgnoresTheDate() {
-        TitleThemeSet set = TitleThemeSet.parse("""
-                {"themes":[{"id":"spooky","from":"10-01","to":"11-01","title":"{title}!"}]}""");
-        assertNotNull(set);
-        assertNull(set.active(LocalDate.of(2026, 6, 1)));
-        assertEquals("spooky", set.named("Spooky").id());
-        assertNull(set.named("none"));
     }
 
     @Test

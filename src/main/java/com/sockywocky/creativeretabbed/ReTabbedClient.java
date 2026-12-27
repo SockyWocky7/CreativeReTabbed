@@ -37,7 +37,6 @@ import com.sockywocky.creativeretabbed.client.RemoteCache;
 import com.sockywocky.creativeretabbed.client.SectionColorsScreen;
 import com.sockywocky.creativeretabbed.client.ShippedBanners;
 import com.sockywocky.creativeretabbed.client.TabEditorScreen;
-import com.sockywocky.creativeretabbed.client.TitleThemes;
 import com.sockywocky.creativeretabbed.client.UpdateCheck;
 import com.sockywocky.creativeretabbed.client.WhiteTooltip;
 import com.sockywocky.creativeretabbed.mixin.CreativeModeInventoryScreenAccessor;
@@ -427,7 +426,6 @@ public class ReTabbedClient {
             RemoteBanners.loadCacheFromDisk();
             RemoteBannerPools.loadCacheFromDisk();
             RemoteBoxTextures.loadCacheFromDisk();
-            TitleThemes.loadCacheFromDisk();
             UpdateCheck.syncAsync();
         }
         boolean banners = Config.fetchOnlineBanners();
@@ -435,7 +433,6 @@ public class ReTabbedClient {
         if (banners && !bannersEnabled) {
             RemoteBanners.syncAsync();
             RemoteBannerPools.syncAsync();
-            TitleThemes.syncAsync();
         }
         if (boxes && !boxesEnabled) {
             RemoteBoxTextures.syncAsync();

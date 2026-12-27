@@ -347,11 +347,6 @@ public class Config {
                     "creative menu, instead of a small preview with the name beside it.")
             .define("organizerBannerRows", false);
 
-    public static final ModConfigSpec.BooleanValue SEASONAL_TITLES = BUILDER
-            .comment("Holiday and event colors on the menu titles, set from the mod's GitHub. Clicking any",
-                    "menu title also turns this on or off.")
-            .define("seasonalTitles", true);
-
     public static final ModConfigSpec.BooleanValue EASTER_EGGS = BUILDER
             .comment("Allow the hidden jokes in this mod's menus. Off keeps all of them from happening.")
             .define("easterEggs", true);
@@ -2086,10 +2081,6 @@ public class Config {
 
     public static boolean organizerBannerRows() {
         return ORGANIZER_BANNER_ROWS.get();
-    }
-
-    public static boolean seasonalTitles() {
-        return SEASONAL_TITLES.get();
     }
 
     // Secondary text color
