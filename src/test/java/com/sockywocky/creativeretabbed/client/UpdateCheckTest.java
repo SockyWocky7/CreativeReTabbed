@@ -34,4 +34,29 @@ class UpdateCheckTest {
         assertEquals("ten", UpdateCheck.notes(newer("2.2")));
         assertEquals("", UpdateCheck.notes(List.of(new UpdateCheck.Release("crt", "2.0", null))));
     }
+
+    private static List<String> found(String number, String installed) {
+        return UpdateCheck.newer("crt", "[" + entry(number, "release", "null") + "]", "1.21.1", installed)
+                .stream().map(UpdateCheck.Release::version).toList();
+    }
+
+    @Test
+    void ignoresLeadingVAndMinecraftVersion() {
+        for (String number : List.of("2.1", "v2.1", "V2.1", "2.1-1.21.1", "2.1+1.21.1", "2.1+mc1.21.1",
+                "1.21.1-2.1", "mc1.21.1-v2.1", "v2.1-1.21.1")) {
+            assertEquals(List.of("2.1"), found(number, "2.0"), number);
+            assertEquals(List.of(), found(number, "2.1"), number);
+            assertEquals(List.of(), found(number, "2.2"), number);
+        }
+        assertEquals(List.of(), found("2.1", "2.1-1.21.1"));
+    }
+
+    @Test
+    void keepsTheRestOfTheVersion() {
+        assertEquals("2.1-hotfix", UpdateCheck.plainVersion("2.1-hotfix-1.21.1", "1.21.1"));
+        assertEquals("2.1-1.21.10", UpdateCheck.plainVersion("2.1-1.21.10", "1.21.1"));
+        assertEquals("1.21.1", UpdateCheck.plainVersion("1.21.1", "1.21.1"));
+        assertEquals("1.21.1.2", UpdateCheck.plainVersion("1.21.1.2", "1.21.1"));
+        assertEquals("vNext", UpdateCheck.plainVersion("vNext", "1.21.1"));
+    }
 }

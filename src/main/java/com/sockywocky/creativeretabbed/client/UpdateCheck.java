@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
@@ -131,16 +132,25 @@ public final class UpdateCheck {
     record Release(String project, String version, String changelog) {}
 
     static List<Release> newer(String project, String json, String mcVersion, String installed) {
-        ArtifactVersion here = new DefaultArtifactVersion(installed);
+        ArtifactVersion here = new DefaultArtifactVersion(plainVersion(installed, mcVersion));
         List<Release> out = new ArrayList<>();
         for (RemoteVersion version : compatible(json, mcVersion)) {
-            if (new DefaultArtifactVersion(version.version_number()).compareTo(here) > 0) {
-                out.add(new Release(project, version.version_number(), version.changelog()));
+            String number = plainVersion(version.version_number(), mcVersion);
+            if (new DefaultArtifactVersion(number).compareTo(here) > 0) {
+                out.add(new Release(project, number, version.changelog()));
             }
         }
         out.sort((a, b) -> new DefaultArtifactVersion(b.version())
                 .compareTo(new DefaultArtifactVersion(a.version())));
         return out;
+    }
+
+    static String plainVersion(String version, String mcVersion) {
+        String plain = version.strip()
+                .replaceAll("(?i)(^|[-+_ ])(mc|v)?" + Pattern.quote(mcVersion) + "(?=$|[-+_ ])", "")
+                .replaceFirst("^[-+_ ]+", "")
+                .replaceFirst("^[vV](?=\\d)", "");
+        return plain.isEmpty() ? version : plain;
     }
 
     static String notes(List<Release> releases) {
