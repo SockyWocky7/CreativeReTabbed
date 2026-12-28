@@ -37,8 +37,22 @@ final class ItemShake {
 
     private static final float WILD = 450f;
     private static final float STRAIN_SECONDS = 1.5f;
+    private static final float SLIME_SNAP_SPEED = 300f * STEP;
 
-    private static final float SLIME_BOUNCE = 0.8f;
+    private static final float SLIME_BOUNCE = 1.6f;
+    private static final float SLIME_HOP = 320f * STEP;
+    private static final float SLIME_TOP_SPEED = 1100f * STEP;
+    private static final float SLIME_DRAG = 0.9995f;
+    private static final float SLIME_SHARE = 0.85f;
+    private static final float LIVELY_SECONDS = 7f;
+    private static final float CALMING_SECONDS = 7f;
+
+    private static final float STRETCH = 0.25f;
+    private static final float SQUASH = 0.45f;
+    private static final float MAX_DEFORM = 0.4f;
+    private static final float JELLY_STIFFNESS = 900f;
+    private static final float JELLY_DAMPING = 20f;
+
     private static final float DULL_BOUNCE = 0.25f;
     private static final float BOUNCE_SPEED = 30f * STEP;
 
@@ -61,6 +75,11 @@ final class ItemShake {
         boolean touching;
         boolean held;
         boolean slime;
+        float calm;
+        float stretchX;
+        float stretchY;
+        float stretchSpeedX;
+        float stretchSpeedY;
         boolean feather;
         float phase;
     }
@@ -118,10 +137,11 @@ final class ItemShake {
         if (broken() || recalling() || piles.size() < 2 || panes.size() < 2) {
             return false;
         }
-        int crowded = speed(piles.get(0)) > speed(piles.get(1)) ? 0 : 1;
+        int slimy = slimePile();
+        int crowded = slimy >= 0 ? slimy : speed(piles.get(0)) > speed(piles.get(1)) ? 0 : 1;
         boolean wild = speed(piles.get(crowded)) > WILD;
         strain = Mth.clamp(strain + (wild ? seconds / STRAIN_SECONDS : -seconds), 0f, 1f);
-        if (strain < 1f && !snapNext) {
+        if (strain < 1f && !snapNext && slimy < 0) {
             return false;
         }
         snapNext = false;
@@ -143,6 +163,17 @@ final class ItemShake {
             total += (float) Math.hypot(item.x - item.px, item.y - item.py);
         }
         return pile.isEmpty() ? 0f : total / pile.size() / STEP;
+    }
+
+    private int slimePile() {
+        for (int i = 0; i < piles.size(); i++) {
+            for (Loose item : piles.get(i)) {
+                if (item.slime && Math.hypot(item.x - item.px, item.y - item.py) > SLIME_SNAP_SPEED) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     void renderBroken(GuiGraphics g, int x, int top, int bottom, int half, int line, int color) {
@@ -205,7 +236,7 @@ final class ItemShake {
                 item.stack = home.stack();
                 item.x = item.px = home.x() + 8f;
                 item.y = item.py = home.y() + 8f;
-                item.slime = item.stack.is(Items.SLIME_BLOCK);
+                item.slime = item.stack.is(Items.SLIME_BLOCK) || item.stack.is(Items.SLIME_BALL);
                 item.feather = item.stack.is(Items.FEATHER);
                 item.phase = random.nextFloat() * Mth.TWO_PI;
                 pile.add(item);
@@ -223,6 +254,7 @@ final class ItemShake {
                 item.px = item.x - (random.nextFloat() * 240f - 120f) * STEP;
                 item.py = item.y + (60f + random.nextFloat() * 180f) * STEP;
                 item.spin = random.nextFloat() * 16f - 8f;
+                item.calm = 0f;
             }
         }
     }
@@ -297,6 +329,14 @@ final class ItemShake {
         }
         g.pose().pushPose();
         g.pose().translate(x, y, 40f);
+        float stretch = (float) Math.hypot(item.stretchX, item.stretchY) * (1f - back);
+        if (stretch > 0.01f) {
+            float axis = (float) Math.atan2(item.stretchY, item.stretchX) / 2f;
+            float along = (float) Math.exp(stretch);
+            g.pose().mulPose(Axis.ZP.rotation(axis));
+            g.pose().scale(along, 1f / along, 1f);
+            g.pose().mulPose(Axis.ZP.rotation(-axis));
+        }
         g.pose().mulPose(Axis.ZP.rotation(angle));
         g.pose().scale(scale, scale, 1f);
         g.pose().translate(-8f, -8f, 0f);
@@ -330,7 +370,7 @@ final class ItemShake {
         float floor = Math.max(top, pane.bottom() - REACH);
         for (Loose item : pile) {
             item.held = grabbing && (item.held || Math.hypot(handX - item.x, handY - item.y) < GRAB);
-            float drag = item.held ? 0.75f : 0.996f;
+            float drag = item.held ? 0.75f : item.slime ? SLIME_DRAG : 0.996f;
             float vx = (item.x - item.px) * drag;
             float vy = (item.y - item.py) * drag;
             boolean drifting = item.feather && !item.held && !item.touching && vy > 0f;
@@ -342,6 +382,7 @@ final class ItemShake {
             item.x += vx;
             item.y += vy + GRAVITY * STEP * STEP;
             if (item.held) {
+                item.calm = 0f;
                 item.x += (handX - item.x) * 0.08f;
                 item.y += (handY - item.y) * 0.08f;
             }
@@ -358,9 +399,15 @@ final class ItemShake {
             item.touching = false;
             if (item.y > floor) {
                 float speed = item.y - item.py;
-                item.py = floor + speed * (item.slime && speed > BOUNCE_SPEED ? SLIME_BOUNCE : DULL_BOUNCE);
+                item.py = floor + (bouncy(item) ? spring(item, speed, 0f, 1f) : speed * DULL_BOUNCE);
                 item.y = floor;
                 item.touching = true;
+            }
+            if (item.slime) {
+                item.calm += STEP;
+                if (bouncy(item)) {
+                    bounceOffSides(item, left, right, top);
+                }
             }
         }
         for (int pass = 0; pass < ITERATIONS; pass++) {
@@ -382,7 +429,10 @@ final class ItemShake {
             }
         }
         for (Loose item : pile) {
-            if (!item.touching) {
+            if (item.slime) {
+                wobble(item);
+            }
+            if (!item.touching || bouncy(item)) {
                 continue;
             }
             item.spin *= 0.9f;
@@ -392,6 +442,73 @@ final class ItemShake {
                 item.py = item.y;
                 item.spin = 0f;
             }
+        }
+    }
+
+    private static float liveliness(Loose item) {
+        return Mth.clamp((LIVELY_SECONDS - item.calm) / CALMING_SECONDS, 0f, 1f);
+    }
+
+    private static boolean bouncy(Loose item) {
+        return item.slime && !item.held && item.calm < LIVELY_SECONDS;
+    }
+
+    private static float spring(Loose item, float speed, float nx, float ny) {
+        squash(item, speed, nx, ny);
+        float lively = liveliness(item);
+        float leaving = Math.max(speed * Mth.lerp(lively, DULL_BOUNCE, SLIME_BOUNCE), SLIME_HOP * lively);
+        return Math.min(leaving, SLIME_TOP_SPEED);
+    }
+
+    private static void squash(Loose item, float speed, float nx, float ny) {
+        if (speed <= BOUNCE_SPEED) {
+            return;
+        }
+        float force = Mth.sqrt(Math.min(1f, speed / SLIME_TOP_SPEED));
+        item.stretchX = Mth.lerp(force, item.stretchX, -SQUASH * (nx * nx - ny * ny));
+        item.stretchY = Mth.lerp(force, item.stretchY, -SQUASH * 2f * nx * ny);
+        item.stretchSpeedX *= 1f - force;
+        item.stretchSpeedY *= 1f - force;
+        limitStretch(item);
+    }
+
+    private static void wobble(Loose item) {
+        float vx = item.x - item.px;
+        float vy = item.y - item.py;
+        float speed = (float) Math.hypot(vx, vy);
+        float wantedX = 0f;
+        float wantedY = 0f;
+        if (speed > BOUNCE_SPEED) {
+            float amount = STRETCH * Math.min(1f, speed / SLIME_TOP_SPEED) / (speed * speed);
+            wantedX = amount * (vx * vx - vy * vy);
+            wantedY = amount * 2f * vx * vy;
+        }
+        item.stretchSpeedX += ((wantedX - item.stretchX) * JELLY_STIFFNESS - item.stretchSpeedX * JELLY_DAMPING) * STEP;
+        item.stretchSpeedY += ((wantedY - item.stretchY) * JELLY_STIFFNESS - item.stretchSpeedY * JELLY_DAMPING) * STEP;
+        item.stretchX += item.stretchSpeedX * STEP;
+        item.stretchY += item.stretchSpeedY * STEP;
+        limitStretch(item);
+    }
+
+    private static void limitStretch(Loose item) {
+        float stretch = (float) Math.hypot(item.stretchX, item.stretchY);
+        if (stretch > MAX_DEFORM) {
+            item.stretchX *= MAX_DEFORM / stretch;
+            item.stretchY *= MAX_DEFORM / stretch;
+        }
+    }
+
+    private static void bounceOffSides(Loose item, float left, float right, float top) {
+        if (item.x < left) {
+            item.px = left - spring(item, Math.max(0f, item.px - item.x), 1f, 0f);
+            item.x = left;
+        } else if (item.x > right) {
+            item.px = right + spring(item, Math.max(0f, item.x - item.px), 1f, 0f);
+            item.x = right;
+        }
+        if (item.y < top) {
+            item.py = top - spring(item, Math.max(0f, item.py - item.y), 0f, 1f);
+            item.y = top;
         }
     }
 
@@ -411,12 +528,17 @@ final class ItemShake {
         second.y += ny * push;
         first.touching = true;
         second.touching = true;
-        if (closing > BOUNCE_SPEED) {
-            float missing = Math.max(0f, closing * SLIME_BOUNCE + approach(first, second, nx, ny)) / 2f;
-            first.px += nx * missing;
-            first.py += ny * missing;
-            second.px -= nx * missing;
-            second.py -= ny * missing;
+        boolean firstBouncy = bouncy(first);
+        boolean secondBouncy = bouncy(second);
+        if (closing > 0f && (firstBouncy || secondBouncy)) {
+            float leaving = Math.max(firstBouncy ? spring(first, closing, nx, ny) : 0f,
+                    secondBouncy ? spring(second, closing, nx, ny) : 0f);
+            float missing = Math.max(0f, leaving + approach(first, second, nx, ny));
+            float share = firstBouncy == secondBouncy ? 0.5f : firstBouncy ? SLIME_SHARE : 1f - SLIME_SHARE;
+            first.px += nx * missing * share;
+            first.py += ny * missing * share;
+            second.px -= nx * missing * (1f - share);
+            second.py -= ny * missing * (1f - share);
         }
     }
 
