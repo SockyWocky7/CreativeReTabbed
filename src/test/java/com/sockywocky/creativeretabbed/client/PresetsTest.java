@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
 import com.sockywocky.creativeretabbed.Config;
 import com.sockywocky.creativeretabbed.TabLayout;
@@ -42,6 +45,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class PresetsTest {
+    private static final JsonObject CORE_FIELDS = JsonParser.parseString("""
+            {"bannerColor":0,"sectionColors":[],"banners":[],"tintedBox":false,"boxColor":0,"boxColors":[],
+             "textColor":0,"textColors":[],"twoTone":false,"textSecondaryColor":0,"textSecondaryColors":[],
+             "sectionOrder":[],"sectionNames":[]}
+            """).getAsJsonObject();
+
     @TempDir
     static Path gameDir;
 
@@ -62,16 +71,31 @@ class PresetsTest {
             }
         }
 
-        var preset = Presets.parse(new StringReader("""
+        var preset = Presets.parse(new StringReader(complete("""
                 {"name":"Old preset","banners":["createaddonorganizer:custom_0 = file:banner.png"]}
-                """));
+                """)));
         assertNull(preset.studio());
         assertEquals(List.of("creativeretabbed:custom_0 = file:banner.png"), preset.banners());
     }
 
     @Test
+    void incompletePresetsAreRejected() throws IOException {
+        String whole = complete("{\"name\":\"Whole\"}");
+        assertEquals("Whole", Presets.parse(new StringReader(whole)).name());
+
+        assertThrows(IOException.class, () -> Presets.parse(new StringReader("{\"name\":\"Only a name\"}")));
+        for (String field : CORE_FIELDS.keySet()) {
+            JsonObject json = JsonParser.parseString(whole).getAsJsonObject();
+            json.remove(field);
+            assertThrows(IOException.class, () -> Presets.parse(new StringReader(json.toString())), field);
+            json.add(field, JsonNull.INSTANCE);
+            assertThrows(IOException.class, () -> Presets.parse(new StringReader(json.toString())), field);
+        }
+    }
+
+    @Test
     void studioDataSurvivesExportImportAndRename() throws IOException {
-        var preset = Presets.parse(new StringReader("""
+        var preset = Presets.parse(new StringReader(complete("""
                 {
                   "name": "Studio preset",
                   "banners": ["creativeretabbed:custom_9/s0 = file:wall.png"],
@@ -101,7 +125,7 @@ class PresetsTest {
                     "boxImages":{"cloth.png":"dGV4dHVyZQ=="}
                   }
                 }
-                """));
+                """)));
         var studio = preset.studio();
         assertEquals(10, studio.requiredSlots());
         assertEquals("createaddonorganizer", studio.layouts().getFirst().name());
@@ -157,7 +181,13 @@ class PresetsTest {
         assertTrue(TabLayoutStore.all().isEmpty());
     }
 
-    private static ConfigTracker loadConfig() {
+    private static String complete(String json) {
+        JsonObject out = CORE_FIELDS.deepCopy();
+        JsonParser.parseString(json).getAsJsonObject().asMap().forEach(out::add);
+        return out.toString();
+    }
+
+    static ConfigTracker loadConfig() {
         IModInfo info = (IModInfo) Proxy.newProxyInstance(IModInfo.class.getClassLoader(),
                 new Class<?>[]{IModInfo.class}, (proxy, method, args) -> {
                     if (method.getName().equals("getModId")) {
@@ -262,9 +292,9 @@ class PresetsTest {
             assertEquals(0, Config.animatedFrameTicks(texture));
             assertEquals(0, BannerAnimation.currentFrame(texture, new BannerAnimation.AnimInfo(3, 1, false), true));
             assertEquals(captured, Presets.captureCurrent("Woodworking"));
-            Presets.apply(Presets.parse(new StringReader("""
+            Presets.apply(Presets.parse(new StringReader(complete("""
                     {"name":"Legacy style","sectionColors":["minecraft:building_blocks = #FF606060"]}
-                    """)));
+                    """))));
             assertEquals(List.of(tab), TabLayoutStore.all());
             assertEquals(captured.studio().tabOrder(), Config.TAB_ORDER.get());
             assertEquals(List.of("minecraft:building_blocks = #FF606060"), Config.SECTION_COLORS.get());
@@ -372,13 +402,13 @@ class PresetsTest {
     @Test
     void invalidSnapshotAndUnsupportedVersionsAreRejected() {
         assertThrows(IOException.class,
-                () -> Presets.parse(new StringReader("""
+                () -> Presets.parse(new StringReader(complete("""
                         {"name":"Broken","studio":{"version":1,"layouts":[]}}
-                        """)));
+                        """))));
         assertThrows(IOException.class,
-                () -> Presets.parse(new StringReader("""
+                () -> Presets.parse(new StringReader(complete("""
                         {"name":"Future","studio":{"version":2}}
-                        """)));
+                        """))));
     }
 
     @Test

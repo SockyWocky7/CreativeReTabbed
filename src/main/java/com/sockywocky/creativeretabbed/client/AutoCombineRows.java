@@ -110,6 +110,15 @@ public final class AutoCombineRows {
     // Construction
     private AutoCombineRows() {}
 
+    static List<Object> savedChoices() {
+        return List.of(Config.HUBS_OFF.get(), Config.HUBS_ON.get(), Config.HUB_PICKS.get(),
+                Config.FORCE_EXCLUDE.get());
+    }
+
+    static void reset(List<Row> rows) {
+        Config.batch(() -> rows.forEach(Row::reset));
+    }
+
     // Row building
     public static List<Row> build() {
         List<Row> rows = new ArrayList<>();

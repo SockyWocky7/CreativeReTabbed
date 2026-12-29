@@ -25,6 +25,7 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.sockywocky.creativeretabbed.client.nativesections.NativeRegistry;
 import com.sockywocky.creativeretabbed.AbsorbedTabs;
 import com.sockywocky.creativeretabbed.AutoCombines;
@@ -71,6 +72,10 @@ public final class Presets {
             boolean images, boolean barebones, List<String> textOutlineShapes, List<String> textShadowOffsets,
             List<String> hubMoves, StudioPreset studio) {
     }
+
+    private static final List<String> CORE_FIELDS = List.of("bannerColor", "sectionColors", "banners", "tintedBox",
+            "boxColor", "boxColors", "textColor", "textColors", "twoTone", "textSecondaryColor",
+            "textSecondaryColors", "sectionOrder", "sectionNames");
 
     // Null-safe helpers
     private static List<String> orEmpty(List<String> list) {
@@ -491,10 +496,22 @@ public final class Presets {
         } else if (data.barebones() || data.images()) {
             throw new IOException("A Tab Studio preset cannot use a built-in preset mode");
         }
+        if (!data.barebones() && !data.images()) {
+            requireCoreFields(json);
+        }
         PresetImages.validateRefs(orEmpty(data.banners()));
         PresetImages.validateRefs(orEmpty(data.boxTextures()));
         PresetImages.validateRefs(orEmpty(data.extraBannerPool()));
         return data;
+    }
+
+    private static void requireCoreFields(String json) throws IOException {
+        JsonObject fields = GSON.fromJson(json, JsonObject.class);
+        List<String> missing = CORE_FIELDS.stream()
+                .filter(field -> !fields.has(field) || fields.get(field).isJsonNull()).toList();
+        if (!missing.isEmpty()) {
+            throw new IOException("Incomplete preset, missing " + String.join(", ", missing));
+        }
     }
 
     private static PresetData decode(String json) throws IOException {

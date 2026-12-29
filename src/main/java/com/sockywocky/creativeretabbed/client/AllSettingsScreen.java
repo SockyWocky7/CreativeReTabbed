@@ -111,6 +111,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     private final Map<String, Float> toggleAnim = new HashMap<>();
     private final Map<String, SliderGlide> sliderGlides = new HashMap<>();
     private final Map<ModConfigSpec.ConfigValue<?>, Object> openedWith = new IdentityHashMap<>();
+    private final List<Object> autoOpenedWith = AutoCombineRows.savedChoices();
     private final InfoPane infoPane = new InfoPane(this);
     private final PageMotion motion = new PageMotion();
     private final GlassSidebar sidebar;
@@ -1556,13 +1557,7 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
             row.dev.forEach(DevPage.Item::reset);
         }
         if (!searching) {
-            Config.batch(() -> {
-                for (Row row : rows) {
-                    if (row.auto != null && (row.auto.member() || row.auto.isPicker())) {
-                        row.auto.reset();
-                    }
-                }
-            });
+            AutoCombineRows.reset(rows.stream().map(row -> row.auto).filter(Objects::nonNull).toList());
         }
         Config.save();
         for (ValueBox box : boxes) {
@@ -1682,6 +1677,9 @@ public class AllSettingsScreen extends Screen implements SwooshPanels {
     }
 
     private boolean menuContentChanged() {
+        if (!autoOpenedWith.equals(AutoCombineRows.savedChoices())) {
+            return true;
+        }
         for (Map.Entry<ModConfigSpec.ConfigValue<?>, Object> entry : openedWith.entrySet()) {
             if (SettingsCatalog.affectsMenu(entry.getKey())
                     && !Objects.equals(entry.getKey().get(), entry.getValue())) {

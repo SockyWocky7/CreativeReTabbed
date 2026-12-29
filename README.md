@@ -321,7 +321,7 @@ AI helped with bug fixing, and code that was too complex for me. AI was only use
 
 ### Credits
 
-Banners by Arthur, The Tophatted Dolphin, rafael_x2, Tcelovek, TheCrazy8, Aaron, felpz=-, lanlan3292 and Surprised. Thanks to everyone in the Create Aeronautics Discord for the early support.
+Banners by Arthur, The Tophatted Dolphin, rafael_x2, Tcelovek, TheCrazy8, Aaron, felpz=-, lanlan3292, Surprised and brightbites. Thanks to everyone in the Create Aeronautics Discord for the early support.
 
 ### License
 
