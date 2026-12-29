@@ -278,6 +278,8 @@ ReTabbed.order(['create:base', 'minecraft:building_blocks'])
 
 There's also `include`, `exclude`, `color`, `banner` and `group`. A bad id gets logged and skipped, so a typo won't crash the game. The old `CreateAddonOrganizer` global still works. You can also build a layout in the Studio, save it as a preset, and give that to your players.
 
+The [pack maker docs](https://sockywocky.dev/docs/creative-retabbed/packs/getting-started/) have every call, copyable examples, and how to ship your config.
+
 </dd></dl>
 
 ----
@@ -291,7 +293,7 @@ There's also `include`, `exclude`, `color`, `banner` and `group`. A bad id gets 
 banners are community-made, so some mods don't have one yet. To contribute one, open a PR on [CRT-Resources](https://github.com/SockyWocky7/CRT-Resources) or post in the [Discord](https://discord.gg/WgYePqcRTk). To request one, file a feature request titled *(banner request)* or ask in the Discord.
 
 **How do I make a banner?**
-Each frame is 160 × 17 px. For an animated banner, stack the frames vertically. A 10-frame banner is 160 × 170 px.
+Each frame is 160 × 17 px. For an animated banner, stack the frames vertically. A 10-frame banner is 160 × 170 px. There's a [full guide](https://sockywocky.dev/docs/creative-retabbed/packs/making-a-banner/) if you haven't made one before.
 
 **Can I put it in my modpack?**
 Yes, as long as the pack is free to play and you credit the mod with a link to this page (including it covers this).

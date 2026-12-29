@@ -1,6 +1,7 @@
 modLoader="javafml"
 loaderVersion="${loader_version_range}"
 license="${mod_license}"
+issueTrackerURL="https://github.com/SockyWocky7/CreativeReTabbed/issues"
 
 [[mods]]
 modId="${mod_id}"
@@ -8,6 +9,7 @@ version="${mod_version}"
 displayName="${mod_name}"
 logoFile="icon.png"
 authors="SockyWocky"
+displayURL="https://modrinth.com/mod/creative-re-tabbed"
 description='''
 Sorts Create addons into sections under the main "Create" tab, so the creative menu stops filling up with one tab per addon.
 Other mods get the same treatment: a mod with several tabs keeps one, and add-ons like Farmer's Delight's fold into the mod they extend.

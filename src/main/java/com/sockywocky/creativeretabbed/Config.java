@@ -1690,16 +1690,15 @@ public class Config {
         if (player != null) {
             return BANNER_NONE.equals(player) ? null : player;
         }
-        String declared = declaredBannerRef(id);
-        if (declared != null) {
-            return declared;
-        }
-        return hasColorOverride(id) ? null : SectionArt.curatedRef(id);
+        return declaredBannerRef(id) == null && hasColorOverride(id) ? null : bannerRefBaseline(id);
     }
 
     public static String bannerRefBaseline(ResourceLocation id) {
         String declared = declaredBannerRef(id);
-        return declared != null ? declared : SectionArt.curatedRef(id);
+        if (declared != null) {
+            return BANNER_NONE.equals(declared) ? null : declared;
+        }
+        return PackDefaults.colorFor(id) != null ? null : SectionArt.curatedRef(id);
     }
 
     private static String declaredBannerRef(ResourceLocation id) {
