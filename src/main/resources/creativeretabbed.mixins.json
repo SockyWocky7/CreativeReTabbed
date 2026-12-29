@@ -26,6 +26,7 @@
     "AbstractContainerScreenMixin",
     "AbstractContainerScreenAccessor",
     "CreativeTabEventDispatchResilienceMixin",
+    "SearchTabDuplicateMixin",
     "IndexPanelMixin",
     "ModListSearchMixin",
     "ScreenSwooshMixin",

@@ -289,7 +289,11 @@ public class ReTabbed {
 
     public static boolean organize(CreativeModeTab.ItemDisplayParameters params) {
         try {
+            boolean firstLook = !HubHosts.discovered();
             boolean organized = organizePasses(params);
+            if (organized && firstLook && HubHosts.settle()) {
+                organizePasses(params);
+            }
             if (organized && Config.SECTION_ORDER.get().isEmpty() && !PackDefaults.hasOrder()) {
                 List<ResourceLocation> initial = new ArrayList<>();
                 for (ResourceLocation parent : MANAGED_PARENTS) {
@@ -317,6 +321,7 @@ public class ReTabbed {
         if (!organizePass(params, true)) {
             return false;
         }
+        HubHosts.markDiscovered();
         AutoPlan first = deferredPlan;
         if (first == null) {
             return true;

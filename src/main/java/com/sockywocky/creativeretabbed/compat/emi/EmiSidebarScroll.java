@@ -122,7 +122,7 @@ public final class EmiSidebarScroll {
         GuiGraphics g = context.raw();
         SmoothGrid.beginClip(g, space.tx, space.ty, width, height);
         try {
-            context.enableDepthTest();
+            RenderSystem.enableDepthTest();
             EmiPort.setPositionTexShader();
             context.setColor(1f, 1f, 1f, 1f);
             drawHighlights(state, space, context, stacks.size(), mouseX, mouseY);
@@ -410,10 +410,10 @@ public final class EmiSidebarScroll {
                     continue;
                 }
                 if (EmiConfig.editMode && EmiHidden.isHidden(stack)) {
-                    context.enableDepthTest();
+                    RenderSystem.enableDepthTest();
                     context.fill(x, y, CELL, CELL, HIDDEN_TINT);
                 } else if (EmiConfig.highlightDefaulted && BoM.getRecipe(stack) != null) {
-                    context.enableDepthTest();
+                    RenderSystem.enableDepthTest();
                     context.fill(x, y, CELL, CELL, DEFAULTED_TINT);
                 }
             }

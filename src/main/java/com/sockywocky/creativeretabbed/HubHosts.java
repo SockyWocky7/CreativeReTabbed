@@ -232,6 +232,17 @@ public final class HubHosts {
         return out;
     }
 
+    // Whether a pass has found the tabs that build their own contents
+    private static boolean discovered;
+
+    static boolean discovered() {
+        return discovered;
+    }
+
+    static void markDiscovered() {
+        discovered = true;
+    }
+
     // Keeping the top section as host
     public static boolean settle() {
         if (!Config.SPEC.isLoaded() || !Config.TAB_GROUPS_MIGRATED.get()
@@ -239,6 +250,9 @@ public final class HubHosts {
             return false;
         }
         boolean changed = releaseLoconautics();
+        if (!discovered) {
+            return changed;
+        }
         try {
             for (Map.Entry<ResourceLocation, List<ResourceLocation>> e : predictedMembers().entrySet()) {
                 ResourceLocation host = e.getKey();

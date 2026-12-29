@@ -3,9 +3,8 @@ package com.sockywocky.creativeretabbed.mixin.jei;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.sockywocky.creativeretabbed.client.IconAtlas;
@@ -34,10 +33,11 @@ public class JeiBatchIconMixin {
         }
     }
 
-    // Flush queued JEI icons
-    @Inject(method = "render", at = @At("RETURN"))
-    private static void creativeretabbed$flushIcons(GuiGraphics graphics, Minecraft minecraft, ItemRenderer itemRenderer,
-            ItemStackRenderer stackRenderer, CallbackInfo ci) {
+    // Flush queued JEI icons. Wraps the call because newer JEI builds overwrite the arguments mid-method
+    @WrapMethod(method = "render")
+    private void creativeretabbed$flushIcons(GuiGraphics graphics, Minecraft minecraft, ItemRenderer itemRenderer,
+            ItemStackRenderer stackRenderer, Operation<Void> original) {
+        original.call(graphics, minecraft, itemRenderer, stackRenderer);
         creativeretabbed$flushHooked = true;
         IconAtlas.flushQuads(graphics);
     }
