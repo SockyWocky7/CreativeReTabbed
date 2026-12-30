@@ -34,6 +34,7 @@ public final class MenuTour {
         ADD_SECTION(Config.Tour.MENU),
         STUDIO_TAB(Config.Tour.STUDIO),
         ARRANGER(Config.Tour.STUDIO),
+        SPLITTER(Config.Tour.EDITOR),
         LAYER_MENU(Config.Tour.BANNER);
 
         final Config.Tour tour;

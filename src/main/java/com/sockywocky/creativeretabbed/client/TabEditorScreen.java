@@ -33,6 +33,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -1189,6 +1190,9 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
     // Removal
     @Override
     public void removed() {
+        if (!demo) {
+            MenuTour.leave(Config.Tour.EDITOR);
+        }
         cancelDrag();
         shake.clear();
         setCursor(false);
@@ -1817,6 +1821,7 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
         if (overSplitter(mouseX, mouseY)) {
             resizing = true;
             shake.press(mouseX);
+            MenuTour.used(MenuTour.Spot.SPLITTER);
             settling = false;
             lastSplitCols = -1;
             Sfx.grab();
@@ -2704,7 +2709,9 @@ public class TabEditorScreen extends Screen implements SwooshPanels {
         int cx = x + shake.rattle();
         g.fill(cx, top, cx + 1, mid - half - 3, line);
         g.fill(cx, mid + half + 3, cx + 1, bottom, line);
-        g.fill(cx - 1, mid - half, cx + 2, mid + half, color);
+        float pulse = demo ? 0f : MenuTour.hintPulse(MenuTour.Spot.SPLITTER);
+        g.fill(cx - 1, mid - half, cx + 2, mid + half,
+                FastColor.ARGB32.lerp(pulse, color, GlassSkin.accentBright(255)));
     }
 
     // Cell drawing
